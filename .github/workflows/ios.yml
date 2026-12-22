@@ -1,0 +1,62 @@
+name: Kompilacja iOS
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  ipa:
+    name: Plik IPA
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Projekt Xcode
+        run: |
+          which xcodegen || brew install xcodegen
+          xcodebuild -version
+          xcodegen generate
+      - name: Kompilacja bez podpisu
+        run: |
+          xcodebuild -project TimerMasazysty.xcodeproj -scheme TimerMasazysty \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
+      - name: Utworzenie pliku IPA
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/TimerMasazysty.app Payload/
+          zip -qry TimerMasazysty.ipa Payload
+          ls -l Payload/TimerMasazysty.app TimerMasazysty.ipa
+      - name: Publikacja w Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view najnowsza >/dev/null 2>&1 || gh release create najnowsza \
+            --title "Timer masażu - najnowsza wersja" --notes "Plik IPA bez podpisu. Zainstaluj go przez Sideloadly."
+          gh release upload najnowsza TimerMasazysty.ipa --clobber
+  proba:
+    name: Próbne uruchomienie w symulatorze
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Kompilacja i start
+        run: |
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+          xcodebuild -project TimerMasazysty.xcodeproj -scheme TimerMasazysty \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if 'iPhone' in x['name']][-1])")
+          xcrun simctl bootstatus "$ID" -b
+          xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/TimerMasazysty.app
+          xcrun simctl launch "$ID" pl.strugo10.timermasazysty
+          sleep 15
+          xcrun simctl io "$ID" screenshot ekran.png
+          xcrun simctl spawn "$ID" launchctl list | grep timermasazysty
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ekran
+          path: ekran.png
