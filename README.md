@@ -1,6 +1,6 @@
 # Timer masażu
 
-Prosty timer na iPhone'a dla masażysty: czas sesji (15, 30, 60 min lub własny), wibracja co wybraną liczbę minut i dźwięk na koniec. Działa też przy zablokowanym ekranie. Wymaga iOS 26.1 lub nowszego.
+Prosty timer na iPhone'a dla masażysty: czas sesji (15, 30, 60 min lub własny), sygnały w trakcie i dźwięk na koniec. Każda wibracja to 5 minut: jedna co 5, dwie co 10, trzy co 15 minut, a cztery oznaczają koniec. Działa też przy zablokowanym ekranie. Wymaga iOS 26.1 lub nowszego.
 
 ## Instalacja z Windows
 

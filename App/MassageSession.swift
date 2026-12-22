@@ -11,8 +11,8 @@ enum EndSignal: String {
 /// czy aplikacja działa w tle.
 @MainActor
 final class MassageSession: NSObject, ObservableObject {
-    /// iOS przechowuje najwyżej 64 zaplanowane powiadomienia na aplikację.
-    static let maxSignals = 60
+    /// Odstęp między powtórzonymi wibracjami na zablokowanym ekranie, w sekundach.
+    private static let pulseGap = 1.5
 
     @Published private(set) var startDate: Date?
     @Published private(set) var endDate: Date?
@@ -23,6 +23,7 @@ final class MassageSession: NSObject, ObservableObject {
     private let defaults = UserDefaults.standard
     private let center = UNUserNotificationCenter.current()
     private let haptics = Haptics()
+    private let sounds = SoundPlayer()
     private var finishTask: Task<Void, Never>?
 
     var isRunning: Bool { endDate != nil }
@@ -39,13 +40,7 @@ final class MassageSession: NSObject, ObservableObject {
         }
     }
 
-    /// Minuty, w których ma przyjść sygnał pośredni (bez samego końca).
-    nonisolated static func signalMinutes(total: Int, interval: Int) -> [Int] {
-        guard interval > 0, interval < total else { return [] }
-        return Array(stride(from: interval, to: total, by: interval).prefix(maxSignals))
-    }
-
-    func start(total: Int, interval: Int, intervalSound: Bool,
+    func start(total: Int, signals: [Signal], intervalSound: Bool,
                endSignal: EndSignal, keepScreenOn: Bool) async {
         guard !isRunning, !isStarting else { return }
         isStarting = true
@@ -64,16 +59,15 @@ final class MassageSession: NSObject, ObservableObject {
         center.removeAllPendingNotificationRequests()
         center.removeAllDeliveredNotifications()
 
-        for minute in Self.signalMinutes(total: total, interval: interval) {
+        for signal in signals {
             let content = UNMutableNotificationContent()
-            content.title = "Minęło \(minute) min"
-            content.body = "Do końca sesji: \(total - minute) min"
-            // Powiadomienie bez dźwięku nie wibruje, dlatego w trybie
-            // „tylko wibracja” odtwarzany jest plik z ciszą.
+            content.title = "Minęło \(signal.minute) min"
+            content.body = "Do końca sesji: \(total - signal.minute) min"
             content.sound = intervalSound
-                ? .default
-                : UNNotificationSound(named: UNNotificationSoundName("silence.wav"))
-            await add(content, id: "signal-\(minute)", at: start.addingTimeInterval(Double(minute) * 60))
+                ? UNNotificationSound(named: UNNotificationSoundName("ding.wav"))
+                : Self.vibrationOnly
+            content.userInfo = ["pulses": signal.pulses, "sound": intervalSound]
+            await add(content, id: "signal-\(signal.minute)", at: start.addingTimeInterval(Double(signal.minute) * 60))
         }
 
         var alarmScheduled = false
@@ -86,17 +80,33 @@ final class MassageSession: NSObject, ObservableObject {
             content.body = "Minęło \(total) min."
             content.sound = UNNotificationSound(named: UNNotificationSoundName("gong.wav"))
             await add(content, id: "end", at: end)
+            // Gong jest ostatni, żeby kolejne wibracje go nie ucięły.
+            for index in 1..<SignalPlan.endPulses {
+                await addPulse(id: "pulse-end-\(index)", at: end.addingTimeInterval(-Double(index) * Self.pulseGap))
+            }
             if endSignal == .alarm {
                 warning = "Nie udało się ustawić alarmu, więc koniec zasygnalizuje zwykłe powiadomienie. Sprawdź zgodę na alarmy w Ustawieniach iPhone'a."
             }
         }
 
+        // Powtórzone wibracje dostają tylko te miejsca, które zostały po sygnałach i końcu.
+        var free = SignalPlan.maxRequests - signals.count - SignalPlan.endPulses
+        for signal in signals where signal.pulses > 1 {
+            guard free >= signal.pulses - 1 else { break }
+            free -= signal.pulses - 1
+            let time = start.addingTimeInterval(Double(signal.minute) * 60)
+            for index in 1..<signal.pulses {
+                await addPulse(id: "pulse-\(signal.minute)-\(index)", at: time.addingTimeInterval(Double(index) * Self.pulseGap))
+            }
+        }
+
         startDate = start
         endDate = end
+        defaults.set(alarmScheduled, forKey: "endsWithAlarm")
         defaults.set(start, forKey: "startDate")
         defaults.set(end, forKey: "endDate")
         UIApplication.shared.isIdleTimerDisabled = keepScreenOn
-        haptics.play(taps: 1)
+        haptics.play(pulses: 1)
         watchForEnd()
     }
 
@@ -106,6 +116,11 @@ final class MassageSession: NSObject, ObservableObject {
         clear()
     }
 
+    /// Pokazuje, jak wibruje wybrany odstęp.
+    func preview(pulses: Int) {
+        haptics.play(pulses: pulses)
+    }
+
     func appBecameActive() {
         if let endDate, endDate <= Date() {
             justFinished = true
@@ -113,6 +128,18 @@ final class MassageSession: NSObject, ObservableObject {
         } else {
             watchForEnd()
         }
+    }
+
+    /// Powiadomienie bez dźwięku nie wibruje, dlatego odtwarzany jest plik z ciszą.
+    private static var vibrationOnly: UNNotificationSound {
+        UNNotificationSound(named: UNNotificationSoundName("silence.wav"))
+    }
+
+    /// Sama wibracja: bez treści iOS nie pokazuje kolejnego banera, a VoiceOver nic nie czyta.
+    private func addPulse(id: String, at date: Date) async {
+        let content = UNMutableNotificationContent()
+        content.sound = Self.vibrationOnly
+        await add(content, id: id, at: date)
     }
 
     private func add(_ content: UNNotificationContent, id: String, at date: Date) async {
@@ -127,10 +154,22 @@ final class MassageSession: NSObject, ObservableObject {
         finishTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(max(0, endDate.timeIntervalSinceNow)))
             guard !Task.isCancelled, let self else { return }
-            self.haptics.play(taps: 3)
-            self.justFinished = true
-            self.clear()
+            self.finish()
         }
+    }
+
+    /// Koniec przy otwartej aplikacji. Na zablokowanym ekranie sygnał daje powiadomienie,
+    /// więc po odblokowaniu nie wolno go powtarzać.
+    private func finish() {
+        guard let endDate else { return }
+        let onTime = Date().timeIntervalSince(endDate) < 2
+        let visible = UIApplication.shared.applicationState != .background
+        if onTime, visible, !defaults.bool(forKey: "endsWithAlarm") {
+            sounds.play("gong")
+            haptics.play(pulses: SignalPlan.endPulses)
+        }
+        justFinished = true
+        clear()
     }
 
     private func clear() {
@@ -151,12 +190,19 @@ extension MassageSession: UNUserNotificationCenterDelegate {
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
         let request = notification.request
-        guard request.identifier != "end" else { return [.banner, .list, .sound] }
-        await playIntervalHaptic()
-        return request.content.sound == .default ? [.banner, .list, .sound] : [.banner, .list]
+        // Przy otwartej aplikacji dźwięk i wibracje odtwarza ona sama.
+        if request.identifier.hasPrefix("pulse-") { return [] }
+        if request.identifier == "end" {
+            await finish()
+        } else {
+            let info = request.content.userInfo
+            await playSignal(pulses: info["pulses"] as? Int ?? 1, sound: info["sound"] as? Bool ?? false)
+        }
+        return [.banner, .list]
     }
 
-    private func playIntervalHaptic() {
-        haptics.play(taps: 1)
+    private func playSignal(pulses: Int, sound: Bool) {
+        if sound { sounds.play("ding") }
+        haptics.play(pulses: pulses)
     }
 }
