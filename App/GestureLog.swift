@@ -33,25 +33,34 @@ enum GestureLog {
         + "Odchylenie: k=kat, kierunek, s=skret, przebieg jak wyzej. "
         + "Dzgniecie: v, w=predkosc tam i z powrotem w cm/s, d=droga w mm, przebieg co 20 ms po 5 cm/s."
 
-    /// Dzieli log na zgłoszenia mieszczące się w adresie.
+    /// Zwykle jedno zgłoszenie z całym logiem. Dopiero gdy spakowany log nie mieści się w adresie,
+    /// dzieli go na możliwie mało równych części.
     static func issueURLs(header: String, lines: [String]) -> [URL] {
-        var parts: [[String]] = []
-        for line in lines {
-            if let last = parts.last, address(header: header, lines: last + [line], part: 99).count <= maxURLLength {
-                parts[parts.count - 1].append(line)
-            } else {
-                parts.append([line])
+        guard !lines.isEmpty else { return [] }
+        for count in 1...lines.count {
+            let size = (lines.count + count - 1) / count
+            let parts = stride(from: 0, to: lines.count, by: size).map { Array(lines[$0..<min($0 + size, lines.count)]) }
+            let addresses = parts.enumerated().map { index, part in
+                address(header: header, lines: part, title: parts.count == 1 ? "" : ", część \(index + 1) z \(parts.count)")
             }
+            if addresses.allSatisfy({ $0.count <= maxURLLength }) { return addresses.compactMap { URL(string: $0) } }
         }
-        return parts.enumerated().compactMap { index, lines in
-            URL(string: address(header: header, lines: lines, part: index + 1))
-        }
+        return []
     }
 
-    private static func address(header: String, lines: [String], part: Int) -> String {
-        let body = "\(header)\n\(legend)\n\n```\n\(lines.joined(separator: "\n"))\n```"
+    /// Log spakowany do formatu xz i zapisany znakami, których adres nie wydłuża.
+    static func packed(_ lines: [String]) -> String {
+        let data = Data(lines.joined(separator: "\n").utf8)
+        guard let packed = try? (data as NSData).compressed(using: .lzma) else { return "" }
+        return (packed as Data).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    private static func address(header: String, lines: [String], title: String) -> String {
+        let body = "\(header)\nPróby i wpisy: \(lines.count). Log spakowany (xz, base64url):\n\n```\n\(packed(lines))\n```"
         return "https://github.com/strugo10/timer-masazysty/issues/new?title="
-            + encode("Log testu gestów, część \(part)") + "&body=" + encode(body)
+            + encode("Log testu gestów" + title) + "&body=" + encode(body)
     }
 
     private static func encode(_ text: String) -> String {

@@ -12,12 +12,7 @@ Z darmowym Apple ID podpis trzeba odnawiać co 7 dni.
 
 ## Test gestów (tymczasowy)
 
-Przycisk na dole ekranu startowego. Rozpoznaje obroty wokół dłuższej osi (90 i 180 stopni, z 0-3 palcami), odchylenia z pozycji pionowej i dźgnięcia w czterech pozycjach telefonu. Gesty bez palców działają też w tle: aplikację utrzymuje wtedy cicha pętla dźwięku. Log prób można wysłać jako publiczne zgłoszenie w tym repozytorium. Rozpoznawanie jest w `App/GestureRecognizer.swift`, a testy w `Tests/main.swift`.
-
-## Do zrobienia na polecenie
-
-- „Potwierdzenia w strefie dotyku”: informowanie, czy palce leżą w dobrym miejscu i ile palców aplikacja wykrywa w panelu dotyku.
-- Wysyłanie całego logu jako jednej paczki zamiast kilku części.
+Przycisk na dole ekranu startowego. Rozpoznaje obroty wokół dłuższej osi (90 i 180 stopni, z 0-3 palcami), odchylenia z pozycji pionowej i dźgnięcia w czterech pozycjach telefonu. Gesty bez palców działają też w tle: aplikację utrzymuje wtedy cicha pętla dźwięku. Log prób można wysłać jako jedno publiczne zgłoszenie w tym repozytorium; jest spakowany (xz, base64url). Rozpoznawanie jest w `App/GestureRecognizer.swift`, a testy w `Tests/main.swift`.
 
 ## Kompilacja
 

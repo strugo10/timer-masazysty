@@ -20,8 +20,10 @@ final class GestureTest: ObservableObject {
         }
     }
 
+    @Published private(set) var issueURLs: [URL] = []
+
     /// Liczba palców na panelu dotyku.
-    var fingers = 0
+    private var fingers = 0
 
     private static let linesKey = "gestureLog2"
     private static let backgroundKey = "gesturesInBackground"
@@ -37,6 +39,8 @@ final class GestureTest: ObservableObject {
     private var backgroundSamples = 0
     private var interruptions: Task<Void, Never>?
     private var announcement: Task<Void, Never>?
+    private var fingerReport: Task<Void, Never>?
+    private var lastResult = Date.distantPast
 
     init() {
         let defaults = UserDefaults.standard
@@ -44,6 +48,7 @@ final class GestureTest: ObservableObject {
         lines = defaults.stringArray(forKey: Self.linesKey) ?? []
         worksInBackground = defaults.object(forKey: Self.backgroundKey) as? Bool ?? true
         for line in lines { count(line) }
+        issueURLs = GestureLog.issueURLs(header: header, lines: lines)
     }
 
     private var isActive: Bool { UIApplication.shared.applicationState == .active }
@@ -61,7 +66,6 @@ final class GestureTest: ObservableObject {
             + "VoiceOver \(UIAccessibility.isVoiceOverRunning ? "tak" : "nie")"
     }
 
-    var issueURLs: [URL] { GestureLog.issueURLs(header: header, lines: lines) }
     var fullLog: String { ([header, GestureLog.legend] + lines).joined(separator: "\n") }
 
     func copyLog() {
@@ -71,6 +75,7 @@ final class GestureTest: ObservableObject {
     func clear() {
         lines = []
         counts = [:]
+        issueURLs = []
         UserDefaults.standard.removeObject(forKey: Self.linesKey)
         status = "Log wyczyszczony."
     }
@@ -78,6 +83,7 @@ final class GestureTest: ObservableObject {
     private func append(_ line: String) {
         lines.append(line)
         count(line)
+        issueURLs = GestureLog.issueURLs(header: header, lines: lines)
         UserDefaults.standard.set(lines, forKey: Self.linesKey)
     }
 
@@ -108,6 +114,7 @@ final class GestureTest: ObservableObject {
         backgroundSince = nil
         interruptions?.cancel()
         announcement?.cancel()
+        fingerReport?.cancel()
         speech.stopSpeaking(at: .immediate)
         sounds.stopKeepingAlive()
         UIApplication.shared.isIdleTimerDisabled = false
@@ -193,7 +200,34 @@ final class GestureTest: ObservableObject {
         guard visible != panelVisible else { return }
         panelVisible = visible
         fingers = 0
+        fingerReport?.cancel()
         sounds.play(visible ? "panelWlaczony" : "panelWylaczony")
+    }
+
+    /// Potwierdza palce na panelu: tyle stuknięć, ile palców, a gdy palce się ustalą, także słowami.
+    func touched(_ count: Int, nearTop: Bool) {
+        let changed = count != fingers
+        fingers = count
+        fingerReport?.cancel()
+        guard count > 0 else {
+            // Oderwanie palców sygnalizuje sam dźwięk, żeby nie przerywać odczytu wyniku.
+            if changed { sounds.play("palceBrak") }
+            return
+        }
+        if changed {
+            sounds.play("palce\(min(count, 4))")
+            haptics.playFingers(count)
+        }
+        fingerReport = Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled, isActive, calibrator == nil, Date().timeIntervalSince(lastResult) > 2 else { return }
+            var message = Gesture.fingersName(count)
+            if let needed = selected?.fingers, needed > 0 {
+                message += needed == count ? ", dobrze" : ", potrzeba \(needed)"
+            }
+            if nearTop { message += ". Blisko górnego brzegu panelu, przesuń niżej" }
+            say(message, after: 0)
+        }
     }
 
     // MARK: Odczyty
@@ -226,6 +260,7 @@ final class GestureTest: ObservableObject {
         for event in recognizer.add(sample) {
             switch event {
             case .reached:
+                fingerReport?.cancel()
                 sounds.play("etap1")
                 if isActive { haptics.playTurn() } else { vibrate(times: 1) }
             case .finished(let attempt):
@@ -257,6 +292,8 @@ final class GestureTest: ObservableObject {
         case .turned: message = "Telefon się obrócił"
         }
         append(line)
+        fingerReport?.cancel()
+        lastResult = Date()
         say(message, after: 0.4)
     }
 
@@ -312,7 +349,7 @@ struct GestureTestView: View {
             VStack(spacing: 0) {
                 list
                 if test.panelVisible {
-                    TouchPad { test.fingers = $0 }
+                    TouchPad { test.touched($0, nearTop: $1) }
                         .frame(height: geometry.size.height / 2)
                         .background(Color(.tertiarySystemFill))
                         .overlay {
@@ -381,7 +418,7 @@ struct GestureTestView: View {
         let urls = test.issueURLs
         Section {
             ForEach(Array(urls.enumerated()), id: \.offset) { index, url in
-                Button(urls.count == 1 ? "Wyślij log na GitHub" : "Wyślij część \(index + 1) z \(urls.count) na GitHub") {
+                Button(urls.count == 1 ? "Wyślij cały log na GitHub" : "Wyślij część \(index + 1) z \(urls.count) na GitHub") {
                     test.copyLog()
                     openURL(url)
                 }
@@ -404,7 +441,7 @@ struct GestureTestView: View {
 
 /// Pole, które liczy palce. Przy włączonym VoiceOverze dotyk trafia prosto do aplikacji.
 struct TouchPad: UIViewRepresentable {
-    let onChange: (Int) -> Void
+    let onChange: (_ fingers: Int, _ nearTop: Bool) -> Void
 
     func makeUIView(context: Context) -> PadView {
         let view = PadView()
@@ -423,22 +460,29 @@ struct TouchPad: UIViewRepresentable {
     }
 
     final class PadView: UIView {
-        var onChange: ((Int) -> Void)?
+        /// Pas przy górnym brzegu, z którego palec łatwo zsuwa się poza panel.
+        private static let margin = 40.0
+
+        var onChange: ((Int, Bool) -> Void)?
         private var active: Set<UITouch> = []
+
+        private func report() {
+            onChange?(active.count, active.contains { $0.location(in: self).y < Self.margin })
+        }
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
             active.formUnion(touches)
-            onChange?(active.count)
+            report()
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
             active.subtract(touches)
-            onChange?(active.count)
+            report()
         }
 
         override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
             active.subtract(touches)
-            onChange?(active.count)
+            report()
         }
     }
 }

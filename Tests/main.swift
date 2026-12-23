@@ -165,11 +165,31 @@ let line = GestureLog.line(number: 1, inBackground: false, expected: turnGesture
 print(line)
 print(GestureLog.line(number: 3, inBackground: false, expected: forward,
                       attempt: play(tilt(.forward, peak: 90), expected: forward).attempts[0]))
-let urls = GestureLog.issueURLs(header: "Nagłówek", lines: Array(repeating: line, count: 150))
-print("Części: \(urls.count), najdłuższy adres: \(urls.map(\.absoluteString.count).max() ?? 0)")
-check(!urls.isEmpty && urls.allSatisfy { $0.absoluteString.count <= GestureLog.maxURLLength }, "długość adresów")
-let bodies = urls.compactMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.last?.value }
-check(bodies.reduce(0) { $0 + $1.components(separatedBy: "\n1;3P180").count - 1 } == 150, "wszystkie próby w częściach")
+// Różne próby, żeby kompresja nie miała zbyt łatwo.
+var generator = SystemRandomNumberGenerator()
+func randomLine(_ number: Int) -> String {
+    var value = 0
+    let trace = (0..<25).map { _ in value += Int.random(in: -2...3, using: &generator); return "\(value)" }
+    return "\(number);2P180;OK;y\(Int.random(in: 60...210));x\(Int.random(in: 0...60));z\(Int.random(in: -40...60));p2-2;t\(Int.random(in: 300...900))-\(Int.random(in: 300...900));" + trace.joined(separator: ",")
+}
+func unpack(_ url: URL) -> String {
+    let body = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.last?.value ?? ""
+    var text = (body.components(separatedBy: "```").dropFirst().first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        .replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+    while text.count % 4 != 0 { text += "=" }
+    guard let data = Data(base64Encoded: text), let plain = try? (data as NSData).decompressed(using: .lzma) else { return "" }
+    return String(decoding: plain as Data, as: UTF8.self)
+}
+for count in [1, 100, 600] {
+    let lines = (1...count).map(randomLine)
+    let urls = GestureLog.issueURLs(header: "Nagłówek", lines: lines)
+    print("Prób: \(count), zgłoszeń: \(urls.count), najdłuższy adres: \(urls.map(\.absoluteString.count).max() ?? 0)")
+    check(urls.allSatisfy { $0.absoluteString.count <= GestureLog.maxURLLength }, "długość adresu, \(count) prób")
+    check(urls.map(unpack).joined(separator: "\n") == lines.joined(separator: "\n"), "cały log po rozpakowaniu, \(count) prób")
+    if count == 100 { check(urls.count == 1, "100 prób w jednym zgłoszeniu") }
+}
+check(GestureLog.issueURLs(header: "", lines: []).isEmpty, "pusty log")
+print("PAKIET " + GestureLog.packed([line, stabLine]))
 
 // Interwały i dźwięki końca.
 let mixed = SignalPlan.signals(total: 31, intervals: [2, 5, 15])

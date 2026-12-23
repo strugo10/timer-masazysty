@@ -20,6 +20,16 @@ final class Haptics {
         ], relativeTime: 0)])
     }
 
+    /// Test gestów: tyle lekkich stuknięć, ile palców leży na panelu.
+    func playFingers(_ count: Int) {
+        play((0..<count).map { index in
+            CHHapticEvent(eventType: .hapticTransient, parameters: [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.7),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.5)
+            ], relativeTime: Double(index) * 0.12)
+        })
+    }
+
     /// Test gestów, etap 2: dwa miękkie drgnięcia.
     func playReturn() {
         play([0, 0.2].map { Self.buzz(at: $0, duration: 0.12, intensity: 0.9, sharpness: 0.1) })
