@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Testy gestów, interwałów i dźwięków
         run: |
-          swiftc App/Gesture.swift App/GestureRecognizer.swift App/GestureLog.swift App/SignalPlan.swift App/EndSound.swift Tests/main.swift -o "$RUNNER_TEMP/testy"
+          swiftc App/Gesture.swift App/GestureRecognizer.swift App/GestureLog.swift App/GestureStats.swift App/TimerPreset.swift App/SignalPlan.swift App/SignalSound.swift App/EndSound.swift Tests/main.swift -o "$RUNNER_TEMP/testy"
           "$RUNNER_TEMP/testy"
       - name: Projekt Xcode
         run: |
@@ -55,20 +55,16 @@ jobs:
           ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if 'iPhone' in x['name']][-1])")
           xcrun simctl bootstatus "$ID" -b
           xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/TimerMasazysty.app
-          xcrun simctl launch "$ID" pl.strugo10.timermasazysty
-          sleep 15
-          xcrun simctl io "$ID" screenshot ekran.png
-          xcrun simctl spawn "$ID" launchctl list | grep timermasazysty
-          xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
-          xcrun simctl launch "$ID" pl.strugo10.timermasazysty -testGestow
-          sleep 15
-          xcrun simctl io "$ID" screenshot gesty.png
-          swift Tests/tekst-na-ekranie.swift ekran.png gesty.png || true
-          xcrun simctl spawn "$ID" launchctl list | grep timermasazysty
+          for EKRAN in start ustawienia diagnostyka testGestow; do
+            xcrun simctl launch "$ID" pl.strugo10.timermasazysty "-$EKRAN"
+            sleep 15
+            xcrun simctl io "$ID" screenshot "ekran-$EKRAN.png"
+            xcrun simctl spawn "$ID" launchctl list | grep timermasazysty
+            xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
+          done
+          swift Tests/tekst-na-ekranie.swift ekran-*.png || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ekran
-          path: |
-            ekran.png
-            gesty.png
+          path: ekran-*.png

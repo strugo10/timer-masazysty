@@ -68,6 +68,15 @@ struct Gesture: Hashable, Identifiable {
         }
     }
 
+    /// Pełna nazwa do raportu.
+    var reportName: String {
+        switch motion {
+        case .turn(let right, let angle): "Obrót \(right ? "w prawo" : "w lewo") o \(angle)"
+        case .tilt(let direction): "Odchylenie \(direction.name)"
+        case .stab(let pose): "Dźgnięcie, \(pose.name)"
+        }
+    }
+
     var name: String { "\(Self.fingersName(fingers)), \(motionName)" }
 
     static func fingersName(_ count: Int) -> String {

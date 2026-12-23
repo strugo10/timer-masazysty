@@ -4,12 +4,25 @@ import CoreHaptics
 final class Haptics {
     private var engine: CHHapticEngine?
 
-    /// Zero oznacza jedno krótkie, lekkie stuknięcie.
-    func play(pulses: Int) {
-        let light = pulses == 0
-        play((0..<max(1, pulses)).map { index in
-            Self.buzz(at: Double(index) * 0.7, duration: light ? 0.1 : 0.4, intensity: light ? 0.7 : 1, sharpness: 0.4)
+    /// Sygnał z długich i krótkich elementów, w tym samym rytmie co dźwięk.
+    func play(_ marks: [SignalMark]) {
+        var time = 0.0
+        play(marks.map { mark in
+            defer { time += mark.length }
+            return Self.buzz(at: time, duration: mark.buzz, intensity: mark == .minute ? 0.8 : 1, sharpness: 0.4)
         })
+    }
+
+    func play(_ mark: SignalMark) { play([mark]) }
+
+    /// Finisz: trzy szybkie pary.
+    func playFinish() {
+        play([0, 0.15, 0.6, 0.75, 1.2, 1.35].map { Self.buzz(at: $0, duration: 0.09, intensity: 1, sharpness: 0.6) })
+    }
+
+    /// Koniec: cztery mocne wibracje.
+    func playEnd() {
+        play((0..<4).map { Self.buzz(at: Double($0) * 0.7, duration: 0.4, intensity: 1, sharpness: 0.4) })
     }
 
     /// Test gestów, etap 1: jedno ostre stuknięcie.

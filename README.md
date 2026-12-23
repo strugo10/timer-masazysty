@@ -1,6 +1,12 @@
 # Timer masażu
 
-Prosty timer na iPhone'a dla masażysty: czas sesji (15, 30, 60 min lub własny), do trzech interwałów sygnałów i wybrany dźwięk na koniec. Każda wibracja to 5 minut: jedna co 5, dwie co 10, trzy co 15 minut, a cztery oznaczają koniec. Działa też przy zablokowanym ekranie. Wymaga iOS 26.1 lub nowszego.
+Timer na iPhone'a dla masażysty, projektowany pod VoiceOver. Wymaga iOS 26.1 lub nowszego.
+
+- Trzy duże, kolorowe przyciski z własnymi ustawieniami. Stuknięcie wybiera timer, a przytrzymanie lub czynności VoiceOvera pozwalają go rozpocząć, wstrzymać, wznowić, zakończyć i ustawić.
+- Do trzech interwałów, każdy z własnym dźwiękiem. Sygnały mówią, ile minut minęło: długi to 10 minut, krótki 5, lekkie stuknięcie 1.
+- Finisz przed końcem, liczony jako procent czasu.
+- Działa przy zablokowanym ekranie. Wtedy wszystkie wibracje są jednakowe, bo tak działają powiadomienia iOS, a pełny sygnał przekazuje dźwięk.
+- Przesunięcie trzema palcami w prawo otwiera ustawienia kolejnych timerów, a potarcie dwoma palcami wraca na ekran główny.
 
 ## Instalacja z Windows
 
@@ -10,9 +16,14 @@ Prosty timer na iPhone'a dla masażysty: czas sesji (15, 30, 60 min lub własny)
 
 Z darmowym Apple ID podpis trzeba odnawiać co 7 dni.
 
-## Test gestów (tymczasowy)
+## Gesty
 
-Przycisk na dole ekranu startowego. Rozpoznaje obroty wokół dłuższej osi (90 i 180 stopni, z 0-3 palcami), odchylenia z pozycji pionowej i dźgnięcia w czterech pozycjach telefonu. Gesty bez palców działają też w tle: aplikację utrzymuje wtedy cicha pętla dźwięku. Log prób można wysłać jako jedno publiczne zgłoszenie w tym repozytorium; jest spakowany (xz, base64url). Rozpoznawanie jest w `App/GestureRecognizer.swift`, a testy w `Tests/main.swift`.
+Przycisk „Gesty” na ekranie głównym. Działa niezależnie od timera.
+
+- Diagnostyka przez wiele godzin liczy gesty, które wywołują się same, i układa z nich raport. Każdy gest można wyłączyć.
+- Test gestów rozpoznaje obroty (90 i 180 stopni, z 0-3 palcami), odchylenia z pozycji pionowej i dźgnięcia. Log można wysłać jako publiczne zgłoszenie; jest spakowany (xz, base64url).
+
+W tle aplikację utrzymuje cicha pętla dźwięku. Rozpoznawanie jest w `App/GestureRecognizer.swift`, a testy w `Tests/main.swift`.
 
 ## Kompilacja
 

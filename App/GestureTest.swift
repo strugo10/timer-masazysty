@@ -1,5 +1,3 @@
-import Accessibility
-import AVFoundation
 import AudioToolbox
 import CoreMotion
 import SwiftUI
@@ -7,6 +5,7 @@ import SwiftUI
 /// Tymczasowy test gestów: mierzy ruchy telefonu i zapisuje je do logu.
 @MainActor
 final class GestureTest: ObservableObject {
+    @Published private(set) var isOn = false
     /// Wybrany gest; brak oznacza wszystkie.
     @Published private(set) var selected: Gesture?
     @Published private(set) var status = "Wykonaj dowolny gest albo wybierz jeden z listy."
@@ -30,15 +29,14 @@ final class GestureTest: ObservableObject {
     private let motion = CMMotionManager()
     private let haptics = Haptics()
     private let sounds = SoundPlayer()
-    private let speech = AVSpeechSynthesizer()
+    private let speaker = Speaker()
     private var recognizer = GestureRecognizer()
     private var calibrator: Calibrator?
     private var upright: Vector?
     private var lastTimestamp: TimeInterval?
     private var backgroundSince: Date?
     private var backgroundSamples = 0
-    private var interruptions: Task<Void, Never>?
-    private var announcement: Task<Void, Never>?
+    private var screenVisible = false
     private var fingerReport: Task<Void, Never>?
     private var lastResult = Date.distantPast
 
@@ -94,41 +92,50 @@ final class GestureTest: ObservableObject {
 
     // MARK: Włączanie i tło
 
-    func start() {
-        UIApplication.shared.isIdleTimerDisabled = true
+    /// Test trwa niezależnie od timera, a po wyjściu z ekranu tylko wtedy, gdy wolno mu działać w tle.
+    func screenAppeared() {
+        screenVisible = true
+        ScreenAwake.set(.test, true)
         haptics.prepare()
+        GestureMonitor.shared.suspend()
+        if !isOn { start() }
+    }
+
+    func screenDisappeared() {
+        screenVisible = false
+        ScreenAwake.set(.test, false)
+        setPanel(false)
+        // Diagnostyka ma pierwszeństwo: nie może liczyć gestów razem z testem.
+        if !worksInBackground || GestureMonitor.shared.isOn { stop() } else if isOn { say("Test gestów działa dalej.", after: 1) }
+        GestureMonitor.shared.unsuspend()
+    }
+
+    func start() {
+        isOn = true
         updateKeepAlive()
-        interruptions = Task { [weak self] in
-            // Po rozmowie telefonicznej pętla ciszy musi ruszyć od nowa.
-            for await note in NotificationCenter.default.notifications(named: AVAudioSession.interruptionNotification) {
-                let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-                if type == AVAudioSession.InterruptionType.ended.rawValue { self?.updateKeepAlive() }
-            }
-        }
         startMotion()
     }
 
     func stop() {
+        isOn = false
         motion.stopDeviceMotionUpdates()
         lastTimestamp = nil
         backgroundSince = nil
-        interruptions?.cancel()
-        announcement?.cancel()
         fingerReport?.cancel()
-        speech.stopSpeaking(at: .immediate)
-        sounds.stopKeepingAlive()
-        UIApplication.shared.isIdleTimerDisabled = false
+        speaker.stop()
+        KeepAlive.remove(.test)
     }
 
     func enteredBackground() {
         fingers = 0
-        guard worksInBackground else { return }
+        guard isOn, worksInBackground else { return }
         backgroundSince = Date()
         backgroundSamples = 0
         startMotion()
     }
 
     func becameActive() {
+        guard isOn else { return }
         if let since = backgroundSince {
             append(GestureLog.backgroundLine(seconds: Date().timeIntervalSince(since), samples: backgroundSamples))
             backgroundSince = nil
@@ -139,7 +146,7 @@ final class GestureTest: ObservableObject {
     }
 
     private func updateKeepAlive() {
-        if worksInBackground { sounds.keepAlive() } else { sounds.stopKeepingAlive() }
+        if isOn, worksInBackground { KeepAlive.add(.test) } else { KeepAlive.remove(.test) }
     }
 
     /// Uruchamia czujniki od nowa, bo przy przejściu do tła i z powrotem odczyty potrafią się urwać.
@@ -153,12 +160,7 @@ final class GestureTest: ObservableObject {
         motion.deviceMotionUpdateInterval = 0.01
         motion.startDeviceMotionUpdates(to: .main) { [weak self] data, _ in
             guard let data else { return }
-            let degrees = 180 / Double.pi
-            let rate = data.rotationRate, gravity = data.gravity, acceleration = data.userAcceleration
-            let sample = MotionSample(
-                rate: Vector(x: rate.x, y: rate.y, z: rate.z) * degrees,
-                gravity: Vector(x: gravity.x, y: gravity.y, z: gravity.z),
-                acceleration: Vector(x: acceleration.x, y: acceleration.y, z: acceleration.z))
+            let sample = MotionSample(data)
             let timestamp = data.timestamp
             MainActor.assumeIsolated { self?.handle(sample, timestamp: timestamp) }
         }
@@ -259,7 +261,8 @@ final class GestureTest: ObservableObject {
 
         for event in recognizer.add(sample) {
             switch event {
-            case .reached:
+            case .reached(let motions):
+                guard selected != nil || !DisabledGestures.shared.contains(all: motions) else { continue }
                 fingerReport?.cancel()
                 sounds.play("etap1")
                 if isActive { haptics.playTurn() } else { vibrate(times: 1) }
@@ -270,6 +273,8 @@ final class GestureTest: ObservableObject {
     }
 
     private func finish(_ attempt: Attempt) {
+        // Gesty wyłączone po diagnostyce nie reagują w trybie wszystkich gestów.
+        if selected == nil, case .recognized(let gesture) = attempt.outcome, DisabledGestures.shared.contains(gesture) { return }
         let line = GestureLog.line(number: attempts + 1, inBackground: !isActive, expected: selected, attempt: attempt)
         var message: String
         switch attempt.outcome {
@@ -300,7 +305,7 @@ final class GestureTest: ObservableObject {
     /// Próbnie: obrót w lewo o 90 stopni bez palców włącza i wyłącza panel dotyku.
     /// Przy ćwiczeniu gestu z palcami panel zostaje, nawet gdy palce nie trafią w pole.
     private func togglesPanel(_ gesture: Gesture) -> Bool {
-        isActive && gesture == Gesture(fingers: 0, motion: .turn(right: false, angle: 90))
+        isActive && screenVisible && gesture == Gesture(fingers: 0, motion: .turn(right: false, angle: 90))
             && (selected?.fingers ?? 0) == 0
     }
 
@@ -316,32 +321,15 @@ final class GestureTest: ObservableObject {
         }
     }
 
-    /// Przerwa pozwala wybrzmieć dźwiękowi, zanim odezwie się mowa.
     private func say(_ message: String, after delay: Double = 0.2) {
         status = message
-        announcement?.cancel()
-        announcement = Task {
-            try? await Task.sleep(for: .seconds(delay))
-            guard !Task.isCancelled else { return }
-            if isActive {
-                var text = AttributedString(message)
-                text.accessibilitySpeechAnnouncementPriority = .high
-                AccessibilityNotification.Announcement(text).post()
-            } else {
-                // VoiceOver nie czyta komunikatów aplikacji, która jest w tle.
-                speech.stopSpeaking(at: .immediate)
-                let utterance = AVSpeechUtterance(string: message)
-                utterance.voice = AVSpeechSynthesisVoice(language: "pl-PL")
-                speech.speak(utterance)
-            }
-        }
+        speaker.say(message, after: delay)
     }
 }
 
 struct GestureTestView: View {
-    @StateObject private var test = GestureTest()
+    @EnvironmentObject private var test: GestureTest
     @Environment(\.openURL) private var openURL
-    @Environment(\.scenePhase) private var scenePhase
     @State private var confirmClear = false
 
     var body: some View {
@@ -363,23 +351,20 @@ struct GestureTestView: View {
         .navigationTitle("Test gestów")
         .navigationBarTitleDisplayMode(.inline)
         .defersSystemGestures(on: .bottom)
-        .onAppear { test.start() }
-        .onDisappear { test.stop() }
-        .onChange(of: scenePhase) { old, phase in
-            if phase == .background { test.enteredBackground() }
-            if phase == .active, old != .active { test.becameActive() }
-        }
+        .onAppear { test.screenAppeared() }
+        .onDisappear { test.screenDisappeared() }
     }
 
     private var list: some View {
         List {
             Section { Text(test.status).font(.headline) }
             Section {
+                Toggle("Test włączony", isOn: Binding(get: { test.isOn }, set: { $0 ? test.start() : test.stop() }))
                 radio(nil, title: "Wszystkie gesty", label: "Wszystkie gesty")
                 Button("Kalibruj pozycję pionową") { test.calibrate() }
-                Toggle("Działaj w tle i na zablokowanym ekranie", isOn: $test.worksInBackground)
+                Toggle("Działaj w tle i poza tym ekranem", isOn: $test.worksInBackground)
             } footer: {
-                Text("W tle działają gesty bez palców, dopóki nie wyjdziesz z tego ekranu. Zużywa to baterię, a dźwięki słychać wtedy także w trybie cichym.")
+                Text("W tle i na zablokowanym ekranie działają gesty bez palców, dopóki nie wyłączysz testu. Zużywa to baterię, a dźwięki słychać wtedy także w trybie cichym.")
             }
             ForEach(Gesture.groups) { group in
                 Section(group.id) {

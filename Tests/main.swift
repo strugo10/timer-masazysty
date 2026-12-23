@@ -191,18 +191,52 @@ for count in [1, 100, 600] {
 check(GestureLog.issueURLs(header: "", lines: []).isEmpty, "pusty log")
 print("PAKIET " + GestureLog.packed([line, stabLine]))
 
-// Interwały i dźwięki końca.
-let mixed = SignalPlan.signals(total: 31, intervals: [2, 5, 15])
-check(mixed.map(\.minute) == [2, 4, 5, 6, 8, 10, 12, 14, 15, 16, 18, 20, 22, 24, 25, 26, 28, 30], "minuty z trzech interwałów")
-check(mixed.map(\.pulses) == [0, 0, 1, 0, 0, 1, 0, 0, 3, 0, 0, 1, 0, 0, 1, 0, 0, 3], "wibracje przy pokrywających się interwałach")
+// Timery, sygnały i dźwięki.
+func marks(_ minute: Int) -> String { SignalPlan.elapsed(minute).map(\.rawValue).joined() }
+check([5, 10, 25, 17, 60, 95].map(marks) == ["k", "d", "ddk", "dkmm", "g", "gdddk"], "minuty zapisane długimi i krótkimi")
+var preset = TimerPreset(minutes: 31)
+preset.intervals = [.init(minutes: 2), .init(minutes: 5, sound: .kalimba), .init(minutes: 15, sound: .gong)]
+preset.finishPercent = 0
+let planned = SignalPlan.signals(for: preset)
+check(planned.map(\.minute) == [2, 4, 5, 6, 8, 10, 12, 14, 15, 16, 18, 20, 22, 24, 25, 26, 28, 30], "minuty z trzech interwałów")
+check(planned.first { $0.minute == 30 }?.sound == .gong && planned.first { $0.minute == 10 }?.sound == .kalimba, "dźwięk dłuższego interwału")
+preset.system = .interval
+check(SignalPlan.signals(for: preset).filter { [2, 5, 15, 30].contains($0.minute) }.map(\.marks.count) == [1, 1, 3, 3], "system interwałów")
 check(SignalPlan.valid([10, 10, 30], total: 30) == [10, 0, 0], "powtórzony i za długi interwał pominięty")
 check(SignalPlan.valid([1, 0, 5], total: 239) == [0, 0, 5], "interwał przekraczający limit powiadomień pominięty")
-check(EndSound.allCases.allSatisfy { FileManager.default.fileExists(atPath: "App/Sounds/\($0.rawValue).wav") }, "pliki dźwięków")
+check(SignalPlan.valid([1, 5, 10], total: 60) == [1, 5, 10], "co minutę przez godzinę")
+check(TimerPreset.defaults.map(\.finishSeconds) == [45, 90, 180], "finisz 5 procent")
+check([45, 90, 180, 135].map(shortTime) == ["45 s", "1,5 min", "3 min", "2 min 15 s"], "zapis czasu finiszu")
+var early = TimerPreset(minutes: 30)
+early.intervals[0].minutes = 1
+early.finishPercent = 10
+check(!SignalPlan.signals(for: early).contains { $0.minute == 27 } && SignalPlan.signals(for: early).count == 28, "finisz zastępuje sygnał z tej samej chwili")
+check([1, 2, 5, 22, 30, 60, 61, 92, 120, 239].map(spokenDuration) == ["1 minuta", "2 minuty", "5 minut", "22 minuty", "30 minut", "60 minut", "1 godzina 1 minuta", "1 godzina 32 minuty", "2 godziny", "3 godziny 59 minut"], "odmiana czasu")
+let copy = try JSONDecoder().decode([TimerPreset].self, from: JSONEncoder().encode([preset, early]))
+check(copy == [preset, early], "zapis ustawień timerów")
+
+func file(_ name: String) -> Data { FileManager.default.contents(atPath: "App/Sounds/\(name).wav") ?? Data() }
 for sound in EndSound.allCases {
-    guard let data = FileManager.default.contents(atPath: "App/Sounds/\(sound.rawValue).wav") else { continue }
+    let data = file(sound.rawValue)
     let most = EndSound.maxRepeats(of: data)
-    let repeated = EndSound.repeated(data, times: most)
-    check(most >= 2 && EndSound.seconds(of: repeated) < 30, "\(sound.name): do \(most) powtórzeń, \(Int(EndSound.seconds(of: repeated))) s")
+    let seconds = Wav.seconds(EndSound.repeated(data, times: most))
+    check(data.count > 44 && most >= 2 && seconds < 30, "\(sound.name): do \(most) powtórzeń, \(Int(seconds)) s")
 }
+for sound in SignalSound.allCases where sound != .none {
+    check(SignalMark.allCases.allSatisfy { abs(Wav.seconds(file(sound.noteName($0))) - $0.length) < 0.01 }, "nuty: \(sound.name)")
+}
+let longest = Wav.joined(SignalPlan.elapsed(179).map { file(SignalSound.gong.noteName($0)) })
+check(longest.map { Wav.seconds($0) < 10 } == true, "najdłuższy sygnał")
+
+// Diagnostyka mimowolnych gestów.
+var stats = GestureStats()
+stats.seconds = 7200
+for (gesture, times) in [("0L90", 3), ("0DG", 1)] {
+    let motion = samples(for: Gesture.all.first { $0.id == gesture }!)
+    for index in 0..<times { stats.add(play(motion, expected: nil).attempts[0], locked: index == 0) }
+}
+check(stats.ranking.prefix(2).map(\.id) == ["0L90", "0DG"] && stats.ranking.count == 12, "ranking gestów")
+check(GestureStats.describe(stats.ranking[0]) == "3 razy, 1,5 na godzinę, na zablokowanym ekranie 1", "opis w raporcie")
+print(stats.report(disabled: ["0L90"]))
 
 exit(failures == 0 ? 0 : 1)

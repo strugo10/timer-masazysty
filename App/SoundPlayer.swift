@@ -1,25 +1,105 @@
 import AVFoundation
+import UIKit
+
+/// Cicha pętla dźwięku. Dopóki gra, iOS nie usypia aplikacji w tle i czujniki działają.
+/// Trwa, póki choć jedna funkcja jej potrzebuje.
+@MainActor
+enum KeepAlive {
+    enum Reason { case test, diagnostics }
+
+    private static var reasons: Set<Reason> = []
+    private static var loop: AVAudioPlayer?
+    private static var watching = false
+    private static var retry: Task<Void, Never>?
+
+    static var isOn: Bool { !reasons.isEmpty }
+
+    /// Wołać przy otwartej aplikacji: w tle iOS nie pozwala włączyć dźwięku od zera.
+    static func add(_ reason: Reason) {
+        reasons.insert(reason)
+        watch()
+        _ = resume()
+    }
+
+    static func remove(_ reason: Reason) {
+        reasons.remove(reason)
+        guard reasons.isEmpty else { return }
+        retry?.cancel()
+        loop?.stop()
+        loop = nil
+    }
+
+    /// Wznawia pętlę, jeśli coś ją zatrzymało.
+    @discardableResult
+    static func resume() -> Bool {
+        guard isOn else { return true }
+        if loop?.isPlaying == true { return true }
+        let audio = AVAudioSession.sharedInstance()
+        try? audio.setCategory(.playback, options: .mixWithOthers)
+        try? audio.setActive(true)
+        guard let url = Bundle.main.url(forResource: "silence", withExtension: "wav") else { return false }
+        loop = try? AVAudioPlayer(contentsOf: url)
+        loop?.numberOfLoops = -1
+        return loop?.play() ?? false
+    }
+
+    private static func watch() {
+        guard !watching else { return }
+        watching = true
+        for name in [AVAudioSession.interruptionNotification, AVAudioSession.routeChangeNotification,
+                     AVAudioSession.mediaServicesWereResetNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { recover() }
+            }
+        }
+    }
+
+    /// Po rozmowie, alarmie czy Siri próbuje do skutku, zanim iOS uśpi aplikację.
+    private static func recover() {
+        guard isOn else { return }
+        retry?.cancel()
+        let task = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
+        retry = Task {
+            for _ in 0..<12 {
+                if Task.isCancelled || resume() { break }
+                try? await Task.sleep(for: .seconds(2))
+            }
+            UIApplication.shared.endBackgroundTask(task)
+        }
+    }
+}
+
+/// Blokada wygaszania ekranu, niezależna dla timera i testu gestów.
+@MainActor
+enum ScreenAwake {
+    enum Reason { case session, test }
+
+    private static var reasons: Set<Reason> = []
+
+    static func set(_ reason: Reason, _ on: Bool) {
+        if on { reasons.insert(reason) } else { reasons.remove(reason) }
+        UIApplication.shared.isIdleTimerDisabled = !reasons.isEmpty
+    }
+}
 
 /// Dźwięki odtwarzane przez samą aplikację. Zwykle szanują tryb cichy i nie przerywają muzyki.
+/// Timer i gesty mają osobne odtwarzacze, więc sobie nie przerywają.
 @MainActor
 final class SoundPlayer {
     private var player: AVAudioPlayer?
-    /// Pętla ciszy. Dopóki gra, iOS nie usypia aplikacji w tle.
-    private var loop: AVAudioPlayer?
 
     func play(_ name: String) {
         guard let url = Bundle.main.url(forResource: name, withExtension: "wav") else { return }
         play(url)
     }
 
-    func play(_ sound: EndSound, repeats: Int) {
-        let name = sound.prepare(repeats: repeats)
-        let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Sounds/\(name)")
-        if repeats > 1, FileManager.default.fileExists(atPath: library.path) {
-            play(library)
+    /// Odtwarza plik o nazwie używanej przez powiadomienia: utworzony przez aplikację albo z jej zasobów.
+    func play(file name: String) {
+        let created = SoundFolder.url.appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: created.path) {
+            play(created)
         } else {
-            play(sound.rawValue)
+            play((name as NSString).deletingPathExtension)
         }
     }
 
@@ -29,29 +109,11 @@ final class SoundPlayer {
     }
 
     private func play(_ url: URL) {
-        if loop == nil {
+        if !KeepAlive.isOn {
             try? AVAudioSession.sharedInstance().setCategory(.ambient)
             try? AVAudioSession.sharedInstance().setActive(true)
         }
         player = try? AVAudioPlayer(contentsOf: url)
         player?.play()
-    }
-
-    /// Wołać przy otwartej aplikacji: w tle iOS nie pozwala włączyć dźwięku.
-    /// W tym trybie dźwięki słychać także przy wyciszonym telefonie.
-    func keepAlive() {
-        guard let url = Bundle.main.url(forResource: "silence", withExtension: "wav") else { return }
-        try? AVAudioSession.sharedInstance().setCategory(.playback, options: .mixWithOthers)
-        try? AVAudioSession.sharedInstance().setActive(true)
-        if loop == nil {
-            loop = try? AVAudioPlayer(contentsOf: url)
-            loop?.numberOfLoops = -1
-        }
-        loop?.play()
-    }
-
-    func stopKeepingAlive() {
-        loop?.stop()
-        loop = nil
     }
 }

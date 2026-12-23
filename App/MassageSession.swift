@@ -1,140 +1,116 @@
 import SwiftUI
 import UserNotifications
 
-/// Sposób zasygnalizowania końca sesji.
-enum EndSignal: String {
-    case gong   // powiadomienie z łagodnym dźwiękiem
-    case alarm  // systemowy alarm, dzwoni aż do wyłączenia
+/// Trwająca lub wstrzymana sesja. Czas liczony jest z dat, więc nie zależy od tego,
+/// czy aplikacja działa w tle.
+struct RunningSession: Codable {
+    let index: Int
+    let preset: TimerPreset
+    /// Czas sprzed ostatniego wznowienia, w sekundach.
+    var elapsed = 0.0
+    /// Brak oznacza pauzę.
+    var resumed: Date?
+    var alarmScheduled = false
+
+    var isPaused: Bool { resumed == nil }
+    var end: Date? { resumed?.addingTimeInterval(preset.seconds - elapsed) }
+
+    func elapsed(at date: Date) -> Double {
+        min(preset.seconds, elapsed + (resumed.map { max(0, date.timeIntervalSince($0)) } ?? 0))
+    }
+
+    func left(at date: Date) -> Int { Int((preset.seconds - elapsed(at: date)).rounded(.up)) }
 }
 
-/// Stan sesji. Czas liczony jest z daty końca, więc nie zależy od tego,
-/// czy aplikacja działa w tle.
 @MainActor
 final class MassageSession: NSObject, ObservableObject {
     /// Odstęp między powtórzonymi wibracjami na zablokowanym ekranie, w sekundach.
     private static let pulseGap = 1.5
+    private static let key = "runningSession"
 
-    @Published private(set) var startDate: Date?
-    @Published private(set) var endDate: Date?
-    @Published private(set) var isStarting = false
-    @Published private(set) var justFinished = false
+    @Published private(set) var running: RunningSession?
+    /// Trwa ustawianie powiadomień.
+    @Published private(set) var isBusy = false
     @Published var warning: String?
 
     private let defaults = UserDefaults.standard
     private let center = UNUserNotificationCenter.current()
     private let haptics = Haptics()
     private let sounds = SoundPlayer()
+    private let speaker = Speaker()
     private var finishTask: Task<Void, Never>?
     private var previewTask: Task<Void, Never>?
-
-    var isRunning: Bool { endDate != nil }
 
     override init() {
         super.init()
         center.delegate = self
-        Self.migrateIntervals(defaults)
-        startDate = defaults.object(forKey: "startDate") as? Date
-        endDate = defaults.object(forKey: "endDate") as? Date
-        if let endDate, endDate <= Date() {
-            clear()
-        } else {
-            watchForEnd()
-        }
+        running = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(RunningSession.self, from: $0) }
+        if let end = running?.end, end <= Date() { clear() } else { watchForEnd() }
     }
 
-    func start(total: Int, signals: [Signal], intervalSound: Bool,
-               endSignal: EndSignal, endSound: EndSound, endRepeats: Int, keepScreenOn: Bool) async {
-        guard !isRunning, !isStarting else { return }
-        isStarting = true
-        defer { isStarting = false }
+    // MARK: Sterowanie
+
+    func start(_ preset: TimerPreset, index: Int) async {
+        guard !isBusy else { return }
+        if running != nil { stop() }
         warning = nil
-        justFinished = false
-        previewTask?.cancel()
-        sounds.stop()
+        await run(RunningSession(index: index, preset: preset))
+        if running != nil { haptics.play(.five) }
+    }
 
-        let allowed = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
-        if !allowed {
-            warning = "Powiadomienia są wyłączone. Bez nich sygnały nie przyjdą przy zablokowanym ekranie. Włącz je w Ustawieniach iPhone'a."
-        }
-        let alarmAllowed = endSignal == .alarm ? await EndAlarm.requestPermission() : false
+    func pause() {
+        guard !isBusy, var session = running, !session.isPaused else { return }
+        session.elapsed = session.elapsed(at: Date())
+        session.resumed = nil
+        session.alarmScheduled = false
+        cancelScheduled()
+        finishTask?.cancel()
+        save(session)
+        ScreenAwake.set(.session, false)
+        haptics.play(.minute)
+        speaker.say("Wstrzymano, pozostało \(shortTime(session.left(at: Date())))")
+    }
 
-        let start = Date()
-        let end = start.addingTimeInterval(Double(total) * 60)
-        center.removeAllPendingNotificationRequests()
-        center.removeAllDeliveredNotifications()
-
-        for signal in signals {
-            let content = UNMutableNotificationContent()
-            content.title = "Minęło \(signal.minute) min"
-            content.body = "Do końca sesji: \(total - signal.minute) min"
-            content.sound = intervalSound
-                ? UNNotificationSound(named: UNNotificationSoundName("ding.wav"))
-                : Self.vibrationOnly
-            content.userInfo = ["pulses": signal.pulses, "sound": intervalSound]
-            await add(content, id: "signal-\(signal.minute)", at: start.addingTimeInterval(Double(signal.minute) * 60))
-        }
-
-        var alarmScheduled = false
-        if alarmAllowed {
-            alarmScheduled = await EndAlarm.schedule(at: end)
-        }
-        if !alarmScheduled {
-            let content = UNMutableNotificationContent()
-            content.title = "Koniec sesji"
-            content.body = "Minęło \(total) min."
-            content.sound = UNNotificationSound(named: UNNotificationSoundName(endSound.prepare(repeats: endRepeats)))
-            await add(content, id: "end", at: end)
-            // Gong jest ostatni, żeby kolejne wibracje go nie ucięły.
-            for index in 1..<SignalPlan.endPulses {
-                await addPulse(id: "pulse-end-\(index)", at: end.addingTimeInterval(-Double(index) * Self.pulseGap))
-            }
-            if endSignal == .alarm {
-                warning = "Nie udało się ustawić alarmu, więc koniec zasygnalizuje zwykłe powiadomienie. Sprawdź zgodę na alarmy w Ustawieniach iPhone'a."
-            }
-        }
-
-        // Powtórzone wibracje dostają tylko te miejsca, które zostały po sygnałach i końcu.
-        var free = SignalPlan.maxRequests - signals.count - SignalPlan.endPulses
-        for signal in signals where signal.pulses > 1 {
-            guard free >= signal.pulses - 1 else { break }
-            free -= signal.pulses - 1
-            let time = start.addingTimeInterval(Double(signal.minute) * 60)
-            for index in 1..<signal.pulses {
-                await addPulse(id: "pulse-\(signal.minute)-\(index)", at: time.addingTimeInterval(Double(index) * Self.pulseGap))
-            }
-        }
-
-        startDate = start
-        endDate = end
-        defaults.set(alarmScheduled, forKey: "endsWithAlarm")
-        defaults.set(endSound.rawValue, forKey: "sessionEndSound")
-        defaults.set(endRepeats, forKey: "sessionEndRepeats")
-        defaults.set(start, forKey: "startDate")
-        defaults.set(end, forKey: "endDate")
-        UIApplication.shared.isIdleTimerDisabled = keepScreenOn
-        haptics.play(pulses: 1)
-        watchForEnd()
+    func resume() async {
+        guard !isBusy, let session = running, session.isPaused else { return }
+        await run(session)
+        haptics.play(.five)
+        speaker.say("Wznowiono")
     }
 
     func stop() {
-        center.removeAllPendingNotificationRequests()
-        EndAlarm.cancel()
+        cancelScheduled()
         clear()
     }
 
-    /// Pokazuje, jak wibruje wybrany interwał. Czeka chwilę, żeby szybkie przeglądanie listy nie nakładało wibracji.
-    func preview(pulses: Int) {
-        preview(after: 0.5) { $0.haptics.play(pulses: pulses) }
+    /// Główny przycisk i gest VoiceOvera „magiczne stuknięcie”.
+    func toggle(_ preset: TimerPreset, index: Int) async {
+        guard let running else { return await start(preset, index: index) }
+        if running.isPaused { await resume() } else { pause() }
     }
 
-    /// Odtwarza dźwięk końca; opóźnienie pozwala VoiceOverowi przeczytać nazwę.
-    func preview(_ sound: EndSound, repeats: Int, after delay: Double = 0) {
-        sounds.stop()
-        preview(after: delay) { $0.sounds.play(sound, repeats: repeats) }
+    func appBecameActive() {
+        if let end = running?.end, end <= Date() { clear() } else { watchForEnd() }
+        ScreenAwake.set(.session, running?.end != nil && running?.preset.keepScreenOn == true)
+    }
+
+    // MARK: Podgląd w ustawieniach
+
+    /// Czeka chwilę, żeby szybkie przeglądanie listy nie nakładało sygnałów, a VoiceOver zdążył przeczytać nazwę.
+    func preview(_ marks: [SignalMark], sound: SignalSound, after delay: Double) {
+        preview(after: delay) {
+            if let file = sound.prepare(marks) { $0.sounds.play(file: file) }
+            $0.haptics.play(marks)
+        }
+    }
+
+    func preview(_ sound: EndSound, repeats: Int, after delay: Double) {
+        preview(after: delay) { $0.sounds.play(file: sound.prepare(repeats: repeats)) }
     }
 
     private func preview(after delay: Double, _ action: @escaping @MainActor (MassageSession) -> Void) {
         previewTask?.cancel()
+        sounds.stop()
         previewTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled, let self else { return }
@@ -142,25 +118,102 @@ final class MassageSession: NSObject, ObservableObject {
         }
     }
 
-    /// Starsze wersje trzymały interwały jako osobne przełączniki.
-    private static func migrateIntervals(_ defaults: UserDefaults) {
-        guard defaults.object(forKey: "interval1") == nil else { return }
-        var intervals = [("mark5", 5, false), ("mark10", 10, true), ("mark15", 15, false)]
-            .filter { defaults.object(forKey: $0.0) as? Bool ?? $0.2 }.map { $0.1 }
-        let other = defaults.integer(forKey: "otherInterval")
-        if other > 0 { intervals.append(other) }
-        for index in 0..<3 {
-            defaults.set(index < intervals.count ? intervals[index] : 0, forKey: "interval\(index + 1)")
+    // MARK: Powiadomienia
+
+    /// Planuje wszystko, co zostało do końca, licząc od teraz.
+    private func run(_ planned: RunningSession) async {
+        isBusy = true
+        defer { isBusy = false }
+        previewTask?.cancel()
+        sounds.stop()
+
+        let allowed = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+        if !allowed {
+            warning = "Powiadomienia są wyłączone. Bez nich sygnały nie przyjdą przy zablokowanym ekranie. Włącz je w Ustawieniach iPhone'a."
         }
+        var session = planned
+        let preset = session.preset
+        let alarmAllowed = preset.endsWithAlarm ? await EndAlarm.requestPermission() : false
+
+        let now = Date()
+        session.resumed = now
+        let end = now.addingTimeInterval(preset.seconds - session.elapsed)
+        cancelScheduled()
+        center.removeAllDeliveredNotifications()
+
+        func date(_ seconds: Double) -> Date? {
+            seconds > session.elapsed + 1 ? now.addingTimeInterval(seconds - session.elapsed) : nil
+        }
+
+        let signals = SignalPlan.signals(for: preset).filter { date(Double($0.minute) * 60) != nil }
+        for signal in signals {
+            guard let time = date(Double(signal.minute) * 60) else { continue }
+            let content = UNMutableNotificationContent()
+            content.title = "Minęło \(signal.minute) min"
+            content.body = "Do końca sesji: \(preset.minutes - signal.minute) min"
+            let file = signal.sound.prepare(signal.marks)
+            content.sound = file.map { UNNotificationSound(named: UNNotificationSoundName($0)) } ?? Self.vibrationOnly
+            content.userInfo = ["marks": signal.marks.map(\.rawValue), "file": file ?? ""]
+            await add(content, id: "signal-\(signal.minute)", at: time)
+        }
+
+        // Powtórzone wibracje dostają te miejsca, które zostały po sygnałach, finiszu i końcu.
+        var free = SignalPlan.maxRequests - signals.count - 2
+
+        if preset.endsWithAlarm, alarmAllowed {
+            session.alarmScheduled = await EndAlarm.schedule(at: end)
+        }
+        if !session.alarmScheduled {
+            let content = UNMutableNotificationContent()
+            content.title = "Koniec sesji"
+            content.body = "Minęło \(preset.minutes) min."
+            let file = preset.endSound.prepare(repeats: preset.endRepeats)
+            content.sound = UNNotificationSound(named: UNNotificationSoundName(file))
+            content.userInfo = ["file": file]
+            await add(content, id: "end", at: end)
+            // Dźwięk końca jest ostatni, żeby kolejne wibracje go nie ucięły.
+            for index in 1..<SignalPlan.endPulses where free > 0 {
+                free -= 1
+                await addPulse(id: "pulse-end-\(index)", at: end.addingTimeInterval(-Double(index) * Self.pulseGap))
+            }
+            if preset.endsWithAlarm {
+                warning = "Nie udało się ustawić alarmu, więc koniec zasygnalizuje zwykłe powiadomienie. Sprawdź zgodę na alarmy w Ustawieniach iPhone'a."
+            }
+        }
+
+        if preset.finishPercent > 0, let time = date(preset.seconds - Double(preset.finishSeconds)) {
+            let content = UNMutableNotificationContent()
+            content.title = "Finisz"
+            content.body = "Do końca sesji: \(shortTime(preset.finishSeconds))"
+            let file = preset.finishSound.prepare(repeats: 1)
+            content.sound = UNNotificationSound(named: UNNotificationSoundName(file))
+            content.userInfo = ["file": file]
+            await add(content, id: "finish", at: time)
+            if free > 0 {
+                free -= 1
+                await addPulse(id: "pulse-finish", at: time.addingTimeInterval(-Self.pulseGap))
+            }
+        }
+
+        for signal in signals where signal.lockedPulses > 1 {
+            guard free >= signal.lockedPulses - 1, let time = date(Double(signal.minute) * 60) else { break }
+            free -= signal.lockedPulses - 1
+            // Wibracje przychodzą przed sygnałem z dźwiękiem, żeby go nie ucięły.
+            for index in 1..<signal.lockedPulses {
+                await addPulse(id: "pulse-\(signal.minute)-\(index)", at: time.addingTimeInterval(-Double(index) * Self.pulseGap))
+            }
+        }
+
+        save(session)
+        ScreenAwake.set(.session, preset.keepScreenOn)
+        watchForEnd()
     }
 
-    func appBecameActive() {
-        if let endDate, endDate <= Date() {
-            justFinished = true
-            clear()
-        } else {
-            watchForEnd()
-        }
+    private func cancelScheduled() {
+        center.removeAllPendingNotificationRequests()
+        EndAlarm.cancel()
+        // Diagnostyka gestów ma własne powiadomienie, które właśnie zniknęło.
+        GestureMonitor.shared.renewWatchdog()
     }
 
     /// Powiadomienie bez dźwięku nie wibruje, dlatego odtwarzany jest plik z ciszą.
@@ -176,16 +229,18 @@ final class MassageSession: NSObject, ObservableObject {
     }
 
     private func add(_ content: UNNotificationContent, id: String, at date: Date) async {
-        let trigger = UNTimeIntervalNotificationTrigger(
-            timeInterval: max(1, date.timeIntervalSinceNow), repeats: false)
+        guard date.timeIntervalSinceNow > 0 else { return }
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: date.timeIntervalSinceNow, repeats: false)
         try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
     }
 
+    // MARK: Koniec
+
     private func watchForEnd() {
         finishTask?.cancel()
-        guard let endDate else { return }
+        guard let end = running?.end else { return }
         finishTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(max(0, endDate.timeIntervalSinceNow)))
+            try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)))
             guard !Task.isCancelled, let self else { return }
             self.finish()
         }
@@ -194,26 +249,26 @@ final class MassageSession: NSObject, ObservableObject {
     /// Koniec przy otwartej aplikacji. Na zablokowanym ekranie sygnał daje powiadomienie,
     /// więc po odblokowaniu nie wolno go powtarzać.
     private func finish() {
-        guard let endDate else { return }
-        let onTime = Date().timeIntervalSince(endDate) < 2
-        let visible = UIApplication.shared.applicationState != .background
-        if onTime, visible, !defaults.bool(forKey: "endsWithAlarm") {
-            let sound = defaults.string(forKey: "sessionEndSound").flatMap(EndSound.init) ?? .gong
-            sounds.play(sound, repeats: max(1, defaults.integer(forKey: "sessionEndRepeats")))
-            haptics.play(pulses: SignalPlan.endPulses)
+        guard let session = running, let end = session.end else { return }
+        let onTime = abs(Date().timeIntervalSince(end)) < 2
+        if onTime, UIApplication.shared.applicationState == .active, !session.alarmScheduled {
+            sounds.play(file: session.preset.endSound.prepare(repeats: session.preset.endRepeats))
+            haptics.playEnd()
         }
-        justFinished = true
         clear()
+    }
+
+    private func save(_ session: RunningSession) {
+        running = session
+        if let data = try? JSONEncoder().encode(session) { defaults.set(data, forKey: Self.key) }
     }
 
     private func clear() {
         finishTask?.cancel()
         finishTask = nil
-        startDate = nil
-        endDate = nil
-        defaults.removeObject(forKey: "startDate")
-        defaults.removeObject(forKey: "endDate")
-        UIApplication.shared.isIdleTimerDisabled = false
+        running = nil
+        defaults.removeObject(forKey: Self.key)
+        ScreenAwake.set(.session, false)
     }
 }
 
@@ -226,17 +281,24 @@ extension MassageSession: UNUserNotificationCenterDelegate {
         let request = notification.request
         // Przy otwartej aplikacji dźwięk i wibracje odtwarza ona sama.
         if request.identifier.hasPrefix("pulse-") { return [] }
-        if request.identifier == "end" {
-            await finish()
-        } else {
-            let info = request.content.userInfo
-            await playSignal(pulses: info["pulses"] as? Int ?? 1, sound: info["sound"] as? Bool ?? false)
+        if request.identifier == GestureMonitor.watchdogID { return [] }
+        let info = request.content.userInfo
+        let file = info["file"] as? String ?? ""
+        switch request.identifier {
+        case "end": await finish()
+        case "finish": await playFinish(file: file)
+        default: await playSignal(marks: (info["marks"] as? [String] ?? []).compactMap { SignalMark(rawValue: $0) }, file: file)
         }
         return [.banner, .list]
     }
 
-    private func playSignal(pulses: Int, sound: Bool) {
-        if sound { sounds.play("ding") }
-        haptics.play(pulses: pulses)
+    private func playSignal(marks: [SignalMark], file: String) {
+        if !file.isEmpty { sounds.play(file: file) }
+        haptics.play(marks)
+    }
+
+    private func playFinish(file: String) {
+        sounds.play(file: file)
+        haptics.playFinish()
     }
 }

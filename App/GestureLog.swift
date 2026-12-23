@@ -35,17 +35,23 @@ enum GestureLog {
 
     /// Zwykle jedno zgłoszenie z całym logiem. Dopiero gdy spakowany log nie mieści się w adresie,
     /// dzieli go na możliwie mało równych części.
-    static func issueURLs(header: String, lines: [String]) -> [URL] {
+    static func issueURLs(header: String, lines: [String], title: String = "Log testu gestów") -> [URL] {
         guard !lines.isEmpty else { return [] }
         for count in 1...lines.count {
             let size = (lines.count + count - 1) / count
             let parts = stride(from: 0, to: lines.count, by: size).map { Array(lines[$0..<min($0 + size, lines.count)]) }
             let addresses = parts.enumerated().map { index, part in
-                address(header: header, lines: part, title: parts.count == 1 ? "" : ", część \(index + 1) z \(parts.count)")
+                address(header: header, lines: part, title: title + (parts.count == 1 ? "" : ", część \(index + 1) z \(parts.count)"))
             }
             if addresses.allSatisfy({ $0.count <= maxURLLength }) { return addresses.compactMap { URL(string: $0) } }
         }
         return []
+    }
+
+    /// Jedno zgłoszenie albo nic, gdy się nie mieści. Zgłoszenie bez pomiarów mieści się zawsze.
+    static func issueURL(header: String, lines: [String], title: String) -> URL? {
+        let text = address(header: header, lines: lines, title: title)
+        return text.count <= maxURLLength || lines.isEmpty ? URL(string: text) : nil
     }
 
     /// Log spakowany do formatu xz i zapisany znakami, których adres nie wydłuża.
@@ -60,7 +66,7 @@ enum GestureLog {
     private static func address(header: String, lines: [String], title: String) -> String {
         let body = "\(header)\nPróby i wpisy: \(lines.count). Log spakowany (xz, base64url):\n\n```\n\(packed(lines))\n```"
         return "https://github.com/strugo10/timer-masazysty/issues/new?title="
-            + encode("Log testu gestów" + title) + "&body=" + encode(body)
+            + encode(title) + "&body=" + encode(body)
     }
 
     private static func encode(_ text: String) -> String {

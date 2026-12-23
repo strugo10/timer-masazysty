@@ -1,0 +1,229 @@
+import CoreMotion
+import SwiftUI
+import UserNotifications
+
+/// Gesty, których użytkownik nie chce używać, bo wywołują się same.
+@MainActor
+final class DisabledGestures: ObservableObject {
+    static let shared = DisabledGestures()
+    private static let key = "disabledGestures"
+
+    @Published var ids: Set<String> {
+        didSet { UserDefaults.standard.set(Array(ids), forKey: Self.key) }
+    }
+
+    private init() {
+        ids = Set(UserDefaults.standard.stringArray(forKey: Self.key) ?? [])
+    }
+
+    func contains(_ gesture: Gesture) -> Bool { ids.contains(gesture.id) }
+
+    func contains(all motions: [Gesture.Motion]) -> Bool {
+        !motions.isEmpty && motions.allSatisfy { ids.contains(Gesture(fingers: 0, motion: $0).id) }
+    }
+}
+
+/// Diagnostyka: przez wiele godzin po cichu liczy gesty, które wywołują się same.
+@MainActor
+final class GestureMonitor: ObservableObject {
+    static let shared = GestureMonitor()
+    nonisolated static let watchdogID = "monitor-watchdog"
+
+    private static let onKey = "monitorOn"
+    private static let statsKey = "monitorStats"
+    /// Co tyle sekund zapisuje wynik i przesuwa powiadomienie o przerwaniu.
+    private static let saveEvery = 60.0
+    private static let watchdogDelay = 600.0
+
+    @Published private(set) var isOn: Bool
+    @Published private(set) var stats: GestureStats
+    /// Test gestów wstrzymuje diagnostykę, żeby celowe ruchy nie zaburzyły wyniku.
+    private var suspended = false
+
+    private let motion = CMMotionManager()
+    private var recognizer = GestureRecognizer()
+    private var lastTimestamp: TimeInterval?
+    private var unsaved = 0.0
+
+    private init() {
+        let defaults = UserDefaults.standard
+        isOn = defaults.bool(forKey: Self.onKey)
+        stats = defaults.data(forKey: Self.statsKey)
+            .flatMap { try? JSONDecoder().decode(GestureStats.self, from: $0) } ?? GestureStats()
+    }
+
+    func start() {
+        isOn = true
+        UserDefaults.standard.set(true, forKey: Self.onKey)
+        Task {
+            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+            renewWatchdog()
+        }
+        restart()
+    }
+
+    func stop() {
+        save()
+        isOn = false
+        UserDefaults.standard.set(false, forKey: Self.onKey)
+        motion.stopDeviceMotionUpdates()
+        lastTimestamp = nil
+        KeepAlive.remove(.diagnostics)
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.watchdogID])
+    }
+
+    func clear() {
+        stats = GestureStats()
+        save()
+    }
+
+    func suspend() {
+        suspended = true
+        guard isOn else { return }
+        save()
+        motion.stopDeviceMotionUpdates()
+        lastTimestamp = nil
+    }
+
+    func unsuspend() {
+        suspended = false
+        restart()
+    }
+
+    /// Uruchamia czujniki od nowa: także po powrocie do aplikacji i przy przejściu do tła.
+    func restart() {
+        guard isOn, !suspended, motion.isDeviceMotionAvailable else { return }
+        KeepAlive.add(.diagnostics)
+        renewWatchdog()
+        motion.stopDeviceMotionUpdates()
+        lastTimestamp = nil
+        recognizer = GestureRecognizer()
+        motion.deviceMotionUpdateInterval = 0.02
+        motion.startDeviceMotionUpdates(to: .main) { [weak self] data, _ in
+            guard let data else { return }
+            let sample = MotionSample(data)
+            let timestamp = data.timestamp
+            MainActor.assumeIsolated { self?.handle(sample, timestamp: timestamp) }
+        }
+    }
+
+    /// Jeśli iOS uśpi aplikację, nikt nie przesunie tego powiadomienia i użytkownik dowie się o przerwie.
+    func renewWatchdog() {
+        guard isOn else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Diagnostyka gestów przerwana"
+        content.body = "iPhone uśpił aplikację. Otwórz ją, a diagnostyka ruszy dalej."
+        content.sound = .default
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: Self.watchdogDelay, repeats: false)
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.watchdogID, content: content, trigger: trigger))
+    }
+
+    private func handle(_ reading: MotionSample, timestamp: TimeInterval) {
+        defer { lastTimestamp = timestamp }
+        guard let lastTimestamp else { return }
+        var sample = reading
+        sample.dt = timestamp - lastTimestamp
+        // Przerwa w odczytach nie liczy się do zbadanego czasu.
+        if sample.dt > 0, sample.dt < 0.5 { unsaved += sample.dt }
+        for case .finished(let attempt) in recognizer.add(sample) {
+            guard case .recognized = attempt.outcome else { continue }
+            stats.add(attempt, locked: isLocked)
+            save()
+        }
+        if unsaved >= Self.saveEvery {
+            save()
+            renewWatchdog()
+        }
+    }
+
+    /// iOS zabezpiecza pliki kilka sekund po zablokowaniu telefonu z kodem.
+    private var isLocked: Bool { !UIApplication.shared.isProtectedDataAvailable }
+
+    private func save() {
+        stats.seconds += unsaved
+        if isLocked { stats.lockedSeconds += unsaved }
+        unsaved = 0
+        if let data = try? JSONEncoder().encode(stats) { UserDefaults.standard.set(data, forKey: Self.statsKey) }
+    }
+}
+
+extension MotionSample {
+    init(_ data: CMDeviceMotion) {
+        let rate = data.rotationRate, gravity = data.gravity, acceleration = data.userAcceleration
+        self.init(rate: Vector(x: rate.x, y: rate.y, z: rate.z) * (180 / .pi),
+                  gravity: Vector(x: gravity.x, y: gravity.y, z: gravity.z),
+                  acceleration: Vector(x: acceleration.x, y: acceleration.y, z: acceleration.z))
+    }
+}
+
+struct GestureMonitorView: View {
+    @ObservedObject private var monitor = GestureMonitor.shared
+    @ObservedObject private var disabled = DisabledGestures.shared
+    @Environment(\.openURL) private var openURL
+    @State private var confirmClear = false
+
+    /// Gest częstszy niż raz na godzinę przeszkadza w codziennym używaniu.
+    private static let oftenPerHour = 1.0
+
+    private var often: [String] {
+        monitor.stats.ranking.filter { $0.perHour > Self.oftenPerHour }.map(\.id)
+    }
+
+    var body: some View {
+        List {
+            Section {
+                Toggle("Diagnostyka mimowolnych gestów", isOn: Binding(
+                    get: { monitor.isOn }, set: { $0 ? monitor.start() : monitor.stop() }))
+                NavigationLink("Test gestów") { GestureTestView() }
+            } footer: {
+                Text("Włącz na kilka godzin i używaj telefonu jak zwykle. Aplikacja po cichu policzy gesty, które wywołają się same. Nie zamykaj jej w przełączniku aplikacji. Zużywa to baterię.")
+            }
+            if monitor.stats.seconds > 0 {
+                Section {
+                    Text(monitor.stats.summary)
+                    if often.contains(where: { !disabled.ids.contains($0) }) {
+                        Button("Wyłącz gesty częstsze niż raz na godzinę") { disabled.ids.formUnion(often) }
+                    }
+                    ForEach(monitor.stats.ranking) { entry in
+                        Toggle(isOn: Binding(
+                            get: { !disabled.ids.contains(entry.id) },
+                            set: { if $0 { disabled.ids.remove(entry.id) } else { disabled.ids.insert(entry.id) } })) {
+                            VStack(alignment: .leading) {
+                                Text(entry.gesture.reportName).font(.headline)
+                                Text(GestureStats.describe(entry)).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Raport, od najczęstszych")
+                } footer: {
+                    Text("Przełącznik przy geście decyduje, czy aplikacja ma na niego reagować.")
+                }
+                Section {
+                    ShareLink("Udostępnij raport", item: monitor.stats.report(disabled: disabled.ids))
+                    Button("Wyślij raport na GitHub") { openURL(reportURL) }
+                    Button("Wyczyść wyniki", role: .destructive) { confirmClear = true }
+                        .confirmationDialog("Usunąć wyniki diagnostyki?", isPresented: $confirmClear, titleVisibility: .visible) {
+                            Button("Usuń", role: .destructive) { monitor.clear() }
+                            Button("Wróć", role: .cancel) {}
+                        }
+                } footer: {
+                    Text("Zgłoszenie na GitHubie jest publiczne. Zawiera raport i pomiary ruchów, bez godzin.")
+                }
+            }
+        }
+        .navigationTitle("Gesty")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// Raport z tyloma pomiarami, ile zmieści się w jednym zgłoszeniu.
+    private var reportURL: URL {
+        var lines = monitor.stats.lines
+        let header = monitor.stats.report(disabled: disabled.ids)
+        while true {
+            if let url = GestureLog.issueURL(header: header, lines: lines, title: "Raport mimowolnych gestów") { return url }
+            if lines.isEmpty { return URL(string: "https://github.com/strugo10/timer-masazysty/issues")! }
+            lines = Array(lines.suffix(lines.count * 3 / 4))
+        }
+    }
+}

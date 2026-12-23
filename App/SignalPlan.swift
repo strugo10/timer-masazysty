@@ -1,30 +1,46 @@
 /// Jeden sygnał w trakcie sesji.
-struct Signal {
+struct Signal: Equatable {
     let minute: Int
-    /// Liczba wibracji: 1 co 5 min, 2 co 10 min, 3 co 15 min. Zero to krótkie stuknięcie dla innego interwału.
-    let pulses: Int
+    let sound: SignalSound
+    let marks: [SignalMark]
+
+    /// Na zablokowanym ekranie wszystkie wibracje są jednakowe, więc zostaje ich liczba.
+    /// Pojedyncze minuty pominięte, bo trwałyby zbyt długo.
+    var lockedPulses: Int { max(1, marks.filter { $0 != .minute }.count) }
 }
 
-/// System sygnałów: każda wibracja oznacza 5 minut. Gdy interwały się pokrywają,
-/// wygrywa dłuższy, więc w 30. minucie przychodzą trzy wibracje, a nie dwie.
+/// Rozkład sygnałów w sesji i podział limitu powiadomień.
 enum SignalPlan {
-    static let marks = [5, 10, 15]
     static let intervals = [1, 2, 5, 10, 15, 20, 30]
-    /// Koniec sesji ma o jedną wibrację więcej niż najdłuższy interwał.
     static let endPulses = 4
+    static let finishPulses = 2
     /// iOS przechowuje najwyżej 64 zaplanowane powiadomienia na aplikację.
-    static let maxRequests = 64
+    /// Jedno zostaje dla diagnostyki gestów.
+    static let maxRequests = 63
 
-    static func signals(total: Int, intervals: [Int]) -> [Signal] {
-        (1..<max(1, total)).compactMap { minute in
-            let hits = intervals.filter { $0 > 0 && minute % $0 == 0 }
-            guard !hits.isEmpty else { return nil }
-            return Signal(minute: minute, pulses: hits.map(pulses).max() ?? 0)
+    static func signals(for preset: TimerPreset) -> [Signal] {
+        let intervals = preset.validIntervals.filter { $0.minutes > 0 }.sorted { $0.minutes > $1.minutes }
+        return (1..<max(1, preset.minutes)).compactMap { minute in
+            // Gdy interwały się pokrywają, wygrywa dłuższy.
+            guard let longest = intervals.first(where: { minute % $0.minutes == 0 }) else { return nil }
+            // Finisz zastępuje sygnał, który wypadłby w tej samej chwili.
+            if preset.finishPercent > 0, (preset.minutes - minute) * 60 == preset.finishSeconds { return nil }
+            let marks = preset.system == .elapsed ? elapsed(minute) : interval(longest.minutes)
+            return Signal(minute: minute, sound: longest.sound, marks: marks)
         }
     }
 
-    static func pulses(_ interval: Int) -> Int {
-        marks.contains(interval) ? interval / 5 : 0
+    /// Ile minut minęło: godziny, dziesiątki, piątka i pojedyncze minuty.
+    static func elapsed(_ minute: Int) -> [SignalMark] {
+        let rest = minute % 60
+        return Array(repeating: .hour, count: minute / 60)
+            + Array(repeating: .ten, count: rest / 10)
+            + Array(repeating: .five, count: rest % 10 / 5)
+            + Array(repeating: .minute, count: rest % 5)
+    }
+
+    static func interval(_ minutes: Int) -> [SignalMark] {
+        [5, 10, 15].contains(minutes) ? Array(repeating: .five, count: minutes / 5) : [.minute]
     }
 
     /// Zamienia na zero interwały, które się powtarzają albo nie pasują do czasu sesji.
@@ -32,22 +48,14 @@ enum SignalPlan {
         // Dłuższe mają pierwszeństwo, bo zajmują mniej powiadomień.
         var kept: [Int] = []
         for interval in intervals.sorted(by: >) where interval > 0 && interval < total && !kept.contains(interval) {
-            if fits(signals(total: total, intervals: kept + [interval])) { kept.append(interval) }
+            let minutes = (1..<total).filter { minute in (kept + [interval]).contains { minute % $0 == 0 } }
+            // Oprócz sygnałów muszą się zmieścić finisz i koniec.
+            if minutes.count + 2 <= maxRequests { kept.append(interval) }
         }
         return intervals.map { interval in
             guard let index = kept.firstIndex(of: interval) else { return 0 }
             kept.remove(at: index)
             return interval
         }
-    }
-
-    /// Czy każdy sygnał dostanie swoje powiadomienie.
-    static func fits(_ signals: [Signal]) -> Bool {
-        signals.count + endPulses <= maxRequests
-    }
-
-    /// Czy zmieszczą się też wszystkie powtórzone wibracje.
-    static func fitsAllPulses(_ signals: [Signal]) -> Bool {
-        signals.reduce(endPulses) { $0 + max(1, $1.pulses) } <= maxRequests
     }
 }

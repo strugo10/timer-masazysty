@@ -6,6 +6,9 @@ struct ChoiceRow<Value: Hashable>: View {
     let title: String
     let options: [Value]
     @Binding var selection: Value
+    var hint = ""
+    /// Podwójne stuknięcie z VoiceOverem, np. odtworzenie dźwięku.
+    var activate: (() -> Void)?
     let text: (Value) -> String
 
     var body: some View {
@@ -15,6 +18,8 @@ struct ChoiceRow<Value: Hashable>: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(text(selection))
+        .accessibilityHint(hint)
+        .accessibilityAction { activate?() }
         .accessibilityAdjustableAction { direction in
             guard let index = options.firstIndex(of: selection) else { return }
             switch direction {

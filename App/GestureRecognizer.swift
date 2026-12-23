@@ -65,8 +65,8 @@ private struct Recording {
 /// Rozpoznaje obroty, odchylenia i dźgnięcia. Każdy rodzaj śledzony jest osobno.
 struct GestureRecognizer {
     enum Event {
-        /// Etap 1: telefon doszedł do celu.
-        case reached
+        /// Etap 1: telefon doszedł do celu. Podaje gesty, które mogą z tego wyjść.
+        case reached([Gesture.Motion])
         /// Etap 2: telefon wrócił albo próba się nie udała.
         case finished(Attempt)
     }
@@ -177,7 +177,7 @@ struct TurnTracker {
         }
         if !reached, abs(angle.y) >= (targetAngle == 180 ? Self.threshold180 : Self.threshold90) {
             reached = true
-            return .reached
+            return .reached([90, 180].map { .turn(right: angle.y > 0, angle: $0) })
         }
         return nil
     }
@@ -253,7 +253,7 @@ struct TiltTracker {
         }
         if !reached, angle >= Self.threshold {
             reached = true
-            return .reached
+            return .reached([.tilt(direction)])
         }
         return nil
     }
@@ -338,7 +338,7 @@ struct StabTracker {
             guard maxSpeed >= Self.requiredSpeed, farthest >= Self.minDistance else { return finish(.small) }
             phase = .back
             turnTime = recording.time
-            return .reached
+            return .reached(pose.map { [.stab($0)] } ?? [])
         }
         // Przy zatrzymaniu na końcu ruchu błąd prędkości wraca do zera.
         if quiet >= 0.12, minSpeed > -Self.startSpeed { speed = 0 }
