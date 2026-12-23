@@ -7,7 +7,7 @@ final class Haptics {
     /// Sygnał z długich i krótkich elementów, w tym samym rytmie co dźwięk.
     func play(_ marks: [SignalMark]) {
         var time = 0.0
-        play(marks.map { mark in
+        perform(marks.map { mark in
             defer { time += mark.length }
             return Self.buzz(at: time, duration: mark.buzz, intensity: mark == .minute ? 0.8 : 1, sharpness: 0.4)
         })
@@ -17,17 +17,17 @@ final class Haptics {
 
     /// Finisz: trzy szybkie pary.
     func playFinish() {
-        play([0, 0.15, 0.6, 0.75, 1.2, 1.35].map { Self.buzz(at: $0, duration: 0.09, intensity: 1, sharpness: 0.6) })
+        perform([0, 0.15, 0.6, 0.75, 1.2, 1.35].map { Self.buzz(at: $0, duration: 0.09, intensity: 1, sharpness: 0.6) })
     }
 
     /// Koniec: cztery mocne wibracje.
     func playEnd() {
-        play((0..<4).map { Self.buzz(at: Double($0) * 0.7, duration: 0.4, intensity: 1, sharpness: 0.4) })
+        perform((0..<4).map { Self.buzz(at: Double($0) * 0.7, duration: 0.4, intensity: 1, sharpness: 0.4) })
     }
 
     /// Test gestów, etap 1: jedno ostre stuknięcie.
     func playTurn() {
-        play([CHHapticEvent(eventType: .hapticTransient, parameters: [
+        perform([CHHapticEvent(eventType: .hapticTransient, parameters: [
             CHHapticEventParameter(parameterID: .hapticIntensity, value: 1),
             CHHapticEventParameter(parameterID: .hapticSharpness, value: 1)
         ], relativeTime: 0)])
@@ -35,7 +35,7 @@ final class Haptics {
 
     /// Test gestów: tyle lekkich stuknięć, ile palców leży na panelu.
     func playFingers(_ count: Int) {
-        play((0..<count).map { index in
+        perform((0..<count).map { index in
             CHHapticEvent(eventType: .hapticTransient, parameters: [
                 CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.7),
                 CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.5)
@@ -45,12 +45,12 @@ final class Haptics {
 
     /// Test gestów, etap 2: dwa miękkie drgnięcia.
     func playReturn() {
-        play([0, 0.2].map { Self.buzz(at: $0, duration: 0.12, intensity: 0.9, sharpness: 0.1) })
+        perform([0, 0.2].map { Self.buzz(at: $0, duration: 0.12, intensity: 0.9, sharpness: 0.1) })
     }
 
     /// Uruchamia silnik wcześniej, żeby pierwsza wibracja się nie spóźniła.
     func prepare() {
-        play([])
+        perform([])
     }
 
     private static func buzz(at time: Double, duration: Double, intensity: Float, sharpness: Float) -> CHHapticEvent {
@@ -60,7 +60,7 @@ final class Haptics {
         ], relativeTime: time, duration: duration)
     }
 
-    private func play(_ events: [CHHapticEvent]) {
+    private func perform(_ events: [CHHapticEvent]) {
         guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else { return }
         do {
             let engine = try self.engine ?? CHHapticEngine()
