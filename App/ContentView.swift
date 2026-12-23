@@ -27,6 +27,8 @@ struct SetupView: View {
     @AppStorage("keepScreenOn") private var keepScreenOn = false
 
     @State private var choosingTime = false
+    /// Argument uruchomienia pozwala zrobić zrzut tego ekranu w symulatorze.
+    @State private var testingGestures = ProcessInfo.processInfo.arguments.contains("-testGestow")
 
     private let presets = [15, 30, 60]
 
@@ -94,8 +96,12 @@ struct SetupView: View {
             Section {
                 Toggle("Nie wygaszaj ekranu", isOn: $keepScreenOn)
             }
+            Section {
+                Button("Test gestów") { testingGestures = true }
+            }
         }
         .navigationTitle("Timer masażu")
+        .navigationDestination(isPresented: $testingGestures) { GestureTestView() }
         .safeAreaInset(edge: .bottom) {
             Button {
                 Task {

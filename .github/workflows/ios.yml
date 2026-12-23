@@ -9,9 +9,13 @@ jobs:
   ipa:
     name: Plik IPA
     runs-on: macos-26-intel
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
+      - name: Testy rozpoznawania gestów
+        run: |
+          swiftc App/GestureRecognizer.swift App/GestureLog.swift Tests/main.swift -o "$RUNNER_TEMP/testy"
+          "$RUNNER_TEMP/testy"
       - name: Projekt Xcode
         run: |
           which xcodegen || brew install xcodegen
@@ -38,7 +42,7 @@ jobs:
   proba:
     name: Próbne uruchomienie w symulatorze
     runs-on: macos-26-intel
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - name: Kompilacja i start
@@ -55,8 +59,15 @@ jobs:
           sleep 15
           xcrun simctl io "$ID" screenshot ekran.png
           xcrun simctl spawn "$ID" launchctl list | grep timermasazysty
+          xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
+          xcrun simctl launch "$ID" pl.strugo10.timermasazysty -testGestow
+          sleep 15
+          xcrun simctl io "$ID" screenshot gesty.png
+          xcrun simctl spawn "$ID" launchctl list | grep timermasazysty
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ekran
-          path: ekran.png
+          path: |
+            ekran.png
+            gesty.png

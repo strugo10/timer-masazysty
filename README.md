@@ -10,6 +10,10 @@ Prosty timer na iPhone'a dla masażysty: czas sesji (15, 30, 60 min lub własny)
 
 Z darmowym Apple ID podpis trzeba odnawiać co 7 dni.
 
+## Test gestów (tymczasowy)
+
+Przycisk na dole ekranu startowego. Mierzy obrót i powrót telefonu wokół dłuższej osi, o 90 lub 180 stopni, bez palca albo z 1, 2 lub 3 palcami na ekranie. Log prób można wysłać jako publiczne zgłoszenie w tym repozytorium. Rozpoznawanie jest w `App/GestureRecognizer.swift`, a jego testy w `Tests/main.swift`.
+
 ## Kompilacja
 
 Każda zmiana w gałęzi `main` uruchamia GitHub Actions, które kompiluje aplikację i podmienia plik w Releases. Projekt Xcode powstaje z `project.yml` (XcodeGen).

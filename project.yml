@@ -13,12 +13,13 @@ targets:
       path: Generated/Info.plist
       properties:
         CFBundleDisplayName: Timer masażu
-        CFBundleShortVersionString: "1.1"
-        CFBundleVersion: "2"
+        CFBundleShortVersionString: "1.2"
+        CFBundleVersion: "3"
         CFBundleLocalizations: [pl]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSAlarmKitUsageDescription: Alarm poinformuje Cię o końcu sesji, także w trybie cichym.
+        NSMotionUsageDescription: Test gestów mierzy obroty telefonu.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: pl.strugo10.timermasazysty
