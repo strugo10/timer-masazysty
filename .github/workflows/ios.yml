@@ -12,9 +12,9 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
-      - name: Testy rozpoznawania gestów
+      - name: Testy gestów, interwałów i dźwięków
         run: |
-          swiftc App/GestureRecognizer.swift App/GestureLog.swift Tests/main.swift -o "$RUNNER_TEMP/testy"
+          swiftc App/Gesture.swift App/GestureRecognizer.swift App/GestureLog.swift App/SignalPlan.swift App/EndSound.swift Tests/main.swift -o "$RUNNER_TEMP/testy"
           "$RUNNER_TEMP/testy"
       - name: Projekt Xcode
         run: |
@@ -63,6 +63,7 @@ jobs:
           xcrun simctl launch "$ID" pl.strugo10.timermasazysty -testGestow
           sleep 15
           xcrun simctl io "$ID" screenshot gesty.png
+          swift Tests/tekst-na-ekranie.swift ekran.png gesty.png || true
           xcrun simctl spawn "$ID" launchctl list | grep timermasazysty
       - uses: actions/upload-artifact@v4
         if: always()

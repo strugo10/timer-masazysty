@@ -13,12 +13,13 @@ targets:
       path: Generated/Info.plist
       properties:
         CFBundleDisplayName: Timer masażu
-        CFBundleShortVersionString: "1.2"
-        CFBundleVersion: "3"
+        CFBundleShortVersionString: "1.3"
+        CFBundleVersion: "4"
         CFBundleLocalizations: [pl]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSAlarmKitUsageDescription: Alarm poinformuje Cię o końcu sesji, także w trybie cichym.
+        UIBackgroundModes: [audio]
         NSMotionUsageDescription: Test gestów mierzy obroty telefonu.
     settings:
       base:

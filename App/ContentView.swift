@@ -18,12 +18,13 @@ struct ContentView: View {
 struct SetupView: View {
     @EnvironmentObject private var session: MassageSession
     @AppStorage("total") private var total = 30
-    @AppStorage("mark5") private var mark5 = false
-    @AppStorage("mark10") private var mark10 = true
-    @AppStorage("mark15") private var mark15 = false
-    @AppStorage("otherInterval") private var other = 0
+    @AppStorage("interval1") private var interval1 = 10
+    @AppStorage("interval2") private var interval2 = 0
+    @AppStorage("interval3") private var interval3 = 0
     @AppStorage("intervalSound") private var intervalSound = false
     @AppStorage("endSignal") private var endSignal = EndSignal.gong
+    @AppStorage("endSound") private var endSound = EndSound.gong
+    @AppStorage("endRepeats") private var endRepeats = 1
     @AppStorage("keepScreenOn") private var keepScreenOn = false
 
     @State private var choosingTime = false
@@ -32,22 +33,12 @@ struct SetupView: View {
 
     private let presets = [15, 30, 60]
 
-    private var marks: [Int] {
-        zip(SignalPlan.marks, [mark5, mark10, mark15]).filter { $1 && $0 < total }.map { $0.0 }
-    }
+    /// Zapamiętany interwał może nie pasować do nowego czasu sesji, wtedy liczy się jak brak.
+    private var intervals: [Int] { SignalPlan.valid([interval1, interval2, interval3], total: total) }
 
-    private var otherIntervals: [Int] {
-        SignalPlan.otherIntervals.filter {
-            $0 < total && SignalPlan.fits(SignalPlan.signals(total: total, marks: marks, other: $0))
-        }
-    }
+    private var signals: [Signal] { SignalPlan.signals(total: total, intervals: intervals) }
 
-    /// Zapamiętany odstęp może nie pasować do nowego czasu sesji.
-    private var validOther: Int { otherIntervals.contains(other) ? other : 0 }
-
-    private var signals: [Signal] {
-        SignalPlan.signals(total: total, marks: marks, other: validOther)
-    }
+    private var repeats: Int { min(endRepeats, endSound.maxRepeats) }
 
     var body: some View {
         Form {
@@ -67,32 +58,36 @@ struct SetupView: View {
                            selected: !presets.contains(total)) { choosingTime = true }
             }
             Section {
-                markToggle(5, isOn: $mark5)
-                markToggle(10, isOn: $mark10)
-                markToggle(15, isOn: $mark15)
-                Picker("Inny odstęp", selection: Binding(get: { validOther }, set: { other = $0 })) {
-                    Text("Brak").tag(0)
-                    ForEach(otherIntervals, id: \.self) { Text("\($0) min").tag($0) }
-                }
+                intervalRow("Interwał", index: 0, stored: $interval1)
+                intervalRow("Drugi interwał", index: 1, stored: $interval2)
+                intervalRow("Trzeci interwał", index: 2, stored: $interval3)
                 Toggle("Dźwięk oprócz wibracji", isOn: $intervalSound)
             } header: {
                 Text("Sygnały w trakcie")
             } footer: {
-                Text("Każda wibracja to 5 minut. Możesz włączyć kilka odstępów, a gdy się pokryją, poczujesz dłuższy. Koniec z gongiem to 4 wibracje."
+                Text("Każda wibracja to 5 minut. Możesz ustawić do trzech interwałów, a gdy się pokryją, poczujesz dłuższy. Koniec to 4 wibracje."
                      + (SignalPlan.fitsAllPulses(signals) ? "" : " Przy tak długiej sesji i zablokowanym ekranie ostatnie sygnały mogą mieć tylko jedną wibrację."))
             }
             Section {
-                Picker("Na koniec", selection: $endSignal) {
-                    Text("Łagodny gong").tag(EndSignal.gong)
-                    Text("Alarm").tag(EndSignal.alarm)
+                ChoiceRow(title: "Na koniec", options: [EndSignal.gong, .alarm], selection: $endSignal) {
+                    $0 == .gong ? "Wybrany dźwięk" : "Alarm systemowy"
+                }
+                if endSignal == .gong {
+                    ChoiceRow(title: "Dźwięk", options: EndSound.allCases, selection: $endSound) { $0.name }
+                    ChoiceRow(title: "Powtórzenia", options: Array(1...endSound.maxRepeats),
+                              selection: Binding(get: { repeats }, set: { endRepeats = $0 })) {
+                        $0 == 1 ? "1 raz" : "\($0) razy"
+                    }
+                    Button("Posłuchaj") { session.preview(endSound, repeats: repeats) }
                 }
             } header: {
                 Text("Koniec sesji")
             } footer: {
                 Text(endSignal == .gong
-                     ? "Gong zabrzmi raz. W trybie cichym poczujesz tylko wibracje."
-                     : "Alarm dzwoni do wyłączenia, także w trybie cichym.")
+                     ? "W trybie cichym poczujesz tylko wibracje."
+                     : "Alarm dzwoni do wyłączenia, także w trybie cichym. Ma dźwięk systemowy.")
             }
+            .onChange(of: endSound) { session.preview(endSound, repeats: 1, after: 1.2) }
             Section {
                 Toggle("Nie wygaszaj ekranu", isOn: $keepScreenOn)
             }
@@ -106,7 +101,8 @@ struct SetupView: View {
             Button {
                 Task {
                     await session.start(total: total, signals: signals, intervalSound: intervalSound,
-                                        endSignal: endSignal, keepScreenOn: keepScreenOn)
+                                        endSignal: endSignal, endSound: endSound, endRepeats: repeats,
+                                        keepScreenOn: keepScreenOn)
                 }
             } label: {
                 Text("Rozpocznij \(durationText(total))").font(.title2.bold()).frame(maxWidth: .infinity, minHeight: 60)
@@ -121,15 +117,25 @@ struct SetupView: View {
         }
     }
 
-    private func markToggle(_ minutes: Int, isOn: Binding<Bool>) -> some View {
-        let pulses = minutes / 5
-        return Toggle(isOn: isOn) {
-            Text("Co \(minutes) min")
-            Text(minutes < total ? (pulses == 1 ? "1 wibracja" : "\(pulses) wibracje") : "Sesja jest za krótka")
+    private func intervalRow(_ title: String, index: Int, stored: Binding<Int>) -> some View {
+        let current = intervals
+        // Tylko interwały, które pasują do czasu sesji i do pozostałych pozycji.
+        let options = [0] + SignalPlan.intervals.filter { option in
+            var changed = current
+            changed[index] = option
+            return SignalPlan.valid(changed, total: total) == changed
         }
-        .disabled(minutes >= total)
-        .onChange(of: isOn.wrappedValue) { _, on in
-            if on { session.preview(pulses: pulses) }
+        return ChoiceRow(title: title, options: options,
+                         selection: Binding(get: { current[index] }, set: { value in
+                             stored.wrappedValue = value
+                             if value > 0 { session.preview(pulses: SignalPlan.pulses(value)) }
+                         })) { minutes in
+            switch SignalPlan.pulses(minutes) {
+            case _ where minutes == 0: "Brak"
+            case 0: "Co \(minutes) min, stuknięcie"
+            case 1: "Co \(minutes) min, 1 wibracja"
+            case let pulses: "Co \(minutes) min, \(pulses) wibracje"
+            }
         }
     }
 }

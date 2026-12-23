@@ -5,23 +5,33 @@ enum GestureLog {
     /// Najdłuższy adres zgłoszenia; dłuższe GitHub odrzuca.
     static let maxURLLength = 7000
 
-    static func line(number: Int, expected: TurnGesture, attempt: TurnAttempt) -> String {
+    static func line(number: Int, inBackground: Bool, expected: Gesture?, attempt: Attempt) -> String {
         let result: String
         switch attempt.outcome {
         case .recognized(let gesture): result = gesture == expected ? "OK" : gesture.id
-        case .tooSmall: result = "MALY"
+        case .small: result = "MALY"
         case .noReturn: result = "BRAK_POWROTU"
+        case .backwards: result = "NAJPIERW_W_TYL"
+        case .turned: result = "OBROT"
         }
-        return [
-            "\(number)", expected.id, result,
-            "y\(Int(attempt.peak))", "x\(Int(attempt.peakX))", "z\(Int(attempt.peakZ))",
+        return ([
+            "\(number)\(inBackground ? "t" : "")", expected?.id ?? "WSZ", result
+        ] + attempt.metrics + [
             "p\(attempt.minFingers)-\(attempt.maxFingers)",
             "t\(attempt.outMs)-\(attempt.backMs)",
             attempt.trace.map(String.init).joined(separator: ",")
-        ].joined(separator: ";")
+        ]).joined(separator: ";")
     }
 
-    static let legend = "nr;gest;wynik;y=kat glowny;x;z;p=palce min-max;t=ms tam-powrot;przebieg co 50 ms w dziesiatkach stopni"
+    /// Ile odczytów czujników dotarło, gdy aplikacja była w tle.
+    static func backgroundLine(seconds: Double, samples: Int) -> String {
+        "TLO;\(Int(seconds))s;\(samples) z \(Int(seconds * 100))"
+    }
+
+    static let legend = "nr, t=w tle;gest, WSZ=wszystkie;wynik;pomiary;p=palce min-max;t=ms tam-powrot;przebieg. "
+        + "Obrot: y=kat glowny, x, z, przebieg co 50 ms w dziesiatkach stopni. "
+        + "Odchylenie: k=kat, kierunek, s=skret, przebieg jak wyzej. "
+        + "Dzgniecie: v, w=predkosc tam i z powrotem w cm/s, d=droga w mm, przebieg co 20 ms po 5 cm/s."
 
     /// Dzieli log na zgłoszenia mieszczące się w adresie.
     static func issueURLs(header: String, lines: [String]) -> [URL] {

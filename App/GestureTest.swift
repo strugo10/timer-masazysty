@@ -1,29 +1,56 @@
 import Accessibility
+import AVFoundation
+import AudioToolbox
 import CoreMotion
 import SwiftUI
 
 /// Tymczasowy test gestów: mierzy ruchy telefonu i zapisuje je do logu.
 @MainActor
 final class GestureTest: ObservableObject {
-    @Published private(set) var selected: TurnGesture?
-    @Published private(set) var status = "Wybierz gest, a potem wykonaj ruch."
+    /// Wybrany gest; brak oznacza wszystkie.
+    @Published private(set) var selected: Gesture?
+    @Published private(set) var status = "Wykonaj dowolny gest albo wybierz jeden z listy."
     @Published private(set) var lines: [String]
     @Published private(set) var counts: [String: Int] = [:]
+    @Published private(set) var panelVisible = false
+    @Published var worksInBackground: Bool {
+        didSet {
+            UserDefaults.standard.set(worksInBackground, forKey: Self.backgroundKey)
+            updateKeepAlive()
+        }
+    }
 
-    /// Liczba palców na polu dotyku.
+    /// Liczba palców na panelu dotyku.
     var fingers = 0
 
-    private static let linesKey = "gestureLog"
+    private static let linesKey = "gestureLog2"
+    private static let backgroundKey = "gesturesInBackground"
     private let motion = CMMotionManager()
     private let haptics = Haptics()
     private let sounds = SoundPlayer()
+    private let speech = AVSpeechSynthesizer()
     private var recognizer = GestureRecognizer()
+    private var calibrator: Calibrator?
+    private var upright: Vector?
     private var lastTimestamp: TimeInterval?
+    private var backgroundSince: Date?
+    private var backgroundSamples = 0
+    private var interruptions: Task<Void, Never>?
+    private var announcement: Task<Void, Never>?
 
     init() {
-        lines = UserDefaults.standard.stringArray(forKey: Self.linesKey) ?? []
+        let defaults = UserDefaults.standard
+        defaults.removeObject(forKey: "gestureLog")
+        lines = defaults.stringArray(forKey: Self.linesKey) ?? []
+        worksInBackground = defaults.object(forKey: Self.backgroundKey) as? Bool ?? true
         for line in lines { count(line) }
     }
+
+    private var isActive: Bool { UIApplication.shared.applicationState == .active }
+
+    // MARK: Log
+
+    var attempts: Int { counts.values.reduce(0, +) }
 
     var header: String {
         var system = utsname()
@@ -37,36 +64,8 @@ final class GestureTest: ObservableObject {
     var issueURLs: [URL] { GestureLog.issueURLs(header: header, lines: lines) }
     var fullLog: String { ([header, GestureLog.legend] + lines).joined(separator: "\n") }
 
-    func start() {
-        UIApplication.shared.isIdleTimerDisabled = true
-        haptics.prepare()
-        guard motion.isDeviceMotionAvailable else {
-            status = "To urządzenie nie ma czujnika ruchu."
-            return
-        }
-        guard !motion.isDeviceMotionActive else { return }
-        motion.deviceMotionUpdateInterval = 0.01
-        motion.startDeviceMotionUpdates(to: .main) { [weak self] data, _ in
-            guard let data else { return }
-            let rate = data.rotationRate
-            let timestamp = data.timestamp
-            MainActor.assumeIsolated {
-                self?.handle(x: rate.x, y: rate.y, z: rate.z, timestamp: timestamp)
-            }
-        }
-    }
-
-    func stop() {
-        motion.stopDeviceMotionUpdates()
-        lastTimestamp = nil
-        recognizer.reset()
-        UIApplication.shared.isIdleTimerDisabled = false
-    }
-
-    func select(_ gesture: TurnGesture) {
-        selected = gesture
-        recognizer = GestureRecognizer(targetAngle: gesture.angle)
-        status = "Wybrano: \(gesture.name). Wykonaj ruch."
+    func copyLog() {
+        UIPasteboard.general.string = fullLog
     }
 
     func clear() {
@@ -76,95 +75,294 @@ final class GestureTest: ObservableObject {
         status = "Log wyczyszczony."
     }
 
-    func copyLog() {
-        UIPasteboard.general.string = fullLog
-    }
-
-    private func handle(x: Double, y: Double, z: Double, timestamp: TimeInterval) {
-        defer { lastTimestamp = timestamp }
-        guard let selected, let lastTimestamp else { return }
-        let degrees = 180 / Double.pi
-        let event = recognizer.add(rateX: x * degrees, rateY: y * degrees, rateZ: z * degrees,
-                                   dt: timestamp - lastTimestamp, fingers: fingers)
-        switch event {
-        case .reached:
-            sounds.play("etap1")
-            haptics.playTurn()
-        case .finished(let attempt):
-            finish(attempt, expected: selected)
-        case nil:
-            break
-        }
-    }
-
-    private func finish(_ attempt: TurnAttempt, expected: TurnGesture) {
-        switch attempt.outcome {
-        case .recognized(let gesture):
-            sounds.play("etap2")
-            haptics.playReturn()
-            status = gesture == expected ? "Dobrze" : "Wyszło: \(gesture.name)"
-        case .tooSmall:
-            status = "Za mały obrót"
-        case .noReturn:
-            status = "Brak powrotu"
-        }
-        let line = GestureLog.line(number: lines.count + 1, expected: expected, attempt: attempt)
+    private func append(_ line: String) {
         lines.append(line)
         count(line)
         UserDefaults.standard.set(lines, forKey: Self.linesKey)
-        // Krótka przerwa, żeby mowa nie zagłuszyła dźwięku etapu 2.
-        let message = status
-        Task {
-            try? await Task.sleep(for: .milliseconds(350))
-            AccessibilityNotification.Announcement(message).post()
-        }
     }
 
     private func count(_ line: String) {
         let fields = line.split(separator: ";")
-        if fields.count > 1 { counts[String(fields[1]), default: 0] += 1 }
+        if fields.count > 3 { counts[String(fields[1]), default: 0] += 1 }
+    }
+
+    // MARK: Włączanie i tło
+
+    func start() {
+        UIApplication.shared.isIdleTimerDisabled = true
+        haptics.prepare()
+        updateKeepAlive()
+        interruptions = Task { [weak self] in
+            // Po rozmowie telefonicznej pętla ciszy musi ruszyć od nowa.
+            for await note in NotificationCenter.default.notifications(named: AVAudioSession.interruptionNotification) {
+                let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+                if type == AVAudioSession.InterruptionType.ended.rawValue { self?.updateKeepAlive() }
+            }
+        }
+        startMotion()
+    }
+
+    func stop() {
+        motion.stopDeviceMotionUpdates()
+        lastTimestamp = nil
+        backgroundSince = nil
+        interruptions?.cancel()
+        announcement?.cancel()
+        speech.stopSpeaking(at: .immediate)
+        sounds.stopKeepingAlive()
+        UIApplication.shared.isIdleTimerDisabled = false
+    }
+
+    func enteredBackground() {
+        fingers = 0
+        guard worksInBackground else { return }
+        backgroundSince = Date()
+        backgroundSamples = 0
+        startMotion()
+    }
+
+    func becameActive() {
+        if let since = backgroundSince {
+            append(GestureLog.backgroundLine(seconds: Date().timeIntervalSince(since), samples: backgroundSamples))
+            backgroundSince = nil
+        }
+        haptics.prepare()
+        updateKeepAlive()
+        startMotion()
+    }
+
+    private func updateKeepAlive() {
+        if worksInBackground { sounds.keepAlive() } else { sounds.stopKeepingAlive() }
+    }
+
+    /// Uruchamia czujniki od nowa, bo przy przejściu do tła i z powrotem odczyty potrafią się urwać.
+    private func startMotion() {
+        guard motion.isDeviceMotionAvailable else {
+            status = "To urządzenie nie ma czujnika ruchu."
+            return
+        }
+        motion.stopDeviceMotionUpdates()
+        lastTimestamp = nil
+        motion.deviceMotionUpdateInterval = 0.01
+        motion.startDeviceMotionUpdates(to: .main) { [weak self] data, _ in
+            guard let data else { return }
+            let degrees = 180 / Double.pi
+            let rate = data.rotationRate, gravity = data.gravity, acceleration = data.userAcceleration
+            let sample = MotionSample(
+                rate: Vector(x: rate.x, y: rate.y, z: rate.z) * degrees,
+                gravity: Vector(x: gravity.x, y: gravity.y, z: gravity.z),
+                acceleration: Vector(x: acceleration.x, y: acceleration.y, z: acceleration.z))
+            let timestamp = data.timestamp
+            MainActor.assumeIsolated { self?.handle(sample, timestamp: timestamp) }
+        }
+    }
+
+    // MARK: Wybór gestu
+
+    func select(_ gesture: Gesture?) {
+        selected = gesture
+        calibrator = nil
+        resetRecognizer()
+        guard let gesture else {
+            say("Wszystkie gesty. Powiem, co odczytam.")
+            return
+        }
+        if case .tilt = gesture.motion, upright == nil {
+            setPanel(false)
+            calibrate()
+            return
+        }
+        let needsPanel = gesture.fingers > 0
+        let changed = needsPanel != panelVisible
+        setPanel(needsPanel)
+        say("Wybrano: \(gesture.name)." + (changed && needsPanel ? " \(Self.panelMessage)" : ""))
+    }
+
+    func calibrate() {
+        calibrator = Calibrator()
+        say("Kalibracja. Trzymaj telefon pionowo, portem ładowania w dół, i nie ruszaj nim.")
+    }
+
+    private func resetRecognizer() {
+        recognizer = GestureRecognizer(expected: selected, upright: upright ?? TiltTracker.vertical)
+    }
+
+    static let panelMessage = "Panel dotyku włączony. Zajmuje dolną połowę ekranu, na całą szerokość."
+
+    private func setPanel(_ visible: Bool) {
+        guard visible != panelVisible else { return }
+        panelVisible = visible
+        fingers = 0
+        sounds.play(visible ? "panelWlaczony" : "panelWylaczony")
+    }
+
+    // MARK: Odczyty
+
+    private func handle(_ reading: MotionSample, timestamp: TimeInterval) {
+        defer { lastTimestamp = timestamp }
+        if backgroundSince != nil { backgroundSamples += 1 }
+        guard let lastTimestamp else { return }
+        var sample = reading
+        sample.dt = timestamp - lastTimestamp
+        sample.fingers = fingers
+
+        if calibrator != nil {
+            switch calibrator?.add(sample) {
+            case .done(let measured):
+                calibrator = nil
+                upright = measured
+                resetRecognizer()
+                sounds.play("kalibracja")
+                say("Skalibrowano." + (selected.map { " Wykonaj: \($0.motionName)." } ?? ""), after: 0.7)
+            case .failed:
+                calibrator = nil
+                say("Kalibracja nieudana. Telefon ma stać pionowo i bez ruchu przez sekundę.")
+            default:
+                break
+            }
+            return
+        }
+
+        for event in recognizer.add(sample) {
+            switch event {
+            case .reached:
+                sounds.play("etap1")
+                if isActive { haptics.playTurn() } else { vibrate(times: 1) }
+            case .finished(let attempt):
+                finish(attempt)
+            }
+        }
+    }
+
+    private func finish(_ attempt: Attempt) {
+        let line = GestureLog.line(number: attempts + 1, inBackground: !isActive, expected: selected, attempt: attempt)
+        var message: String
+        switch attempt.outcome {
+        case .recognized(let gesture):
+            if isActive { haptics.playReturn() } else { vibrate(times: 2) }
+            if selected == nil {
+                message = gesture.fingers == 0 ? gesture.motionName : gesture.name
+            } else {
+                message = gesture == selected ? "Dobrze" : "Wyszło: \(gesture.name)"
+            }
+            if togglesPanel(gesture) {
+                setPanel(!panelVisible)
+                message += ". " + (panelVisible ? Self.panelMessage : "Panel dotyku wyłączony.")
+            } else {
+                sounds.play("etap2")
+            }
+        case .small: message = "Za mały ruch"
+        case .noReturn: message = "Brak powrotu"
+        case .backwards: message = "Najpierw do przodu"
+        case .turned: message = "Telefon się obrócił"
+        }
+        append(line)
+        say(message, after: 0.4)
+    }
+
+    /// Próbnie: obrót w lewo o 90 stopni bez palców włącza i wyłącza panel dotyku.
+    /// Przy ćwiczeniu gestu z palcami panel zostaje, nawet gdy palce nie trafią w pole.
+    private func togglesPanel(_ gesture: Gesture) -> Bool {
+        isActive && gesture == Gesture(fingers: 0, motion: .turn(right: false, angle: 90))
+            && (selected?.fingers ?? 0) == 0
+    }
+
+    // MARK: Informacje zwrotne
+
+    /// Core Haptics nie działa w tle, więc zostaje zwykła wibracja systemowa.
+    private func vibrate(times: Int) {
+        Task {
+            for index in 0..<times {
+                if index > 0 { try? await Task.sleep(for: .milliseconds(550)) }
+                AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
+            }
+        }
+    }
+
+    /// Przerwa pozwala wybrzmieć dźwiękowi, zanim odezwie się mowa.
+    private func say(_ message: String, after delay: Double = 0.2) {
+        status = message
+        announcement?.cancel()
+        announcement = Task {
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            if isActive {
+                var text = AttributedString(message)
+                text.accessibilitySpeechAnnouncementPriority = .high
+                AccessibilityNotification.Announcement(text).post()
+            } else {
+                // VoiceOver nie czyta komunikatów aplikacji, która jest w tle.
+                speech.stopSpeaking(at: .immediate)
+                let utterance = AVSpeechUtterance(string: message)
+                utterance.voice = AVSpeechSynthesisVoice(language: "pl-PL")
+                speech.speak(utterance)
+            }
+        }
     }
 }
 
 struct GestureTestView: View {
     @StateObject private var test = GestureTest()
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     @State private var confirmClear = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            List {
-                Section { Text(test.status).font(.headline) }
-                ForEach(0..<4) { fingers in
-                    Section(TurnGesture.fingersName(fingers)) {
-                        ForEach(TurnGesture.all.filter { $0.fingers == fingers }) { row($0) }
-                    }
+        GeometryReader { geometry in
+            VStack(spacing: 0) {
+                list
+                if test.panelVisible {
+                    TouchPad { test.fingers = $0 }
+                        .frame(height: geometry.size.height / 2)
+                        .background(Color(.tertiarySystemFill))
+                        .overlay {
+                            Text("Panel dotyku").foregroundStyle(.secondary)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
                 }
-                logSection
             }
-            TouchPad { test.fingers = $0 }
-                .frame(height: 260)
-                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 16))
-                .overlay {
-                    Text("Tu trzymaj palce").foregroundStyle(.secondary)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-                .padding()
         }
         .navigationTitle("Test gestów")
         .navigationBarTitleDisplayMode(.inline)
+        .defersSystemGestures(on: .bottom)
         .onAppear { test.start() }
         .onDisappear { test.stop() }
+        .onChange(of: scenePhase) { old, phase in
+            if phase == .background { test.enteredBackground() }
+            if phase == .active, old != .active { test.becameActive() }
+        }
     }
 
-    private func row(_ gesture: TurnGesture) -> some View {
+    private var list: some View {
+        List {
+            Section { Text(test.status).font(.headline) }
+            Section {
+                radio(nil, title: "Wszystkie gesty", label: "Wszystkie gesty")
+                Button("Kalibruj pozycję pionową") { test.calibrate() }
+                Toggle("Działaj w tle i na zablokowanym ekranie", isOn: $test.worksInBackground)
+            } footer: {
+                Text("W tle działają gesty bez palców, dopóki nie wyjdziesz z tego ekranu. Zużywa to baterię, a dźwięki słychać wtedy także w trybie cichym.")
+            }
+            ForEach(Gesture.groups) { group in
+                Section(group.id) {
+                    ForEach(group.gestures) { gesture in
+                        radio(gesture, title: gesture.motionName.prefix(1).uppercased() + gesture.motionName.dropFirst(),
+                              label: gesture.name)
+                    }
+                }
+            }
+            logSection
+        }
+    }
+
+    private func radio(_ gesture: Gesture?, title: String, label: String) -> some View {
         let selected = test.selected == gesture
-        let count = test.counts[gesture.id] ?? 0
+        let count = test.counts[gesture?.id ?? "WSZ"] ?? 0
         return Button { test.select(gesture) } label: {
             HStack {
                 Image(systemName: selected ? "largecircle.fill.circle" : "circle").foregroundStyle(.tint)
-                Text("\(gesture.right ? "Prawo" : "Lewo") \(gesture.angle)")
+                Text(title)
                 Spacer()
                 if count > 0 { Text("\(count)").foregroundStyle(.secondary) }
             }
@@ -173,7 +371,7 @@ struct GestureTestView: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(gesture.name)
+        .accessibilityLabel(label)
         .accessibilityValue(count > 0 ? "Próby: \(count)" : "")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { test.select(gesture) }
@@ -197,7 +395,7 @@ struct GestureTestView: View {
                     }
             }
         } header: {
-            Text("Log, próby: \(test.lines.count)")
+            Text("Log, próby: \(test.attempts)")
         } footer: {
             Text("Wysyłanie otwiera nowe zgłoszenie w aplikacji GitHub. Zgłoszenie jest publiczne i zawiera tylko ruchy telefonu, jego model i wersję iOS. Gdyby opis był pusty, wklej go: log jest w schowku.")
         }
@@ -213,7 +411,7 @@ struct TouchPad: UIViewRepresentable {
         view.isMultipleTouchEnabled = true
         view.backgroundColor = .clear
         view.isAccessibilityElement = true
-        view.accessibilityLabel = "Pole na palce"
+        view.accessibilityLabel = "Panel dotyku"
         view.accessibilityTraits = .allowsDirectInteraction
         view.accessibilityDirectTouchOptions = .silentOnTouch
         view.onChange = onChange

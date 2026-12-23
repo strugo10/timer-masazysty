@@ -1,6 +1,6 @@
 # Timer masażu
 
-Prosty timer na iPhone'a dla masażysty: czas sesji (15, 30, 60 min lub własny), sygnały w trakcie i dźwięk na koniec. Każda wibracja to 5 minut: jedna co 5, dwie co 10, trzy co 15 minut, a cztery oznaczają koniec. Działa też przy zablokowanym ekranie. Wymaga iOS 26.1 lub nowszego.
+Prosty timer na iPhone'a dla masażysty: czas sesji (15, 30, 60 min lub własny), do trzech interwałów sygnałów i wybrany dźwięk na koniec. Każda wibracja to 5 minut: jedna co 5, dwie co 10, trzy co 15 minut, a cztery oznaczają koniec. Działa też przy zablokowanym ekranie. Wymaga iOS 26.1 lub nowszego.
 
 ## Instalacja z Windows
 
@@ -12,7 +12,12 @@ Z darmowym Apple ID podpis trzeba odnawiać co 7 dni.
 
 ## Test gestów (tymczasowy)
 
-Przycisk na dole ekranu startowego. Mierzy obrót i powrót telefonu wokół dłuższej osi, o 90 lub 180 stopni, bez palca albo z 1, 2 lub 3 palcami na ekranie. Log prób można wysłać jako publiczne zgłoszenie w tym repozytorium. Rozpoznawanie jest w `App/GestureRecognizer.swift`, a jego testy w `Tests/main.swift`.
+Przycisk na dole ekranu startowego. Rozpoznaje obroty wokół dłuższej osi (90 i 180 stopni, z 0-3 palcami), odchylenia z pozycji pionowej i dźgnięcia w czterech pozycjach telefonu. Gesty bez palców działają też w tle: aplikację utrzymuje wtedy cicha pętla dźwięku. Log prób można wysłać jako publiczne zgłoszenie w tym repozytorium. Rozpoznawanie jest w `App/GestureRecognizer.swift`, a testy w `Tests/main.swift`.
+
+## Do zrobienia na polecenie
+
+- „Potwierdzenia w strefie dotyku”: informowanie, czy palce leżą w dobrym miejscu i ile palców aplikacja wykrywa w panelu dotyku.
+- Wysyłanie całego logu jako jednej paczki zamiast kilku części.
 
 ## Kompilacja
 

@@ -25,12 +25,14 @@ final class MassageSession: NSObject, ObservableObject {
     private let haptics = Haptics()
     private let sounds = SoundPlayer()
     private var finishTask: Task<Void, Never>?
+    private var previewTask: Task<Void, Never>?
 
     var isRunning: Bool { endDate != nil }
 
     override init() {
         super.init()
         center.delegate = self
+        Self.migrateIntervals(defaults)
         startDate = defaults.object(forKey: "startDate") as? Date
         endDate = defaults.object(forKey: "endDate") as? Date
         if let endDate, endDate <= Date() {
@@ -41,12 +43,14 @@ final class MassageSession: NSObject, ObservableObject {
     }
 
     func start(total: Int, signals: [Signal], intervalSound: Bool,
-               endSignal: EndSignal, keepScreenOn: Bool) async {
+               endSignal: EndSignal, endSound: EndSound, endRepeats: Int, keepScreenOn: Bool) async {
         guard !isRunning, !isStarting else { return }
         isStarting = true
         defer { isStarting = false }
         warning = nil
         justFinished = false
+        previewTask?.cancel()
+        sounds.stop()
 
         let allowed = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
         if !allowed {
@@ -78,7 +82,7 @@ final class MassageSession: NSObject, ObservableObject {
             let content = UNMutableNotificationContent()
             content.title = "Koniec sesji"
             content.body = "Minęło \(total) min."
-            content.sound = UNNotificationSound(named: UNNotificationSoundName("gong.wav"))
+            content.sound = UNNotificationSound(named: UNNotificationSoundName(endSound.prepare(repeats: endRepeats)))
             await add(content, id: "end", at: end)
             // Gong jest ostatni, żeby kolejne wibracje go nie ucięły.
             for index in 1..<SignalPlan.endPulses {
@@ -103,6 +107,8 @@ final class MassageSession: NSObject, ObservableObject {
         startDate = start
         endDate = end
         defaults.set(alarmScheduled, forKey: "endsWithAlarm")
+        defaults.set(endSound.rawValue, forKey: "sessionEndSound")
+        defaults.set(endRepeats, forKey: "sessionEndRepeats")
         defaults.set(start, forKey: "startDate")
         defaults.set(end, forKey: "endDate")
         UIApplication.shared.isIdleTimerDisabled = keepScreenOn
@@ -116,9 +122,36 @@ final class MassageSession: NSObject, ObservableObject {
         clear()
     }
 
-    /// Pokazuje, jak wibruje wybrany odstęp.
+    /// Pokazuje, jak wibruje wybrany interwał. Czeka chwilę, żeby szybkie przeglądanie listy nie nakładało wibracji.
     func preview(pulses: Int) {
-        haptics.play(pulses: pulses)
+        preview(after: 0.5) { $0.haptics.play(pulses: pulses) }
+    }
+
+    /// Odtwarza dźwięk końca; opóźnienie pozwala VoiceOverowi przeczytać nazwę.
+    func preview(_ sound: EndSound, repeats: Int, after delay: Double = 0) {
+        sounds.stop()
+        preview(after: delay) { $0.sounds.play(sound, repeats: repeats) }
+    }
+
+    private func preview(after delay: Double, _ action: @escaping @MainActor (MassageSession) -> Void) {
+        previewTask?.cancel()
+        previewTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, let self else { return }
+            action(self)
+        }
+    }
+
+    /// Starsze wersje trzymały interwały jako osobne przełączniki.
+    private static func migrateIntervals(_ defaults: UserDefaults) {
+        guard defaults.object(forKey: "interval1") == nil else { return }
+        var intervals = [("mark5", 5, false), ("mark10", 10, true), ("mark15", 15, false)]
+            .filter { defaults.object(forKey: $0.0) as? Bool ?? $0.2 }.map { $0.1 }
+        let other = defaults.integer(forKey: "otherInterval")
+        if other > 0 { intervals.append(other) }
+        for index in 0..<3 {
+            defaults.set(index < intervals.count ? intervals[index] : 0, forKey: "interval\(index + 1)")
+        }
     }
 
     func appBecameActive() {
@@ -165,7 +198,8 @@ final class MassageSession: NSObject, ObservableObject {
         let onTime = Date().timeIntervalSince(endDate) < 2
         let visible = UIApplication.shared.applicationState != .background
         if onTime, visible, !defaults.bool(forKey: "endsWithAlarm") {
-            sounds.play("gong")
+            let sound = defaults.string(forKey: "sessionEndSound").flatMap(EndSound.init) ?? .gong
+            sounds.play(sound, repeats: max(1, defaults.integer(forKey: "sessionEndRepeats")))
             haptics.play(pulses: SignalPlan.endPulses)
         }
         justFinished = true
