@@ -18,9 +18,11 @@ jobs:
           "$RUNNER_TEMP/testy"
       - name: Projekt Xcode
         run: |
-          which xcodegen || brew install xcodegen
+          curl -sfL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip
+          echo "a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
           xcodebuild -version
-          xcodegen generate
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
       - name: Kompilacja bez podpisu
         run: |
           xcodebuild -project TinyTimer.xcodeproj -scheme TinyTimer \
@@ -54,8 +56,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Kompilacja i start
         run: |
-          which xcodegen || brew install xcodegen
-          xcodegen generate
+          curl -sfL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip
+          echo "a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
           xcodebuild -project TinyTimer.xcodeproj -scheme TinyTimer \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
