@@ -274,7 +274,12 @@ final class MassageSession: NSObject, ObservableObject {
     /// Powiadomienie próbne za 10 sekund. Fałsz oznacza brak zgody na powiadomienia.
     func sendBandTest() async -> Bool {
         guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return false }
-        await addPulse(id: "band-test", at: Date().addingTimeInterval(10), text: "Próba opaski")
+        // Zwykły dźwięk pokazuje, że powiadomienie przyszło na telefon, nawet gdy opaska milczy.
+        let content = UNMutableNotificationContent()
+        content.title = "Próba opaski"
+        content.body = "Opaska powinna teraz zawibrować."
+        content.sound = .default
+        await add(content, id: "band-test", at: Date().addingTimeInterval(10))
         return true
     }
 

@@ -35,7 +35,7 @@ struct BandView: View {
         case .off:
             "Aplikacja nie wysyła niczego dodatkowego dla opaski."
         case .notifications:
-            "Opaska wibruje przy każdym powiadomieniu z iPhone'a. W aplikacji Xiaomi włącz powiadomienia dla tiny timer. Długość i rytm pojedynczej wibracji ustala opaska, a tutaj wybierasz liczbę wibracji."
+            "Opaska wibruje przy każdym powiadomieniu z iPhone'a. Potrzebne są dwie rzeczy. W Ustawieniach iPhone'a: Bluetooth, Więcej informacji przy opasce, Udostępniaj powiadomienia systemowe. W aplikacji Xiaomi: powiadomienia dla tiny timer. Długość i rytm pojedynczej wibracji ustala opaska, a tutaj wybierasz liczbę wibracji."
         case .direct:
             "Aplikacja sama steruje wibracją, więc możesz ustawić jej długość i rytm. Siły ta opaska nie pozwala zmienić, ale dłuższa wibracja jest wyraźniejsza. Opaska musi być połączona w aplikacji Xiaomi. Wyłącz tam powiadomienia dla tiny timer, żeby nie wibrowała podwójnie. Nie zamykaj tiny timer w przełączniku aplikacji. W czasie sesji dźwięki przy otwartej aplikacji słychać także w trybie cichym."
         }
@@ -56,17 +56,29 @@ struct BandView: View {
                 Task { speaker.say(await session.sendBandTest() ? "Zablokuj telefon i czekaj" : "Powiadomienia są wyłączone w Ustawieniach iPhone'a") }
             }
         } footer: {
-            Text("Zablokuj telefon zaraz po stuknięciu.")
+            Text("Zablokuj telefon zaraz po stuknięciu. Usłyszysz dźwięk na iPhonie, a opaska powinna zawibrować. Jeśli słychać tylko dźwięk, sprawdź udostępnianie powiadomień w ustawieniach Bluetooth.")
         }
     }
 
     @ViewBuilder private var direct: some View {
         Section {
             LabeledContent("Stan opaski", value: link.state.text)
-            Button("Połącz ponownie") { link.connect() }
+            Button(link.state.isPending ? "Łączenie z opaską" : "Połącz ponownie") {
+                speaker.say("Szukam opaski")
+                Task { speaker.say(await link.reconnect().text) }
+            }
+            .disabled(link.state.isPending)
             Button("Sprawdź interwał 25 minut") { test(BandPlan.signal(SignalPlan.elapsed(25), settings)) }
             Button("Sprawdź finisz") { test(BandPlan.finish(settings)) }
             Button("Sprawdź koniec") { test(BandPlan.end(settings)) }
+            if !link.log.isEmpty {
+                Button("Kopiuj raport połączenia") {
+                    UIPasteboard.general.string = ([link.state.text] + link.log).joined(separator: "\n")
+                    speaker.say("Skopiowano")
+                }
+            }
+        } footer: {
+            Text("Raport zawiera nazwy urządzeń Bluetooth połączonych z iPhone'em.")
         }
         Section {
             ChoiceRow(title: "Krótka wibracja", options: BandSettings.shorts, selection: $settings.short, text: Self.seconds)
