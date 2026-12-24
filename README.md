@@ -13,7 +13,7 @@ Timer na iPhone'a dla masażysty, projektowany pod VoiceOver. Wymaga iOS 26.1 lu
 Przycisk „Opaska” na ekranie głównym.
 
 - Przez powiadomienia, z opaskami dowolnej firmy, które pokazują powiadomienia z iPhone'a. Ustawia się liczbę wibracji i odstęp między nimi, a próby odtwarzają cały sygnał. Instrukcja włączenia jest na tym samym ekranie.
-- Zaawansowane, bezpośrednio przez Bluetooth, próbnie: ustawia się też długość i rytm. Mi Band 2-4 działają przez usługę 1802, a nowsze opaski Xiaomi (np. Redmi Band Pro) przez szyfrowany protokół FE95, który wymaga klucza opaski. Protokół odtworzono na podstawie projektu Gadgetbridge. Przebieg połączenia zapisuje raport na ekranie opaski; klucza w nim nie ma.
+- Zaawansowane, bezpośrednio przez Bluetooth, próbnie: ustawia się też długość i rytm. Mi Band 2-4 działają przez usługę 1802, a nowsze opaski Xiaomi (np. Redmi Band Pro) przez szyfrowany protokół FE95, który wymaga klucza opaski. Protokół odtworzono na podstawie projektu Gadgetbridge. Przebieg połączenia zapisuje raport na ekranie opaski; klucza w nim nie ma. Klucz aplikacja znajduje w folderze Mi Fitness w Plikach iPhone'a albo przyjmuje ze schowka.
 
 ## Instalacja z Windows
 

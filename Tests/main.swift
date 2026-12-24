@@ -300,6 +300,13 @@ let split = bandTalk(secret: secret, maxWrite: 20)
 check(split.events.last == .accepted("wibracja") && split.command == talk.command, "polecenie w częściach")
 check(bandTalk(secret: phoneNonce, maxWrite: 182).events.last == .wrongKey, "zły klucz")
 
+// Klucz z plików Mi Fitness: jedna baza cała w -wal, druga z danymi w osobnym pliku.
+let fromFiles = BandKeyFile.search(URL(fileURLWithPath: "Tests/MiFitness"))
+print(fromFiles.notes.joined(separator: "\n"))
+check(fromFiles.keys.map { hex($0.key) } == ["00112233445566778899aabbccddeeff", "ffeeddccbbaa99887766554433221100"], "klucze z plików Mi Fitness")
+check(fromFiles.keys.first?.name == "Redmi Band Pro – łazienka", "nazwa opaski z plików")
+check(BandKeyFile.search(URL(fileURLWithPath: "App")).keys.isEmpty, "folder bez kluczy")
+
 // Diagnostyka mimowolnych gestów.
 var stats = GestureStats()
 stats.seconds = 7200

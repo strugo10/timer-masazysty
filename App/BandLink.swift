@@ -316,7 +316,7 @@ final class BandLink: NSObject, ObservableObject {
         state = new
     }
 
-    private func note(_ line: String) {
+    func note(_ line: String) {
         log = log.suffix(400) + ["\(Date().formatted(Self.clock)) \(line)"]
     }
 
