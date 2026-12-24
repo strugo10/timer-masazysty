@@ -61,6 +61,8 @@ final class BandLink: NSObject, ObservableObject {
         disconnect()
         log = []
         state = .searching
+        // Potwierdzenie rozłączenia przychodzi z opóźnieniem i nie może trafić na nowe połączenie.
+        try? await Task.sleep(for: .seconds(1))
         connect()
         // Zgoda na Bluetooth może czekać na odpowiedź, dlatego limit jest dłuższy niż szukanie i łączenie.
         for _ in 0..<120 {

@@ -12,7 +12,7 @@ Timer na iPhone'a dla masażysty, projektowany pod VoiceOver. Wymaga iOS 26.1 lu
 
 Przycisk „Opaska” na ekranie głównym. Opaska musi być połączona z iPhone'em w aplikacji Xiaomi.
 
-- Przez powiadomienia: wymaga włączenia „Udostępniaj powiadomienia systemowe” w ustawieniach Bluetooth iPhone'a, przy opasce, oraz powiadomień tiny timer w aplikacji Xiaomi. opaska wibruje przy powiadomieniach tiny timer. Ustawia się liczbę wibracji i odstęp między nimi.
+- Przez powiadomienia: wymaga włączenia „Udostępniaj powiadomienia systemowe” w ustawieniach Bluetooth iPhone'a, przy opasce, oraz powiadomień tiny timer w aplikacji Xiaomi. Opaska wibruje przy powiadomieniach tiny timer. Ustawia się liczbę wibracji i odstęp między nimi.
 - Bezpośrednio przez Bluetooth, próbnie: ustawia się też długość i rytm. Pisane pod Mi Band 4, jeszcze niesprawdzone na opasce. Siły wibracji polecenie opaski nie obejmuje.
 
 ## Instalacja z Windows
