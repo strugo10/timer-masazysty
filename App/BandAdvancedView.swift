@@ -43,10 +43,9 @@ struct BandAdvancedView: View {
             Button("Sprawdź interwał 25 minut") { test(BandPlan.signal(SignalPlan.elapsed(25), settings)) }
             Button("Sprawdź finisz") { test(BandPlan.finish(settings)) }
             Button("Sprawdź koniec") { test(BandPlan.end(settings)) }
-            Button("Sprawdź „Znajdź opaskę”") { report(link.playFind()) }
             if !link.log.isEmpty {
                 Button("Kopiuj raport połączenia") {
-                    UIPasteboard.general.string = ([Self.version, "Klucz: \(hasKey ? "zapisany" : "brak")", link.state.text] + link.log).joined(separator: "\n")
+                    UIPasteboard.general.string = ([Self.version, "Klucz: \(hasKey ? "zapisany" : "brak")", "Sposób: \(settings.method?.name ?? "bez testu")", link.state.text] + link.log).joined(separator: "\n")
                     speaker.say("Skopiowano")
                 }
             }
@@ -70,6 +69,7 @@ struct BandAdvancedView: View {
         } footer: {
             Text("Nowsze opaski, np. Redmi Band Pro, wpuszczają tylko z kluczem. Aplikacja Mi Fitness ma go w swoim folderze. Po stuknięciu „Znajdź klucz” wybierz Przeglądaj, Na moim iPhonie, Mi Fitness, a potem Otwórz. Tiny timer niczego tam nie zmienia i nic nie wysyła. Klucz zmienia się po usunięciu opaski z aplikacji Xiaomi. Jest przechowywany tylko na tym iPhonie.")
         }
+        BandMethodTest(method: $settings.method, speaker: speaker)
         Section {
             ChoiceRow(title: "Krótka wibracja", options: BandSettings.shorts, selection: $settings.short, text: Self.seconds)
             ChoiceRow(title: "Długa wibracja", options: BandSettings.longs, selection: $settings.long, text: Self.seconds)
@@ -78,7 +78,7 @@ struct BandAdvancedView: View {
                 $0 == 1 ? "1 raz" : "\($0) razy"
             }
         } footer: {
-            Text("Liczbę wibracji na finisz (tutaj są to szybkie pary) i na koniec ustawia się na poprzednim ekranie. Zmiany działają od następnego rozpoczęcia lub wznowienia sesji.")
+            Text("Przy sposobie „Jak powiadomienie” długości nie działają. Przy połączeniu i szukaniu najkrótszy odcinek to 0,4 s. Liczbę wibracji na finisz (tutaj są to szybkie pary) i na koniec ustawia się na poprzednim ekranie. Zmiany działają od następnego rozpoczęcia lub wznowienia sesji.")
         }
     }
 

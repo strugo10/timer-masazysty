@@ -226,6 +226,7 @@ var byMarks = band
 byMarks.signalCount = 0
 check(byMarks.count(for: .interval) == 3, "wibracje według sygnału 25 minut")
 check([1, 3, 6].map(vibrationsText) == ["1 wibracja", "3 wibracje", "6 wibracji"], "odmiana wibracji")
+check((try? JSONDecoder().decode(BandSettings.self, from: Data(#"{"mode":"direct","signalCount":1,"finishCount":2,"endCount":3,"gap":3,"short":200,"long":600,"pause":300,"repeats":1}"#.utf8)))?.mode == .direct, "odczyt starszych ustawień opaski")
 check(try JSONDecoder().decode(BandSettings.self, from: JSONEncoder().encode(band)) == band, "zapis ustawień opaski")
 
 func file(_ name: String) -> Data { FileManager.default.contents(atPath: "App/Sounds/\(name).wav") ?? Data() }
@@ -252,7 +253,7 @@ let pattern = BandPlan.segments([BandVibration(on: 600, off: 300, count: 1), Ban
 check(pattern == [BandSegment(vibrate: true, ms: 600), BandSegment(vibrate: false, ms: 300), BandSegment(vibrate: true, ms: 200)], "wzór wibracji")
 
 /// Udaje opaskę: potwierdza pakiety, loguje i odszyfrowuje polecenia.
-func bandTalk(secret bandSecret: [UInt8], maxWrite: Int) -> (events: [BandSession.Event], packet: [UInt8], command: [UInt8]) {
+func bandTalk(secret bandSecret: [UInt8], maxWrite: Int, status: Int? = nil, order: (BandSession) -> Void = { $0.vibrate(pattern) }) -> (events: [BandSession.Event], packet: [UInt8], command: [UInt8]) {
     var events: [BandSession.Event] = [], outbox: [(BandSession.Channel, [UInt8])] = []
     let keys = BandCrypto.sessionKeys(secret: bandSecret, phone: phoneNonce, band: bandNonce)
     let session = BandSession(secret: secret, phone: phoneNonce, maxWrite: maxWrite,
@@ -262,6 +263,10 @@ func bandTalk(secret bandSecret: [UInt8], maxWrite: Int) -> (events: [BandSessio
         if encrypted {
             let index = UInt16(data[0]) | UInt16(data[1]) << 8
             command = BandCrypto.decrypt(keys.toBand, nonce: BandCrypto.nonce(keys.toBandNonce, index), Array(data.dropFirst(2)))
+            if let status {
+                let reply = Proto.number(1, 2) + Proto.number(2, 59) + Proto.number(100, status)
+                session.receive(.fromBand, [0, 0, 2, 1] + BandCrypto.encrypt(keys.fromBand, nonce: BandCrypto.nonce(keys.fromBandNonce, 0), reply))
+            }
         } else if Proto.parse(data)?.number(2) == 26 {
             let reply = Proto.bytes(1, bandNonce) + Proto.bytes(2, BandCrypto.hmac(keys.fromBand, bandNonce + phoneNonce))
             session.receive(.fromBand, [0, 0, 2, 2] + Proto.number(1, 1) + Proto.number(2, 26) + Proto.bytes(3, Proto.bytes(31, reply)))
@@ -289,7 +294,7 @@ func bandTalk(secret bandSecret: [UInt8], maxWrite: Int) -> (events: [BandSessio
         }
     }
     session.start(); answer()
-    if events.contains(.ready) { session.vibrate(pattern); answer() }
+    if events.contains(.ready) { order(session); answer() }
     return (events, packet, command)
 }
 let talk = bandTalk(secret: secret, maxWrite: 182)
@@ -298,6 +303,13 @@ check(hex(talk.packet) == "000002010100b8296513ddf3316d043a48d8072e54657daca0d56
 check(hex(talk.command) == "0802103b2218ca02150a05080110d8040a05080010ac020a05080110c801", "treść polecenia wibracji")
 let split = bandTalk(secret: secret, maxWrite: 20)
 check(split.events.last == .accepted("wibracja") && split.command == talk.command, "polecenie w częściach")
+check(bandTalk(secret: secret, maxWrite: 182, status: 1).events.contains(.unsupported("2/59, status 1")), "odmowa wzoru")
+let call = bandTalk(secret: secret, maxWrite: 182) { $0.begin(.call, time: "20261224T231500") }.command
+let callText = Proto.parse(call)?.bytes(9).flatMap(Proto.parse)?.bytes(3).flatMap(Proto.parse)?.bytes(1).flatMap(Proto.parse)
+check(Proto.parse(call)?.number(1) == 7 && callText?.number(8) == 1 && callText?.bytes(1) == Array("phone".utf8), "początek połączenia")
+check(hex(bandTalk(secret: secret, maxWrite: 182) { $0.end(.call) }.command) == "080710014a0f220d0a0b0800120570686f6e652200", "koniec połączenia")
+check(hex(bandTalk(secret: secret, maxWrite: 182) { $0.begin(.find, time: "") }.command) == "0802101222022800", "szukanie opaski")
+check(BandMethod.best([.call, .find, .find, .notification]) == .find && BandMethod.best([.notification]) == .notification && BandMethod.best([]) == nil, "wybór sposobu")
 check(bandTalk(secret: phoneNonce, maxWrite: 182).events.last == .wrongKey, "zły klucz")
 
 // Klucz z plików Mi Fitness: jedna baza cała w -wal, druga z danymi w osobnym pliku.

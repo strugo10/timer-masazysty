@@ -51,6 +51,7 @@ final class BandLink: NSObject, ObservableObject {
     enum Outcome: String {
         case accepted = "Opaska przyjęła polecenie"
         case refused = "Opaska odrzuciła polecenie"
+        case unsupported = "Opaska nie obsługuje tego sposobu. Użyj przycisku Wykryj sposób wibracji"
         case silent = "Opaska nie odpowiedziała"
     }
 
@@ -68,6 +69,8 @@ final class BandLink: NSObject, ObservableObject {
     private var answer: Task<Void, Never>?
     private var outcome: Outcome?
     private var playingUntil = Date.distantPast
+    /// Sposób, którym ostatnio wywołano wibrację.
+    private var active = BandMethod.pattern
     /// Polecenie czekające na zalogowanie i chwila, od której czeka.
     private var waiting: (send: (BandSession) -> Void, since: Date)?
     /// Ostatnie polecenie, do powtórzenia po ponownym logowaniu.
@@ -108,6 +111,7 @@ final class BandLink: NSObject, ObservableObject {
         let old = peripheral
         peripheral = nil
         alert = nil
+        channels = [:]
         endSession()
         waiting = nil
         state = .idle
@@ -117,16 +121,11 @@ final class BandLink: NSObject, ObservableObject {
     /// Zwraca fałsz, gdy opaska nie jest gotowa. Czy naprawdę zawibrowała, aplikacja nie wie.
     @discardableResult
     func play(_ vibrations: [BandVibration]) -> Bool {
-        if !channels.isEmpty {
-            let pattern = BandPlan.segments(vibrations)
-            playingUntil = Date().addingTimeInterval(Double(pattern.map(\.ms).reduce(0, +)) / 1000)
-            note("Wzór: \(pattern.map { "\($0.vibrate ? "+" : "-")\($0.ms)" }.joined(separator: " "))")
-            return order { $0.vibrate(pattern) }
+        if alert == nil {
+            // Opaska z kluczem; gdy połączenia nie ma, polecenie poczeka na nie kilka sekund.
+            return play(BandPlan.segments(vibrations), BandSettings.current.method ?? .pattern)
         }
-        guard state == .ready, let peripheral, let alert else {
-            if !state.isPending { connect() }
-            return false
-        }
+        guard state == .ready, let peripheral, let alert else { return false }
         playing?.cancel()
         let type: CBCharacteristicWriteType = alert.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse
         playing = Task {
@@ -139,16 +138,53 @@ final class BandLink: NSObject, ObservableObject {
         return true
     }
 
-    /// Próba innym poleceniem: „Znajdź opaskę” przez 3 sekundy. Pokazuje, czy zawodzi logowanie, czy sam wzór.
-    func playFind() -> Bool {
-        guard !channels.isEmpty else { return false }
-        note("Próba „Znajdź opaskę”")
-        guard order({ $0.find(true) }) else { return false }
-        Task {
-            try? await Task.sleep(for: .seconds(3))
-            session?.find(false)
+    /// Próba wybranym sposobem, bez zmiany ustawień.
+    func test(_ segments: [BandSegment], _ method: BandMethod) {
+        _ = play(segments, method)
+    }
+
+    func askDevice() {
+        if state == .ready { session?.ask() }
+    }
+
+    private func play(_ segments: [BandSegment], _ method: BandMethod) -> Bool {
+        playing?.cancel()
+        note("\(method.name): \(segments.map { "\($0.vibrate ? "+" : "-")\($0.ms)" }.joined(separator: " "))")
+        return order { [weak self] session in
+            guard let self else { return }
+            self.active = method
+            if method == .pattern {
+                self.playingUntil = Date().addingTimeInterval(Double(segments.map(\.ms).reduce(0, +)) / 1000)
+                session.vibrate(segments)
+            } else {
+                self.run(segments, method)
+            }
         }
-        return true
+    }
+
+    /// Włącza i wyłącza wibrację w odpowiednich chwilach. Opaska nie nadąża za bardzo krótkimi odcinkami.
+    private func run(_ segments: [BandSegment], _ method: BandMethod) {
+        playing?.cancel()
+        playingUntil = .distantFuture
+        playing = Task {
+            for segment in segments {
+                if segment.vibrate { session?.begin(method, time: Self.timestamp()) }
+                let shortest = method == .notification ? 1500 : Self.shortest
+                try? await Task.sleep(for: .milliseconds(max(shortest, segment.ms)))
+                if Task.isCancelled { return }
+                if segment.vibrate { session?.end(method) }
+            }
+            playingUntil = .distantPast
+        }
+    }
+
+    private static let shortest = 400
+
+    private static func timestamp() -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd'T'HHmmss"
+        return formatter.string(from: Date())
     }
 
     /// Czeka na odpowiedź na ostatnie polecenie.
@@ -167,8 +203,7 @@ final class BandLink: NSObject, ObservableObject {
         waiting = nil
         if let session, state == .ready, playingUntil > Date() {
             playingUntil = .distantPast
-            // Nowy wzór zastępuje trwający; najkrótsza przerwa oznacza ciszę.
-            session.vibrate([BandSegment(vibrate: false, ms: 10)])
+            session.end(active)
         }
         guard state == .ready, let peripheral, let alert else { return }
         let type: CBCharacteristicWriteType = alert.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse
@@ -186,9 +221,9 @@ final class BandLink: NSObject, ObservableObject {
             awaitAnswer()
             return true
         }
-        guard state == .taken || state == .noLogin || state == .loggingIn else { return false }
+        guard ![.noKey, .wrongKey, .noAlert, .denied, .unsupported, .bluetoothOff].contains(state) else { return false }
         waiting = (send, Date())
-        if state != .loggingIn { login() }
+        if !state.isPending { connect() }
         return true
     }
 
@@ -292,7 +327,14 @@ final class BandLink: NSObject, ObservableObject {
             guard state == .ready else { return }
             answer?.cancel()
             loginRetries = 0
-            outcome = .accepted
+            // Odmowa wykonania przychodzi osobno, tuż po potwierdzeniu odbioru.
+            answer = Task {
+                try? await Task.sleep(for: .milliseconds(700))
+                if !Task.isCancelled, outcome == nil { outcome = .accepted }
+            }
+        case .unsupported(let what):
+            note("Opaska nie wykonała polecenia \(what)")
+            outcome = .unsupported
         case .refused(let name):
             note("Odrzucone: \(name)")
             if state == .ready { failed(.refused) }

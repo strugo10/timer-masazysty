@@ -7,6 +7,8 @@ struct BandSettings: Codable, Equatable {
     }
 
     var mode = Mode.notifications
+    /// Polecenie wibracji w trybie bezpośrednim. Nil oznacza, że nie było testu; opcjonalne, żeby odczytać starszy zapis.
+    var method: BandMethod?
     /// Liczba wibracji przy interwale w trybie powiadomień. Zero oznacza tyle, ile elementów ma sygnał.
     var signalCount = 1
     var finishCount = 2

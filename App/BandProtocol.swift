@@ -11,6 +11,33 @@ struct BandSegment: Equatable {
     var ms: Int
 }
 
+/// Polecenie, które wywołuje wibrację. Nie każda opaska zna wszystkie.
+enum BandMethod: String, CaseIterable, Codable {
+    /// Jedno polecenie z całym wzorem.
+    case pattern
+    /// Włączane i wyłączane w wybranej chwili, więc długość wyznacza telefon.
+    case call, find
+    /// Jedna wibracja o długości ustalonej przez opaskę.
+    case notification
+
+    var name: String {
+        switch self {
+        case .pattern: "Własny wzór"
+        case .call: "Jak połączenie"
+        case .find: "Jak szukanie opaski"
+        case .notification: "Jak powiadomienie"
+        }
+    }
+
+    /// Najlepszy z działających: najpierw te, które pozwalają ustawić długość. Podwójne trafienie wygrywa z pojedynczym.
+    static func best(_ working: [BandMethod]) -> BandMethod? {
+        if working.contains(.pattern) { return .pattern }
+        let timed = [BandMethod.call, .find].map { method in (method, working.filter { $0 == method }.count) }
+        if let full = timed.first(where: { $0.1 > 1 }) ?? timed.first(where: { $0.1 > 0 }) { return full.0 }
+        return working.first
+    }
+}
+
 enum BandCrypto {
     /// Klucz to 32 znaki szesnastkowe, także z przedrostkiem 0x lub wśród innego tekstu. Dwa różne klucze to za dużo.
     static func key(from text: String) -> [UInt8]? {
@@ -174,6 +201,8 @@ final class BandSession {
         case takenOver
         case accepted(String)
         case refused(String)
+        /// Opaska odebrała polecenie, ale go nie wykonała.
+        case unsupported(String)
         case note(String)
     }
 
@@ -200,6 +229,7 @@ final class BandSession {
     private var step = Step.nonce
     private var keys: BandCrypto.Keys?
     private var index: UInt16 = 1
+    private var messageID = 0
     private var queue: [Item] = []
     private var current: Item?
     private var chunks: [[UInt8]] = []
@@ -224,9 +254,45 @@ final class BandSession {
         add("wibracja", Self.command(2, 59, 4, Proto.bytes(41, segments)), encrypted: true)
     }
 
-    /// Wibracja „Znajdź opaskę”, bez wpływu na wzór.
-    func find(_ on: Bool) {
-        add(on ? "szukanie" : "koniec szukania", Self.command(2, 18, 4, Proto.number(5, on ? 0 : 1)), encrypted: true)
+    /// Włącza wibrację sposobem, który trwa aż do `end`. Czas w postaci 20261224T231500.
+    func begin(_ method: BandMethod, time: String) {
+        switch method {
+        case .pattern: break
+        case .find: add("początek szukania", Self.command(2, 18, 4, Proto.number(5, 0)), encrypted: true)
+        case .call: add("początek połączenia", Self.message(id: 0, package: "phone", name: "phone", body: "Sygnał", time: time, call: true), encrypted: true)
+        case .notification:
+            messageID += 1
+            add("powiadomienie", Self.message(id: messageID, package: "pl.strugo10.tinytimer", name: "tiny timer", body: "Sygnał", time: time, call: false), encrypted: true)
+        }
+    }
+
+    func end(_ method: BandMethod) {
+        switch method {
+        case .pattern: vibrate([BandSegment(vibrate: false, ms: 10)])
+        case .find: add("koniec szukania", Self.command(2, 18, 4, Proto.number(5, 1)), encrypted: true)
+        case .call: dismiss("koniec połączenia", id: 0, package: "phone")
+        case .notification: dismiss("koniec powiadomienia", id: messageID, package: "pl.strugo10.tinytimer")
+        }
+    }
+
+    /// Model, oprogramowanie, bateria i wzory wibracji, do raportu.
+    func ask() {
+        for subtype in [2, 1, 46] {
+            add("pytanie 2/\(subtype)", Proto.number(1, 2) + Proto.number(2, subtype), encrypted: true)
+        }
+    }
+
+    private static func message(id: Int, package: String, name: String, body: String, time: String, call: Bool) -> [UInt8] {
+        func text(_ field: Int, _ value: String) -> [UInt8] { Proto.bytes(field, Array(value.utf8)) }
+        var content = text(1, package) + text(2, name) + text(3, "tiny timer") + text(4, "") + text(5, body)
+        content += text(6, time) + Proto.number(7, id)
+        if call { content += Proto.number(8, 1) + Proto.number(11, 0) }
+        return command(7, 0, 9, Proto.bytes(3, Proto.bytes(1, content)))
+    }
+
+    private func dismiss(_ name: String, id: Int, package: String) {
+        let which = Proto.number(1, id) + Proto.bytes(2, Array(package.utf8)) + Proto.bytes(4, [])
+        add(name, Self.command(7, 1, 9, Proto.bytes(4, Proto.bytes(1, which))), encrypted: true)
     }
 
     func receive(_ channel: Channel, _ data: [UInt8]) {
@@ -326,7 +392,7 @@ final class BandSession {
         let subtype = command.number(2) ?? 0
         let status = command.number(100).map { ", status \($0)" } ?? ""
         report(.note("Opaska: polecenie \(type)/\(subtype)\(status)"))
-        guard type == 1 else { return }
+        guard type == 1 else { return describe(type, subtype, command, plain) }
         switch (subtype, step) {
         case (26, .nonce): answer(command)
         case (26, _): report(.takenOver)
@@ -338,6 +404,18 @@ final class BandSession {
             queue = []
             report(.ready)
         default: break
+        }
+    }
+
+    private func describe(_ type: Int, _ subtype: Int, _ command: [Int: Proto.Value], _ plain: [UInt8]) {
+        if let status = command.number(100), status != 0 { report(.unsupported("\(type)/\(subtype), status \(status)")) }
+        if type == 2, subtype == 2 {
+            // Numer seryjny (pole 1) nie trafia do raportu.
+            let info = command.bytes(4).flatMap(Proto.parse)?.bytes(3).flatMap(Proto.parse)
+            let text = [4, 2].compactMap { info?.bytes($0) }.map { String(decoding: $0, as: UTF8.self) }
+            report(.note("Model i oprogramowanie: \(text.joined(separator: ", "))"))
+        } else if type == 2, [1, 18, 46, 59].contains(subtype) {
+            report(.note("Treść: \(plain.prefix(120).map { String(format: "%02x", $0) }.joined())"))
         }
     }
 
