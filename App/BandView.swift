@@ -53,10 +53,10 @@ struct BandView: View {
         }
         Section {
             Button("Wyślij próbne powiadomienie za 10 sekund") {
-                Task { speaker.say(await session.sendBandTest() ? "Zablokuj telefon i czekaj" : "Powiadomienia są wyłączone w Ustawieniach iPhone'a") }
+                Task { speaker.say(await session.sendBandTest()) }
             }
         } footer: {
-            Text("Zablokuj telefon zaraz po stuknięciu. Usłyszysz dźwięk na iPhonie, a opaska powinna zawibrować. Jeśli słychać tylko dźwięk, sprawdź udostępnianie powiadomień w ustawieniach Bluetooth.")
+            Text("Zablokuj telefon zaraz po stuknięciu. Usłyszysz dźwięk na iPhonie, a opaska powinna zawibrować. Jeśli słychać tylko dźwięk, włącz tiny timer na liście powiadomień z aplikacji w aplikacji Xiaomi. Jeśli opaska nie wibruje przy żadnej aplikacji, sprawdź udostępnianie powiadomień w ustawieniach Bluetooth.")
         }
     }
 

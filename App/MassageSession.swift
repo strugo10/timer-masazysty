@@ -249,6 +249,8 @@ final class MassageSession: NSObject, ObservableObject {
     private func addPulse(id: String, at date: Date, text: String = "") async {
         let content = UNMutableNotificationContent()
         content.title = text
+        // Opaska może pominąć powiadomienie bez treści.
+        if !text.isEmpty { content.body = "Wibracja dla opaski" }
         content.threadIdentifier = "pulse"
         content.sound = Self.vibrationOnly
         await add(content, id: id, at: date)
@@ -271,16 +273,26 @@ final class MassageSession: NSObject, ObservableObject {
 
     // MARK: Opaska
 
-    /// Powiadomienie próbne za 10 sekund. Fałsz oznacza brak zgody na powiadomienia.
-    func sendBandTest() async -> Bool {
-        guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return false }
+    /// Powiadomienie próbne za 10 sekund. Zwraca komunikat dla użytkownika.
+    func sendBandTest() async -> String {
+        guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else {
+            return "Powiadomienia tiny timer są wyłączone w Ustawieniach iPhone'a"
+        }
+        // Opaska dostaje tylko to, co iPhone pokazuje w Centrum powiadomień.
+        let settings = await center.notificationSettings()
+        if settings.notificationCenterSetting != .enabled || settings.lockScreenSetting != .enabled {
+            return "W Ustawieniach iPhone'a, w powiadomieniach tiny timer, włącz ekran blokady i centrum powiadomień"
+        }
+        if settings.scheduledDeliverySetting == .enabled {
+            return "Powiadomienia tiny timer trafiają do podsumowania. Ustaw w Ustawieniach iPhone'a dostarczanie natychmiastowe"
+        }
         // Zwykły dźwięk pokazuje, że powiadomienie przyszło na telefon, nawet gdy opaska milczy.
         let content = UNMutableNotificationContent()
         content.title = "Próba opaski"
         content.body = "Opaska powinna teraz zawibrować."
         content.sound = .default
         await add(content, id: "band-test", at: Date().addingTimeInterval(10))
-        return true
+        return "Zablokuj telefon i czekaj"
     }
 
     /// Tryb bezpośredni: aplikacja czuwa w tle i sama wysyła wibracje.
