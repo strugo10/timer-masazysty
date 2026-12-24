@@ -6,6 +6,7 @@ struct BandView: View {
     @ObservedObject private var link = BandLink.shared
     @State private var settings = BandSettings.current
     @State private var speaker = Speaker()
+    @State private var hasKey = BandKey.load() != nil
 
     var body: some View {
         Form {
@@ -37,7 +38,7 @@ struct BandView: View {
         case .notifications:
             "Opaska wibruje przy każdym powiadomieniu z iPhone'a. Potrzebne są dwie rzeczy. W Ustawieniach iPhone'a: Bluetooth, Więcej informacji przy opasce, Udostępniaj powiadomienia systemowe. W aplikacji Xiaomi: powiadomienia dla tiny timer. Długość i rytm pojedynczej wibracji ustala opaska, a tutaj wybierasz liczbę wibracji."
         case .direct:
-            "Aplikacja sama steruje wibracją, więc możesz ustawić jej długość i rytm. Siły ta opaska nie pozwala zmienić, ale dłuższa wibracja jest wyraźniejsza. Opaska musi być połączona w aplikacji Xiaomi. Wyłącz tam powiadomienia dla tiny timer, żeby nie wibrowała podwójnie. Nie zamykaj tiny timer w przełączniku aplikacji. W czasie sesji dźwięki przy otwartej aplikacji słychać także w trybie cichym."
+            "Aplikacja sama steruje wibracją, więc możesz ustawić jej długość i rytm. Gdy połączenie nie działa przy rozpoczęciu sesji, sygnały idą przez powiadomienia. Aplikacja Xiaomi może przejąć opaskę, więc podczas prób i sesji najlepiej ją zamknąć. Nie zamykaj tiny timer w przełączniku aplikacji. W czasie sesji dźwięki przy otwartej aplikacji słychać także w trybie cichym."
         }
     }
 
@@ -71,14 +72,28 @@ struct BandView: View {
             Button("Sprawdź interwał 25 minut") { test(BandPlan.signal(SignalPlan.elapsed(25), settings)) }
             Button("Sprawdź finisz") { test(BandPlan.finish(settings)) }
             Button("Sprawdź koniec") { test(BandPlan.end(settings)) }
+            Button("Sprawdź „Znajdź opaskę”") { report(link.playFind()) }
             if !link.log.isEmpty {
                 Button("Kopiuj raport połączenia") {
-                    UIPasteboard.general.string = ([link.state.text] + link.log).joined(separator: "\n")
+                    UIPasteboard.general.string = ([Self.version, "Klucz: \(hasKey ? "zapisany" : "brak")", link.state.text] + link.log).joined(separator: "\n")
                     speaker.say("Skopiowano")
                 }
             }
         } footer: {
-            Text("Raport zawiera nazwy urządzeń Bluetooth połączonych z iPhone'em.")
+            Text("Raport zawiera przebieg łączenia i nazwy urządzeń Bluetooth połączonych z iPhone'em. Klucza w nim nie ma.")
+        }
+        Section {
+            LabeledContent("Klucz opaski", value: hasKey ? "Zapisany" : "Brak")
+            Button("Wklej klucz ze schowka") { pasteKey() }
+            if hasKey {
+                Button("Usuń klucz", role: .destructive) {
+                    BandKey.delete()
+                    hasKey = false
+                    speaker.say("Usunięto klucz")
+                }
+            }
+        } footer: {
+            Text("Nowsze opaski, np. Redmi Band Pro, wpuszczają tylko z kluczem: 32 znaki, cyfry i litery od a do f. Klucz zmienia się po usunięciu opaski z aplikacji Xiaomi. Jest przechowywany tylko na tym iPhonie.")
         }
         Section {
             ChoiceRow(title: "Krótka wibracja", options: BandSettings.shorts, selection: $settings.short, text: Self.seconds)
@@ -100,7 +115,27 @@ struct BandView: View {
     }
 
     private func test(_ vibrations: [BandVibration]) {
-        speaker.say(link.play(vibrations) ? "Wysłano do opaski" : link.state.text)
+        report(link.play(vibrations))
+    }
+
+    private func report(_ sent: Bool) {
+        guard sent else { return speaker.say(link.state.text) }
+        Task { speaker.say(await link.result()) }
+    }
+
+    private func pasteKey() {
+        guard let key = BandCrypto.key(from: UIPasteboard.general.string ?? "") else {
+            return speaker.say("W schowku nie ma jednego klucza o długości 32 znaków")
+        }
+        hasKey = BandKey.save(key)
+        guard hasKey else { return speaker.say("Nie udało się zapisać klucza") }
+        speaker.say("Zapisano klucz. Łączę z opaską")
+        Task { speaker.say(await link.reconnect().text) }
+    }
+
+    private static var version: String {
+        let info = Bundle.main.infoDictionary
+        return "tiny timer \(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
     }
 
     /// Np. 0,25 s.

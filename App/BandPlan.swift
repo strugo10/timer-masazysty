@@ -90,6 +90,18 @@ enum BandPlan {
         return Array(repeating: once, count: settings.repeats).flatMap { $0 }
     }
 
+    /// Cały sygnał jako jeden wzór, na przemian wibracja i przerwa, bez ciszy na końcu.
+    static func segments(_ vibrations: [BandVibration]) -> [BandSegment] {
+        var output: [BandSegment] = []
+        for vibration in vibrations {
+            for _ in 0..<vibration.count {
+                output += [BandSegment(vibrate: true, ms: vibration.on), BandSegment(vibrate: false, ms: vibration.off)]
+            }
+            if !output.isEmpty { output[output.count - 1].ms += vibration.rest }
+        }
+        return Array(output.dropLast())
+    }
+
     /// Finisz: szybkie pary, żeby nie pomylić go z interwałem.
     static func finish(_ settings: BandSettings) -> [BandVibration] {
         Array(repeating: BandVibration(on: settings.short, off: 100, count: 2, rest: 400), count: settings.finishCount)

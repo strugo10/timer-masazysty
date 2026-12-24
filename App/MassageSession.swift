@@ -41,6 +41,7 @@ final class MassageSession: NSObject, ObservableObject {
     private var finishTask: Task<Void, Never>?
     private var previewTask: Task<Void, Never>?
     private var bandTask: Task<Void, Never>?
+    private var bandByNotifications = false
 
     override init() {
         super.init()
@@ -95,6 +96,8 @@ final class MassageSession: NSObject, ObservableObject {
     func appBecameActive() {
         if let end = running?.end, end <= Date() { clear() } else { watchForEnd() }
         ScreenAwake.set(.session, running?.end != nil && running?.preset.keepScreenOn == true)
+        // Połączenie musi być gotowe, zanim zacznie się sesja.
+        if BandSettings.current.mode == .direct { BandLink.shared.connect() }
         // Po ponownym uruchomieniu aplikacji w trakcie sesji.
         if bandTask == nil, !isBusy { startBand() }
     }
@@ -146,7 +149,9 @@ final class MassageSession: NSObject, ObservableObject {
         cancelScheduled()
         stopBand()
         let band = BandSettings.current
-        let bandPulses = band.mode == .notifications
+        // Niepołączona opaska dostaje sygnały zapasową drogą.
+        bandByNotifications = band.mode == .notifications || band.mode == .direct && BandLink.shared.state != .ready
+        let bandPulses = bandByNotifications
         center.removeAllDeliveredNotifications()
 
         func date(_ seconds: Double) -> Date? {
@@ -300,7 +305,7 @@ final class MassageSession: NSObject, ObservableObject {
         bandTask?.cancel()
         bandTask = nil
         let settings = BandSettings.current
-        guard settings.mode == .direct, let session = running, let resumed = session.resumed else { return }
+        guard settings.mode == .direct, !bandByNotifications, let session = running, let resumed = session.resumed else { return }
         KeepAlive.add(.band)
         BandLink.shared.connect()
         let events = BandPlan.events(for: session.preset, settings).filter { $0.second > session.elapsed(at: Date()) + 1 }

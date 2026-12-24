@@ -1,13 +1,15 @@
 import CoreBluetooth
 
 /// Bezpośrednie połączenie z opaską Mi Band. Korzysta z tego, że opaska jest już połączona
-/// z iPhone'em przez aplikację Xiaomi, więc sama nie paruje ani nie loguje się do niej.
+/// z iPhone'em przez aplikację Xiaomi, więc sama jej nie paruje. Starsze opaski (Mi Band 2-4) mają prostą
+/// usługę wibracji 1802, a nowsze (np. Redmi Band Pro) wymagają zalogowania kluczem, które obsługuje `BandSession`.
 @MainActor
 final class BandLink: NSObject, ObservableObject {
     static let shared = BandLink()
 
     enum State: Equatable {
         case idle, bluetoothOff, denied, unsupported, searching, notFound, connecting, noAnswer, ready, noAlert
+        case noKey, wrongKey, loggingIn, noLogin, taken
 
         var text: String {
             switch self {
@@ -20,12 +22,17 @@ final class BandLink: NSObject, ObservableObject {
             case .connecting: "Łączenie"
             case .noAnswer: "Znaleziono opaskę, ale nie odpowiada"
             case .ready: "Połączona"
+            case .noKey: "Ta opaska wymaga klucza. Wklej go poniżej"
+            case .wrongKey: "Opaska odrzuciła klucz. Pobierz go jeszcze raz"
+            case .loggingIn: "Loguję się do opaski"
+            case .noLogin: "Opaska nie odpowiada na logowanie. Zamknij aplikację Xiaomi i połącz ponownie"
+            case .taken: "Aplikacja Xiaomi przejęła opaskę. Zaloguję się ponownie przy następnej wibracji"
             case .noAlert: "Opaska nie udostępnia sterowania wibracją"
             }
         }
 
         /// Próba połączenia jeszcze trwa.
-        var isPending: Bool { self == .searching || self == .connecting }
+        var isPending: Bool { [.searching, .connecting, .loggingIn].contains(self) }
     }
 
     /// iOS oddaje połączone urządzenia tylko po usługach, więc pytamy o wszystkie, które opaska może mieć.
@@ -35,7 +42,17 @@ final class BandLink: NSObject, ObservableObject {
     private static let connectTime = 12.0
     private static let alertService = CBUUID(string: "1802")
     private static let alertLevel = CBUUID(string: "2A06")
+    private static let xiaomiService = CBUUID(string: "FE95")
+    private static let loginTime = 8.0
+    private static let answerTime = 3.0
     private static let key = "bandID"
+
+    /// Wynik ostatniego polecenia wibracji. Nil, dopóki opaska nie odpowie.
+    enum Outcome: String {
+        case accepted = "Opaska przyjęła polecenie"
+        case refused = "Opaska odrzuciła polecenie"
+        case silent = "Opaska nie odpowiedziała"
+    }
 
     @Published private(set) var state = State.idle
     /// Przebieg ostatniej próby, do przesłania autorowi.
@@ -46,6 +63,16 @@ final class BandLink: NSObject, ObservableObject {
     private var alert: CBCharacteristic?
     private var playing: Task<Void, Never>?
     private var timeout: Task<Void, Never>?
+    private var session: BandSession?
+    private var channels: [BandSession.Channel: CBCharacteristic] = [:]
+    private var answer: Task<Void, Never>?
+    private var outcome: Outcome?
+    private var playingUntil = Date.distantPast
+    /// Polecenie czekające na zalogowanie i chwila, od której czeka.
+    private var waiting: (send: (BandSession) -> Void, since: Date)?
+    /// Ostatnie polecenie, do powtórzenia po ponownym logowaniu.
+    private var last: ((BandSession) -> Void)?
+    private var loginRetries = 0
 
     func connect() {
         guard let central else {
@@ -59,7 +86,8 @@ final class BandLink: NSObject, ObservableObject {
     /// Łączy od nowa i czeka na wynik.
     func reconnect() async -> State {
         disconnect()
-        log = []
+        note("--- Nowa próba połączenia")
+        loginRetries = 0
         state = .searching
         // Potwierdzenie rozłączenia przychodzi z opóźnieniem i nie może trafić na nowe połączenie.
         try? await Task.sleep(for: .seconds(1))
@@ -80,6 +108,8 @@ final class BandLink: NSObject, ObservableObject {
         let old = peripheral
         peripheral = nil
         alert = nil
+        endSession()
+        waiting = nil
         state = .idle
         if let old { central?.cancelPeripheralConnection(old) }
     }
@@ -87,6 +117,12 @@ final class BandLink: NSObject, ObservableObject {
     /// Zwraca fałsz, gdy opaska nie jest gotowa. Czy naprawdę zawibrowała, aplikacja nie wie.
     @discardableResult
     func play(_ vibrations: [BandVibration]) -> Bool {
+        if !channels.isEmpty {
+            let pattern = BandPlan.segments(vibrations)
+            playingUntil = Date().addingTimeInterval(Double(pattern.map(\.ms).reduce(0, +)) / 1000)
+            note("Wzór: \(pattern.map { "\($0.vibrate ? "+" : "-")\($0.ms)" }.joined(separator: " "))")
+            return order { $0.vibrate(pattern) }
+        }
         guard state == .ready, let peripheral, let alert else {
             if !state.isPending { connect() }
             return false
@@ -103,13 +139,167 @@ final class BandLink: NSObject, ObservableObject {
         return true
     }
 
+    /// Próba innym poleceniem: „Znajdź opaskę” przez 3 sekundy. Pokazuje, czy zawodzi logowanie, czy sam wzór.
+    func playFind() -> Bool {
+        guard !channels.isEmpty else { return false }
+        note("Próba „Znajdź opaskę”")
+        guard order({ $0.find(true) }) else { return false }
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            session?.find(false)
+        }
+        return true
+    }
+
+    /// Czeka na odpowiedź na ostatnie polecenie.
+    func result() async -> String {
+        for _ in 0..<60 {
+            if let outcome { return outcome.rawValue }
+            if [.noKey, .wrongKey, .noLogin, .noAnswer].contains(state) { return state.text }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return Outcome.silent.rawValue
+    }
+
     /// Przerywa trwające wibracje.
     func silence() {
         playing?.cancel()
+        waiting = nil
+        if let session, state == .ready, playingUntil > Date() {
+            playingUntil = .distantPast
+            // Nowy wzór zastępuje trwający; najkrótsza przerwa oznacza ciszę.
+            session.vibrate([BandSegment(vibrate: false, ms: 10)])
+        }
         guard state == .ready, let peripheral, let alert else { return }
         let type: CBCharacteristicWriteType = alert.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse
         peripheral.writeValue(Data([0]), for: alert, type: type)
     }
+
+    // MARK: Opaski z kluczem
+
+    /// Wysyła polecenie od razu albo po ponownym zalogowaniu.
+    private func order(_ send: @escaping (BandSession) -> Void) -> Bool {
+        outcome = nil
+        last = send
+        if state == .ready, let session {
+            send(session)
+            awaitAnswer()
+            return true
+        }
+        guard state == .taken || state == .noLogin || state == .loggingIn else { return false }
+        waiting = (send, Date())
+        if state != .loggingIn { login() }
+        return true
+    }
+
+    private func awaitAnswer() {
+        answer?.cancel()
+        answer = Task {
+            try? await Task.sleep(for: .seconds(Self.answerTime))
+            guard !Task.isCancelled else { return }
+            note("Brak potwierdzenia polecenia")
+            failed(.silent)
+        }
+    }
+
+    /// Najczęstszy powód to nowe logowanie aplikacji Xiaomi, dlatego raz próbujemy od nowa.
+    private func failed(_ result: Outcome) {
+        answer?.cancel()
+        guard let last, loginRetries == 0 else {
+            outcome = result
+            return
+        }
+        loginRetries = 1
+        waiting = (last, Date())
+        login()
+    }
+
+    private func login() {
+        endSession()
+        guard let peripheral, peripheral.state == .connected, channels.count == 2 else { return lost(.noAnswer) }
+        guard let key = BandKey.load() else {
+            note("Brak klucza")
+            return lost(.noKey)
+        }
+        let size = peripheral.maximumWriteValueLength(for: writeType(channels[.toBand]))
+        note("Logowanie, pakiet do \(size) B")
+        state = .loggingIn
+        // Odpowiedzi poprzedniej sesji nie mogą trafić do nowej.
+        let id = UUID()
+        sessionID = id
+        let new = BandSession(secret: key, maxWrite: min(size, 244)) { [weak self] channel, data in
+            MainActor.assumeIsolated { self?.write(data, to: channel) }
+        } report: { [weak self] event in
+            MainActor.assumeIsolated {
+                if self?.sessionID == id { self?.handle(event) }
+            }
+        }
+        session = new
+        new.start()
+        after(Self.loginTime) { [weak self] in
+            self?.note("Brak odpowiedzi na logowanie")
+            self?.endSession()
+            self?.lost(.noLogin)
+        }
+    }
+
+    private var sessionID: UUID?
+
+    private func endSession() {
+        answer?.cancel()
+        sessionID = nil
+        session = nil
+    }
+
+    private func writeType(_ characteristic: CBCharacteristic?) -> CBCharacteristicWriteType {
+        characteristic?.properties.contains(.writeWithoutResponse) == true ? .withoutResponse : .withResponse
+    }
+
+    private func write(_ data: [UInt8], to channel: BandSession.Channel) {
+        guard let peripheral, let characteristic = channels[channel] else { return }
+        note("-> \(channel.rawValue) \(Self.outline(data))")
+        peripheral.writeValue(Data(data), for: characteristic, type: writeType(characteristic))
+    }
+
+    /// Sam nagłówek i długość: treść logowania nie może trafić do raportu.
+    private static func outline(_ data: [UInt8]) -> String {
+        "\(data.prefix(4).map { String(format: "%02x", $0) }.joined()), \(data.count) B"
+    }
+
+    private func handle(_ event: BandSession.Event) {
+        switch event {
+        case .note(let text): note(text)
+        case .ready:
+            timeout?.cancel()
+            note("Zalogowano")
+            state = .ready
+            if let waiting, let session, waiting.since.timeIntervalSinceNow > -10 {
+                waiting.send(session)
+                awaitAnswer()
+            }
+            waiting = nil
+        case .wrongKey:
+            timeout?.cancel()
+            note("Podpis opaski nie pasuje do klucza")
+            endSession()
+            lost(.wrongKey)
+        case .takenOver:
+            note("Ktoś inny loguje się do opaski")
+            endSession()
+            lost(.taken)
+        case .accepted(let name):
+            note("Przyjęte: \(name)")
+            guard state == .ready else { return }
+            answer?.cancel()
+            loginRetries = 0
+            outcome = .accepted
+        case .refused(let name):
+            note("Odrzucone: \(name)")
+            if state == .ready { failed(.refused) }
+        }
+    }
+
+    // MARK: Łączenie
 
     private func updated(_ central: CBCentralManager) {
         switch central.state {
@@ -127,8 +317,12 @@ final class BandLink: NSObject, ObservableObject {
     }
 
     private func note(_ line: String) {
-        log = log.suffix(80) + [line]
+        log = log.suffix(400) + ["\(Date().formatted(Self.clock)) \(line)"]
     }
+
+    private static let clock = Date.VerbatimFormatStyle(
+        format: "\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits).\(secondFraction: .fractional(3))",
+        timeZone: .current, calendar: .current)
 
     private static func isBand(_ name: String?) -> Bool {
         guard let name = name?.lowercased() else { return false }
@@ -144,7 +338,8 @@ final class BandLink: NSObject, ObservableObject {
     }
 
     private func find(_ central: CBCentralManager) {
-        if state == .ready, peripheral?.state == .connected { return }
+        if peripheral?.state == .connected, state == .ready || state == .loggingIn { return }
+        if peripheral?.state == .connected, channels.count == 2 { return login() }
         // Połączona opaska zwykle się nie rozgłasza, więc najpierw pytamy iOS o połączone urządzenia.
         let own = central.retrieveConnectedPeripherals(withServices: Self.bandServices)
         let common = central.retrieveConnectedPeripherals(withServices: Self.commonServices)
@@ -167,6 +362,8 @@ final class BandLink: NSObject, ObservableObject {
     private func open(_ found: CBPeripheral, _ central: CBCentralManager) {
         note("Łączę z: \(found.name ?? "bez nazwy")")
         peripheral = found
+        channels = [:]
+        endSession()
         found.delegate = self
         lost(.connecting)
         central.connect(found)
@@ -219,6 +416,8 @@ extension BandLink: CBCentralManagerDelegate, CBPeripheralDelegate {
             guard peripheral == self.peripheral else { return }
             timeout?.cancel()
             note("Rozłączono: \(error?.localizedDescription ?? "bez błędu")")
+            channels = [:]
+            endSession()
             lost(.noAnswer)
             // Czeka bez limitu czasu, aż opaska wróci w zasięg.
             central.connect(peripheral)
@@ -229,27 +428,66 @@ extension BandLink: CBCentralManagerDelegate, CBPeripheralDelegate {
         MainActor.assumeIsolated {
             guard peripheral == self.peripheral else { return }
             note("Usługi: \((peripheral.services ?? []).map(\.uuid.uuidString).joined(separator: ", "))")
-            guard let service = peripheral.services?.first(where: { $0.uuid == Self.alertService }) else {
+            let services = peripheral.services ?? []
+            guard services.contains(where: { $0.uuid == Self.alertService || $0.uuid == Self.xiaomiService }) else {
                 timeout?.cancel()
                 return lost(.noAlert)
             }
-            peripheral.discoverCharacteristics([Self.alertLevel], for: service)
+            // Cechy wszystkich usług trafiają do raportu.
+            for service in services { peripheral.discoverCharacteristics(nil, for: service) }
         }
     }
 
     nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         MainActor.assumeIsolated {
             guard peripheral == self.peripheral else { return }
+            let found = service.characteristics ?? []
+            note("Usługa \(service.uuid.uuidString): \(found.map { "\($0.uuid.uuidString) (\($0.properties.rawValue))" }.joined(separator: ", "))")
+            if let error { note("Błąd: \(error.localizedDescription)") }
+            if service.uuid == Self.alertService, let level = found.first(where: { $0.uuid == Self.alertLevel }) {
+                timeout?.cancel()
+                alert = level
+                state = .ready
+            }
+            let simple = peripheral.services?.contains { $0.uuid == Self.alertService } == true
+            guard service.uuid == Self.xiaomiService, !simple else { return }
             timeout?.cancel()
-            guard let found = service.characteristics?.first(where: { $0.uuid == Self.alertLevel }) else { return lost(.noAlert) }
-            note("Wibracja dostępna, właściwości \(found.properties.rawValue)")
-            alert = found
-            state = .ready
+            for channel in [BandSession.Channel.fromBand, .toBand] {
+                channels[channel] = found.first { $0.uuid == CBUUID(string: channel.rawValue) }
+            }
+            guard channels.count == 2 else {
+                channels = [:]
+                return lost(.noAlert)
+            }
+            for characteristic in channels.values { peripheral.setNotifyValue(true, for: characteristic) }
+            after(Self.connectTime) { [weak self] in
+                self?.note("Opaska nie włączyła odpowiedzi")
+                self?.lost(.noLogin)
+            }
+        }
+    }
+
+    nonisolated func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
+        MainActor.assumeIsolated {
+            guard peripheral == self.peripheral else { return }
+            note("Odpowiedzi z \(characteristic.uuid.uuidString): \(error?.localizedDescription ?? (characteristic.isNotifying ? "włączone" : "wyłączone"))")
+            guard session == nil, channels.count == 2, channels.values.allSatisfy(\.isNotifying) else { return }
+            timeout?.cancel()
+            login()
+        }
+    }
+
+    nonisolated func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+        MainActor.assumeIsolated {
+            guard peripheral == self.peripheral, let value = characteristic.value,
+                  let channel = channels.first(where: { $0.value.uuid == characteristic.uuid })?.key else { return }
+            note("<- \(channel.rawValue) \(Self.outline(Array(value)))")
+            session?.receive(channel, Array(value))
         }
     }
 
     nonisolated func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
         let result = error?.localizedDescription ?? "przyjęte"
-        MainActor.assumeIsolated { note("Polecenie wibracji: \(result)") }
+        MainActor.assumeIsolated { note("Zapis \(characteristic.uuid.uuidString): \(result)") }
     }
 }

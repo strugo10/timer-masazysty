@@ -236,6 +236,65 @@ for sound in SignalSound.allCases where sound != .none {
 let longest = Wav.joined(SignalPlan.elapsed(179).map { file(SignalSound.gong.noteName($0)) })
 check(longest.map { Wav.seconds($0) < 10 } == true, "najdłuższy sygnał")
 
+// Opaski Xiaomi z kluczem. Wzorce policzono niezależnie, biblioteką cryptography w Pythonie.
+func hex(_ bytes: [UInt8]) -> String { bytes.map { String(format: "%02x", $0) }.joined() }
+let secret = [UInt8](0..<16), phoneNonce = [UInt8](16..<32), bandNonce = [UInt8](32..<48)
+let bandKeys = BandCrypto.sessionKeys(secret: secret, phone: phoneNonce, band: bandNonce)
+check(hex(bandKeys.fromBand + bandKeys.toBand + bandKeys.fromBandNonce + bandKeys.toBandNonce) == "d738074e6570abb50d001db70f497a37923e295e02aecb7619a8e1b9f574c9888676d22523869a15", "klucze sesji")
+check(BandCrypto.key(from: "KEY: 0x000102030405060708090A0B0C0D0E0F\n") == secret, "klucz w tekście")
+check(BandCrypto.key(from: "0001020304") == nil, "za krótki klucz")
+let pattern = BandPlan.segments([BandVibration(on: 600, off: 300, count: 1), BandVibration(on: 200, off: 300, count: 1, rest: 1000)])
+check(pattern == [BandSegment(vibrate: true, ms: 600), BandSegment(vibrate: false, ms: 300), BandSegment(vibrate: true, ms: 200)], "wzór wibracji")
+
+/// Udaje opaskę: potwierdza pakiety, loguje i odszyfrowuje polecenia.
+func bandTalk(secret bandSecret: [UInt8], maxWrite: Int) -> (events: [BandSession.Event], packet: [UInt8], command: [UInt8]) {
+    var events: [BandSession.Event] = [], outbox: [(BandSession.Channel, [UInt8])] = []
+    let keys = BandCrypto.sessionKeys(secret: bandSecret, phone: phoneNonce, band: bandNonce)
+    let session = BandSession(secret: secret, phone: phoneNonce, maxWrite: maxWrite,
+                              send: { outbox.append(($0, $1)) }, report: { events.append($0) })
+    var packet: [UInt8] = [], command: [UInt8] = [], parts: [UInt8] = [], count = 0, sealed = false
+    func body(_ data: [UInt8], _ encrypted: Bool) {
+        if encrypted {
+            let index = UInt16(data[0]) | UInt16(data[1]) << 8
+            command = BandCrypto.decrypt(keys.toBand, nonce: BandCrypto.nonce(keys.toBandNonce, index), Array(data.dropFirst(2)))
+        } else if Proto.parse(data)?.number(2) == 26 {
+            let reply = Proto.bytes(1, bandNonce) + Proto.bytes(2, BandCrypto.hmac(keys.fromBand, bandNonce + phoneNonce))
+            session.receive(.fromBand, [0, 0, 2, 2] + Proto.number(1, 1) + Proto.number(2, 26) + Proto.bytes(3, Proto.bytes(31, reply)))
+        } else {
+            let plain = Proto.number(1, 1) + Proto.number(2, 27)
+            session.receive(.fromBand, [0, 0, 2, 1] + BandCrypto.encrypt(keys.fromBand, nonce: BandCrypto.nonce(keys.fromBandNonce, 0), plain))
+        }
+    }
+    func answer() {
+        while !outbox.isEmpty {
+            let (channel, data) = outbox.removeFirst()
+            guard channel == .toBand else { continue }
+            check(data.count <= maxWrite, "długość pakietu")
+            if data[0] > 0 {
+                parts += data.dropFirst(2)
+                if Int(data[0]) == count { session.receive(.toBand, [0, 0, 1, 0]); body(parts, sealed) }
+            } else if data[2] == 0 {
+                count = Int(data[4]); sealed = data[3] == 1; parts = []
+                session.receive(.toBand, [0, 0, 1, 1])
+            } else if data[2] == 2 {
+                packet = data
+                session.receive(.toBand, [0, 0, 3, 0])
+                body(Array(data.dropFirst(4)), data[3] == 1)
+            }
+        }
+    }
+    session.start(); answer()
+    if events.contains(.ready) { session.vibrate(pattern); answer() }
+    return (events, packet, command)
+}
+let talk = bandTalk(secret: secret, maxWrite: 182)
+check(talk.events.contains(.ready) && talk.events.last == .accepted("wibracja"), "logowanie i wibracja")
+check(hex(talk.packet) == "000002010100b8296513ddf3316d043a48d8072e54657daca0d568a27e5a930d2c35ea5607e35d9a", "zaszyfrowane polecenie wibracji")
+check(hex(talk.command) == "0802103b2218ca02150a05080110d8040a05080010ac020a05080110c801", "treść polecenia wibracji")
+let split = bandTalk(secret: secret, maxWrite: 20)
+check(split.events.last == .accepted("wibracja") && split.command == talk.command, "polecenie w częściach")
+check(bandTalk(secret: phoneNonce, maxWrite: 182).events.last == .wrongKey, "zły klucz")
+
 // Diagnostyka mimowolnych gestów.
 var stats = GestureStats()
 stats.seconds = 7200
