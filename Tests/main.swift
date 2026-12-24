@@ -215,6 +215,14 @@ check([1, 2, 5, 22, 30, 60, 61, 92, 120, 239].map(spokenDuration) == ["1 minuta"
 let copy = try JSONDecoder().decode([TimerPreset].self, from: JSONEncoder().encode([preset, early]))
 check(copy == [preset, early], "zapis ustawień timerów")
 
+// Opaska.
+let band = BandSettings()
+check(BandVibration(on: 600, off: 300, count: 2).bytes == [255, 88, 2, 44, 1, 2], "polecenie wibracji")
+check(BandPlan.signal(SignalPlan.elapsed(25), band) == [BandVibration(on: 600, off: 300, count: 2), BandVibration(on: 200, off: 300, count: 1, rest: 1000)], "25 minut na opasce")
+let bandEvents = BandPlan.events(for: TimerPreset(minutes: 30), band)
+check(bandEvents.map(\.second) == [600, 1200, 1710, 1800], "kolejność wibracji w sesji")
+check(try JSONDecoder().decode(BandSettings.self, from: JSONEncoder().encode(band)) == band, "zapis ustawień opaski")
+
 func file(_ name: String) -> Data { FileManager.default.contents(atPath: "App/Sounds/\(name).wav") ?? Data() }
 for sound in EndSound.allCases {
     let data = file(sound.rawValue)

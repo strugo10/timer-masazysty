@@ -1,0 +1,98 @@
+import SwiftUI
+
+/// Ustawienia i próby opaski.
+struct BandView: View {
+    @EnvironmentObject private var session: MassageSession
+    @ObservedObject private var link = BandLink.shared
+    @State private var settings = BandSettings.current
+    @State private var speaker = Speaker()
+
+    var body: some View {
+        Form {
+            Section {
+                ChoiceRow(title: "Opaska", options: BandSettings.Mode.allCases, selection: $settings.mode) { $0.name }
+            } footer: {
+                Text(explanation)
+            }
+            switch settings.mode {
+            case .off: EmptyView()
+            case .notifications: notifications
+            case .direct: direct
+            }
+        }
+        .navigationTitle("Opaska")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { if settings.mode == .direct { link.connect() } }
+        .onChange(of: settings) { old, new in
+            BandSettings.current = new
+            guard old.mode != new.mode else { return }
+            if new.mode == .direct { link.connect() } else { link.disconnect() }
+        }
+    }
+
+    private var explanation: String {
+        switch settings.mode {
+        case .off:
+            "Aplikacja nie wysyła niczego dodatkowego dla opaski."
+        case .notifications:
+            "Opaska wibruje przy każdym powiadomieniu z iPhone'a. W aplikacji Xiaomi włącz powiadomienia dla tiny timer. Długość i rytm pojedynczej wibracji ustala opaska, a tutaj wybierasz liczbę wibracji."
+        case .direct:
+            "Aplikacja sama steruje wibracją, więc możesz ustawić jej długość i rytm. Siły ta opaska nie pozwala zmienić, ale dłuższa wibracja jest wyraźniejsza. Opaska musi być połączona w aplikacji Xiaomi. Wyłącz tam powiadomienia dla tiny timer, żeby nie wibrowała podwójnie. Nie zamykaj tiny timer w przełączniku aplikacji. W czasie sesji dźwięki przy otwartej aplikacji słychać także w trybie cichym."
+        }
+    }
+
+    @ViewBuilder private var notifications: some View {
+        Section {
+            ChoiceRow(title: "Wibracje przy interwale", options: BandSettings.signalCounts, selection: $settings.signalCount) {
+                $0 == 0 ? "Tyle, ile elementów ma sygnał" : "\($0)"
+            }
+            counts
+            ChoiceRow(title: "Odstęp między wibracjami", options: BandSettings.gaps, selection: $settings.gap) { "\($0) s" }
+        } footer: {
+            Text("Każda dodatkowa wibracja to osobne powiadomienie na iPhonie. Przy bardzo gęstych interwałach może zabraknąć na nie miejsca. Zmiany działają od następnego rozpoczęcia lub wznowienia sesji.")
+        }
+        Section {
+            Button("Wyślij próbne powiadomienie za 10 sekund") {
+                Task { speaker.say(await session.sendBandTest() ? "Zablokuj telefon i czekaj" : "Powiadomienia są wyłączone w Ustawieniach iPhone'a") }
+            }
+        } footer: {
+            Text("Zablokuj telefon zaraz po stuknięciu.")
+        }
+    }
+
+    @ViewBuilder private var direct: some View {
+        Section {
+            LabeledContent("Stan opaski", value: link.state.text)
+            Button("Połącz ponownie") { link.connect() }
+            Button("Sprawdź interwał 25 minut") { test(BandPlan.signal(SignalPlan.elapsed(25), settings)) }
+            Button("Sprawdź finisz") { test(BandPlan.finish(settings)) }
+            Button("Sprawdź koniec") { test(BandPlan.end(settings)) }
+        }
+        Section {
+            ChoiceRow(title: "Krótka wibracja", options: BandSettings.shorts, selection: $settings.short, text: Self.seconds)
+            ChoiceRow(title: "Długa wibracja", options: BandSettings.longs, selection: $settings.long, text: Self.seconds)
+            ChoiceRow(title: "Przerwa między wibracjami", options: BandSettings.pauses, selection: $settings.pause, text: Self.seconds)
+            ChoiceRow(title: "Powtórzenia sygnału interwału", options: BandSettings.repeatOptions, selection: $settings.repeats) {
+                $0 == 1 ? "1 raz" : "\($0) razy"
+            }
+            counts
+        } footer: {
+            Text("Zmiany działają od następnego rozpoczęcia lub wznowienia sesji.")
+        }
+    }
+
+    @ViewBuilder private var counts: some View {
+        ChoiceRow(title: settings.mode == .direct ? "Pary wibracji na finisz" : "Wibracje na finisz",
+                  options: BandSettings.counts, selection: $settings.finishCount) { "\($0)" }
+        ChoiceRow(title: "Wibracje na koniec", options: BandSettings.counts, selection: $settings.endCount) { "\($0)" }
+    }
+
+    private func test(_ vibrations: [BandVibration]) {
+        speaker.say(link.play(vibrations) ? "Wysłano do opaski" : link.state.text)
+    }
+
+    /// Np. 0,25 s.
+    private static func seconds(_ milliseconds: Int) -> String {
+        "\((Double(milliseconds) / 1000).formatted(.number.locale(Locale(identifier: "pl")))) s"
+    }
+}

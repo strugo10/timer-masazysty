@@ -12,14 +12,15 @@ targets:
     info:
       path: Generated/Info.plist
       properties:
-        CFBundleDisplayName: Timer masażu
-        CFBundleShortVersionString: "2.0"
-        CFBundleVersion: "6"
+        CFBundleDisplayName: tiny timer
+        CFBundleShortVersionString: "2.1"
+        CFBundleVersion: "7"
         CFBundleLocalizations: [pl]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSAlarmKitUsageDescription: Alarm poinformuje Cię o końcu sesji, także w trybie cichym.
-        UIBackgroundModes: [audio]
+        UIBackgroundModes: [audio, bluetooth-central]
+        NSBluetoothAlwaysUsageDescription: Aplikacja steruje wibracją opaski Mi Band.
         NSMotionUsageDescription: Test i diagnostyka gestów mierzą ruchy telefonu.
     settings:
       base:

@@ -1,4 +1,4 @@
-# Timer masażu
+# tiny timer
 
 Timer na iPhone'a dla masażysty, projektowany pod VoiceOver. Wymaga iOS 26.1 lub nowszego.
 
@@ -7,6 +7,13 @@ Timer na iPhone'a dla masażysty, projektowany pod VoiceOver. Wymaga iOS 26.1 lu
 - Finisz przed końcem, liczony jako procent czasu.
 - Działa przy zablokowanym ekranie. Wtedy wszystkie wibracje są jednakowe, bo tak działają powiadomienia iOS, a pełny sygnał przekazuje dźwięk.
 - Przesunięcie trzema palcami w prawo otwiera ustawienia kolejnych timerów, a potarcie dwoma palcami wraca na ekran główny.
+
+## Opaska Mi Band
+
+Przycisk „Opaska” na ekranie głównym. Opaska musi być połączona z iPhone'em w aplikacji Xiaomi.
+
+- Przez powiadomienia: opaska wibruje przy powiadomieniach tiny timer. Ustawia się liczbę wibracji i odstęp między nimi.
+- Bezpośrednio przez Bluetooth, próbnie: ustawia się też długość i rytm. Pisane pod Mi Band 4, jeszcze niesprawdzone na opasce. Siły wibracji polecenie opaski nie obejmuje.
 
 ## Instalacja z Windows
 

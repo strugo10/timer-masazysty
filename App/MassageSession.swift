@@ -40,6 +40,7 @@ final class MassageSession: NSObject, ObservableObject {
     private let speaker = Speaker()
     private var finishTask: Task<Void, Never>?
     private var previewTask: Task<Void, Never>?
+    private var bandTask: Task<Void, Never>?
 
     override init() {
         super.init()
@@ -64,6 +65,7 @@ final class MassageSession: NSObject, ObservableObject {
         session.resumed = nil
         session.alarmScheduled = false
         cancelScheduled()
+        stopBand()
         finishTask?.cancel()
         save(session)
         ScreenAwake.set(.session, false)
@@ -80,6 +82,7 @@ final class MassageSession: NSObject, ObservableObject {
 
     func stop() {
         cancelScheduled()
+        stopBand()
         clear()
     }
 
@@ -92,6 +95,8 @@ final class MassageSession: NSObject, ObservableObject {
     func appBecameActive() {
         if let end = running?.end, end <= Date() { clear() } else { watchForEnd() }
         ScreenAwake.set(.session, running?.end != nil && running?.preset.keepScreenOn == true)
+        // Po ponownym uruchomieniu aplikacji w trakcie sesji.
+        if bandTask == nil, !isBusy { startBand() }
     }
 
     // MARK: Podgląd w ustawieniach
@@ -139,6 +144,9 @@ final class MassageSession: NSObject, ObservableObject {
         session.resumed = now
         let end = now.addingTimeInterval(preset.seconds - session.elapsed)
         cancelScheduled()
+        stopBand()
+        let band = BandSettings.current
+        let bandPulses = band.mode == .notifications
         center.removeAllDeliveredNotifications()
 
         func date(_ seconds: Double) -> Date? {
@@ -163,7 +171,15 @@ final class MassageSession: NSObject, ObservableObject {
         if preset.endsWithAlarm, alarmAllowed {
             session.alarmScheduled = await EndAlarm.schedule(at: end)
         }
-        if !session.alarmScheduled {
+        if session.alarmScheduled {
+            // Alarm systemowy nie jest powiadomieniem, więc opaska potrzebuje własnych.
+            if bandPulses {
+                for index in 0..<band.endCount where index == 0 || free > 0 {
+                    if index > 0 { free -= 1 }
+                    await addPulse(id: "band-end-\(index)", at: end.addingTimeInterval(-Double(index * band.gap)), text: "Koniec sesji")
+                }
+            }
+        } else {
             let content = UNMutableNotificationContent()
             content.title = "Koniec sesji"
             content.body = "Minęło \(preset.minutes) min."
@@ -172,9 +188,10 @@ final class MassageSession: NSObject, ObservableObject {
             content.userInfo = ["file": file]
             await add(content, id: "end", at: end)
             // Dźwięk końca jest ostatni, żeby kolejne wibracje go nie ucięły.
-            for index in 1..<SignalPlan.endPulses where free > 0 {
+            let pulses = bandPulses && band.endCount > 1 ? band.endCount : SignalPlan.endPulses
+            for index in 1..<pulses where free > 0 {
                 free -= 1
-                await addPulse(id: "pulse-end-\(index)", at: end.addingTimeInterval(-Double(index) * Self.pulseGap))
+                await addPulse(index, of: "end", at: end, text: "Koniec sesji", band: bandPulses && band.endCount > 1 ? band : nil)
             }
             if preset.endsWithAlarm {
                 warning = "Nie udało się ustawić alarmu, więc koniec zasygnalizuje zwykłe powiadomienie. Sprawdź zgodę na alarmy w Ustawieniach iPhone'a."
@@ -189,24 +206,30 @@ final class MassageSession: NSObject, ObservableObject {
             content.sound = UNNotificationSound(named: UNNotificationSoundName(file))
             content.userInfo = ["file": file]
             await add(content, id: "finish", at: time)
-            if free > 0 {
+            let pulses = bandPulses && band.finishCount > 1 ? band.finishCount : SignalPlan.finishPulses
+            for index in 1..<pulses where free > 0 {
                 free -= 1
-                await addPulse(id: "pulse-finish", at: time.addingTimeInterval(-Self.pulseGap))
+                await addPulse(index, of: "finish", at: time, text: "Finisz", band: bandPulses && band.finishCount > 1 ? band : nil)
             }
         }
 
-        for signal in signals where signal.lockedPulses > 1 {
-            guard free >= signal.lockedPulses - 1, let time = date(Double(signal.minute) * 60) else { break }
-            free -= signal.lockedPulses - 1
+        for signal in signals {
+            let wanted = band.signalCount == 0 ? signal.lockedPulses : band.signalCount
+            let toBand = bandPulses && wanted > 1
+            let pulses = toBand ? wanted : signal.lockedPulses
+            guard pulses > 1 else { continue }
+            guard free >= pulses - 1, let time = date(Double(signal.minute) * 60) else { break }
+            free -= pulses - 1
             // Wibracje przychodzą przed sygnałem z dźwiękiem, żeby go nie ucięły.
-            for index in 1..<signal.lockedPulses {
-                await addPulse(id: "pulse-\(signal.minute)-\(index)", at: time.addingTimeInterval(-Double(index) * Self.pulseGap))
+            for index in 1..<pulses {
+                await addPulse(index, of: "\(signal.minute)", at: time, text: "Zaraz \(signal.minute) min", band: toBand ? band : nil)
             }
         }
 
         save(session)
         ScreenAwake.set(.session, preset.keepScreenOn)
         watchForEnd()
+        startBand()
     }
 
     private func cancelScheduled() {
@@ -222,16 +245,70 @@ final class MassageSession: NSObject, ObservableObject {
     }
 
     /// Sama wibracja: bez treści iOS nie pokazuje kolejnego banera, a VoiceOver nic nie czyta.
-    private func addPulse(id: String, at date: Date) async {
+    /// Z treścią trafia też na opaskę, która puste powiadomienia pomija.
+    private func addPulse(id: String, at date: Date, text: String = "") async {
         let content = UNMutableNotificationContent()
+        content.title = text
+        content.threadIdentifier = "pulse"
         content.sound = Self.vibrationOnly
         await add(content, id: id, at: date)
+    }
+
+    /// Wibracja numer `index` przed głównym powiadomieniem.
+    private func addPulse(_ index: Int, of name: String, at date: Date, text: String, band: BandSettings?) async {
+        if let band {
+            await addPulse(id: "band-\(name)-\(index)", at: date.addingTimeInterval(-Double(index * band.gap)), text: text)
+        } else {
+            await addPulse(id: "pulse-\(name)-\(index)", at: date.addingTimeInterval(-Double(index) * Self.pulseGap))
+        }
     }
 
     private func add(_ content: UNNotificationContent, id: String, at date: Date) async {
         guard date.timeIntervalSinceNow > 0 else { return }
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: date.timeIntervalSinceNow, repeats: false)
         try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
+    }
+
+    // MARK: Opaska
+
+    /// Powiadomienie próbne za 10 sekund. Fałsz oznacza brak zgody na powiadomienia.
+    func sendBandTest() async -> Bool {
+        guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return false }
+        await addPulse(id: "band-test", at: Date().addingTimeInterval(10), text: "Próba opaski")
+        return true
+    }
+
+    /// Tryb bezpośredni: aplikacja czuwa w tle i sama wysyła wibracje.
+    private func startBand() {
+        bandTask?.cancel()
+        bandTask = nil
+        let settings = BandSettings.current
+        guard settings.mode == .direct, let session = running, let resumed = session.resumed else { return }
+        KeepAlive.add(.band)
+        BandLink.shared.connect()
+        let events = BandPlan.events(for: session.preset, settings).filter { $0.second > session.elapsed(at: Date()) + 1 }
+        bandTask = Task { [weak self] in
+            for event in events {
+                let date = resumed.addingTimeInterval(event.second - session.elapsed)
+                try? await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow)))
+                guard !Task.isCancelled else { return }
+                // Po uśpieniu aplikacji spóźnione sygnały tylko by myliły.
+                if date.timeIntervalSinceNow > -5 { BandLink.shared.play(event.vibrations) }
+            }
+            // Ostatnie wibracje muszą zdążyć wyjść, zanim iOS uśpi aplikację.
+            try? await Task.sleep(for: .milliseconds((events.last?.vibrations.map(\.duration).reduce(0, +) ?? 0) + 1000))
+            guard !Task.isCancelled else { return }
+            KeepAlive.remove(.band)
+            self?.bandTask = nil
+        }
+    }
+
+    private func stopBand() {
+        guard let bandTask else { return }
+        bandTask.cancel()
+        self.bandTask = nil
+        BandLink.shared.silence()
+        KeepAlive.remove(.band)
     }
 
     // MARK: Koniec
@@ -281,6 +358,8 @@ extension MassageSession: UNUserNotificationCenterDelegate {
         let request = notification.request
         // Przy otwartej aplikacji dźwięk i wibracje odtwarza ona sama.
         if request.identifier.hasPrefix("pulse-") { return [] }
+        // Bez pokazania powiadomienia opaska by go nie dostała.
+        if request.identifier.hasPrefix("band-") { return [.banner, .list] }
         if request.identifier == GestureMonitor.watchdogID { return [] }
         let info = request.content.userInfo
         let file = info["file"] as? String ?? ""

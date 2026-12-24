@@ -5,7 +5,7 @@ import UIKit
 /// Trwa, póki choć jedna funkcja jej potrzebuje.
 @MainActor
 enum KeepAlive {
-    enum Reason { case test, diagnostics }
+    enum Reason { case test, diagnostics, band }
 
     private static var reasons: Set<Reason> = []
     private static var loop: AVAudioPlayer?

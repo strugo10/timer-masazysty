@@ -10,6 +10,7 @@ struct ContentView: View {
     @State private var page = ContentView.main
     @State private var showingGestures: Bool
     @State private var testingGestures: Bool
+    @State private var showingBand: Bool
     /// Pozycja z czasem na stronie ustawień.
     @AccessibilityFocusState private var settingsFocus: Int?
     @AccessibilityFocusState private var timerFocus: Int?
@@ -20,6 +21,7 @@ struct ContentView: View {
         let arguments = ProcessInfo.processInfo.arguments
         _showingGestures = State(initialValue: arguments.contains("-diagnostyka"))
         _testingGestures = State(initialValue: arguments.contains("-testGestow"))
+        _showingBand = State(initialValue: arguments.contains("-opaska"))
         if arguments.contains("-ustawienia") { _page = State(initialValue: 1) }
     }
 
@@ -34,10 +36,13 @@ struct ContentView: View {
                 MainPage(page: $page, focus: $timerFocus).tag(Self.main)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .navigationTitle(page == Self.main ? "Timer masażu" : durationText(store.presets[page].minutes))
+            .navigationTitle(page == Self.main ? "tiny timer" : durationText(store.presets[page].minutes))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if page == Self.main {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Opaska") { showingBand = true }
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Gesty") { showingGestures = true }
                     }
@@ -48,6 +53,7 @@ struct ContentView: View {
                 }
             }
             .navigationDestination(isPresented: $showingGestures) { GestureMonitorView() }
+            .navigationDestination(isPresented: $showingBand) { BandView() }
             .navigationDestination(isPresented: $testingGestures) { GestureTestView() }
             .onChange(of: page) { old, new in pageChanged(from: old, to: new) }
         }
