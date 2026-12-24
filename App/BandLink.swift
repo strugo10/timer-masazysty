@@ -69,6 +69,8 @@ final class BandLink: NSObject, ObservableObject {
     private var answer: Task<Void, Never>?
     private var outcome: Outcome?
     private var playingUntil = Date.distantPast
+    /// Licznik potwierdzeń odbioru poleceń.
+    private var confirmations = 0
     /// Sposób, którym ostatnio wywołano wibrację.
     private var active = BandMethod.pattern
     /// Polecenie czekające na zalogowanie i chwila, od której czeka.
@@ -120,7 +122,8 @@ final class BandLink: NSObject, ObservableObject {
 
     /// Zwraca fałsz, gdy opaska nie jest gotowa. Czy naprawdę zawibrowała, aplikacja nie wie.
     @discardableResult
-    func play(_ vibrations: [BandVibration]) -> Bool {
+    func play(_ vibrations: [BandVibration], series: [Int]) -> Bool {
+        if alert == nil, BandSettings.current.method == .call { return play(series: series) }
         if alert == nil {
             // Opaska z kluczem; gdy połączenia nie ma, polecenie poczeka na nie kilka sekund.
             return play(BandPlan.segments(vibrations), BandSettings.current.method ?? .pattern)
@@ -136,6 +139,51 @@ final class BandLink: NSObject, ObservableObject {
             }
         }
         return true
+    }
+
+    /// Serie bzyknięć: opaska powtarza je, dopóki trwa połączenie. Pojedyncze pewniej wychodzi jako powiadomienie.
+    func play(series: [Int]) -> Bool {
+        playing?.cancel()
+        note("Serie bzyknięć: \(series.map(String.init).joined(separator: ", "))")
+        return order { [weak self] _ in self?.run(series: series) }
+    }
+
+    private func run(series: [Int]) {
+        playing?.cancel()
+        playingUntil = .distantFuture
+        let settings = BandSettings.current
+        playing = Task {
+            for buzzes in series {
+                guard buzzes > 0 else {
+                    try? await Task.sleep(for: .seconds(1))
+                    if Task.isCancelled { return }
+                    continue
+                }
+                let method = buzzes == 1 ? BandMethod.notification : .call
+                active = method
+                let length = buzzes == 1 ? 1000 : settings.callLength(buzzes: buzzes)
+                // Czas biegnie od potwierdzenia, bo polecenia docierają z różnym opóźnieniem.
+                guard await confirmed({ $0.begin(method, time: Self.timestamp()) }) else { return }
+                try? await Task.sleep(for: .milliseconds(length))
+                if Task.isCancelled { return }
+                guard await confirmed({ $0.end(method) }) else { return }
+                try? await Task.sleep(for: .milliseconds(settings.seriesPause))
+                if Task.isCancelled { return }
+            }
+            playingUntil = .distantPast
+        }
+    }
+
+    /// Wysyła polecenie i czeka, aż opaska je odbierze. Fałsz oznacza przerwanie.
+    private func confirmed(_ send: (BandSession) -> Void) async -> Bool {
+        guard let session else { return false }
+        let before = confirmations
+        send(session)
+        for _ in 0..<100 where confirmations == before {
+            try? await Task.sleep(for: .milliseconds(10))
+            if Task.isCancelled { return false }
+        }
+        return !Task.isCancelled
     }
 
     /// Próba wybranym sposobem, bez zmiany ustawień.
@@ -324,6 +372,7 @@ final class BandLink: NSObject, ObservableObject {
             lost(.taken)
         case .accepted(let name):
             note("Przyjęte: \(name)")
+            confirmations += 1
             guard state == .ready else { return }
             answer?.cancel()
             loginRetries = 0

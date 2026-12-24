@@ -23,7 +23,7 @@ enum BandMethod: String, CaseIterable, Codable {
     var name: String {
         switch self {
         case .pattern: "Własny wzór"
-        case .call: "Jak połączenie"
+        case .call: "Serie bzyknięć"
         case .find: "Jak szukanie opaski"
         case .notification: "Jak powiadomienie"
         }

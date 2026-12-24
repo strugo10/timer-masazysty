@@ -40,9 +40,15 @@ struct BandAdvancedView: View {
                 Task { speaker.say(await link.reconnect().text) }
             }
             .disabled(link.state.isPending)
-            Button("Sprawdź interwał 25 minut") { test(BandPlan.signal(SignalPlan.elapsed(25), settings)) }
-            Button("Sprawdź finisz") { test(BandPlan.finish(settings)) }
-            Button("Sprawdź koniec") { test(BandPlan.end(settings)) }
+            Button("Sprawdź interwał 25 minut") {
+                report(link.play(BandPlan.signal(SignalPlan.elapsed(25), settings), series: BandPlan.signalSeries(SignalPlan.elapsed(25), settings)))
+            }
+            Button("Sprawdź finisz") {
+                report(link.play(BandPlan.finish(settings), series: BandPlan.finishSeries(settings)))
+            }
+            Button("Sprawdź koniec") {
+                report(link.play(BandPlan.end(settings), series: BandPlan.endSeries(settings)))
+            }
             if !link.log.isEmpty {
                 Button("Kopiuj raport połączenia") {
                     UIPasteboard.general.string = ([Self.version, "Klucz: \(hasKey ? "zapisany" : "brak")", "Sposób: \(settings.method?.name ?? "bez testu")", link.state.text] + link.log).joined(separator: "\n")
@@ -70,6 +76,34 @@ struct BandAdvancedView: View {
             Text("Nowsze opaski, np. Redmi Band Pro, wpuszczają tylko z kluczem. Aplikacja Mi Fitness ma go w swoim folderze. Po stuknięciu „Znajdź klucz” wybierz Przeglądaj, Na moim iPhonie, Mi Fitness, a potem Otwórz. Tiny timer niczego tam nie zmienia i nic nie wysyła. Klucz zmienia się po usunięciu opaski z aplikacji Xiaomi. Jest przechowywany tylko na tym iPhonie.")
         }
         BandMethodTest(method: $settings.method, speaker: speaker)
+        if settings.method == .call { buzzes } else { lengths }
+    }
+
+    @ViewBuilder private var buzzes: some View {
+        Section {
+            Button("Sprawdź rytm, serie po 2, 3 i 4") { report(link.play(series: [2, 3, 4])) }
+            ChoiceRow(title: "Bzyknięcia na dziesięć minut", options: BandSettings.buzzCounts, selection: value(\.longBuzzes, 3)) { "\($0)" }
+            ChoiceRow(title: "Bzyknięcia w serii na koniec", options: BandSettings.buzzCounts, selection: value(\.endBuzzes, 4)) { "\($0)" }
+            ChoiceRow(title: "Przerwa między seriami", options: BandSettings.pauses.filter { $0 >= 1000 } + [1500, 2000], selection: Binding(
+                get: { max(1000, settings.pause) }, set: { settings.pause = $0 }), text: Self.seconds)
+            ChoiceRow(title: "Powtórzenia sygnału interwału", options: BandSettings.repeatOptions, selection: $settings.repeats) {
+                $0 == 1 ? "1 raz" : "\($0) razy"
+            }
+            ChoiceRow(title: "Rytm opaski", options: BandSettings.rhythms, selection: value(\.rhythm, 750), text: Self.seconds)
+            ChoiceRow(title: "Poprawka czasu", options: BandSettings.trims, selection: value(\.trim, 0), text: Self.seconds)
+        } header: {
+            Text("Serie bzyknięć")
+        } footer: {
+            Text("Piątka i minuta to jedno bzyknięcie, finisz to pary. Jeśli ostatnie bzyknięcie jest ucięte we wszystkich seriach, zwiększ poprawkę czasu, a jeśli bywa dodatkowe, zmniejsz ją. Jeśli krótkie serie wychodzą dobrze, a długie nie, zmień rytm. Liczbę serii na finisz i koniec ustawia się na poprzednim ekranie.")
+        }
+    }
+
+    /// Ustawienie, które w starszym zapisie nie istnieje.
+    private func value(_ path: WritableKeyPath<BandSettings, Int?>, _ initial: Int) -> Binding<Int> {
+        Binding(get: { settings[keyPath: path] ?? initial }, set: { settings[keyPath: path] = $0 })
+    }
+
+    @ViewBuilder private var lengths: some View {
         Section {
             ChoiceRow(title: "Krótka wibracja", options: BandSettings.shorts, selection: $settings.short, text: Self.seconds)
             ChoiceRow(title: "Długa wibracja", options: BandSettings.longs, selection: $settings.long, text: Self.seconds)
@@ -80,10 +114,6 @@ struct BandAdvancedView: View {
         } footer: {
             Text("Przy sposobie „Jak powiadomienie” długości nie działają. Przy połączeniu i szukaniu najkrótszy odcinek to 0,4 s. Liczbę wibracji na finisz (tutaj są to szybkie pary) i na koniec ustawia się na poprzednim ekranie. Zmiany działają od następnego rozpoczęcia lub wznowienia sesji.")
         }
-    }
-
-    private func test(_ vibrations: [BandVibration]) {
-        report(link.play(vibrations))
     }
 
     private func report(_ sent: Bool) {

@@ -327,10 +327,11 @@ final class MassageSession: NSObject, ObservableObject {
                 try? await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow)))
                 guard !Task.isCancelled else { return }
                 // Po uśpieniu aplikacji spóźnione sygnały tylko by myliły.
-                if date.timeIntervalSinceNow > -5 { BandLink.shared.play(event.vibrations) }
+                if date.timeIntervalSinceNow > -5 { BandLink.shared.play(event.vibrations, series: event.series) }
             }
             // Ostatnie wibracje muszą zdążyć wyjść, zanim iOS uśpi aplikację.
-            try? await Task.sleep(for: .milliseconds((events.last?.vibrations.map(\.duration).reduce(0, +) ?? 0) + 4000))
+            let last = max(events.last?.vibrations.map(\.duration).reduce(0, +) ?? 0, BandPlan.duration(events.last?.series ?? [], settings))
+            try? await Task.sleep(for: .milliseconds(last + 4000))
             guard !Task.isCancelled else { return }
             KeepAlive.remove(.band)
             self?.bandTask = nil

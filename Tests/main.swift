@@ -220,6 +220,11 @@ let band = BandSettings()
 check(BandVibration(on: 600, off: 300, count: 2).bytes == [255, 88, 2, 44, 1, 2], "polecenie wibracji")
 check(BandPlan.signal(SignalPlan.elapsed(25), band) == [BandVibration(on: 600, off: 300, count: 2), BandVibration(on: 200, off: 300, count: 1, rest: 1000)], "25 minut na opasce")
 let bandEvents = BandPlan.events(for: TimerPreset(minutes: 30), band)
+check(BandPlan.signalSeries(SignalPlan.elapsed(25), band) == [3, 3, 1] && BandPlan.endSeries(band) == [4, 4, 4], "serie bzyknięć")
+var twice = band
+twice.repeats = 2
+check(BandPlan.signalSeries(SignalPlan.elapsed(15), twice) == [3, 1, 0, 3, 1], "powtórzone serie")
+check([2, 3, 4].map(band.callLength) == [1350, 2100, 2850], "czas połączenia")
 check(bandEvents.map(\.second) == [600, 1200, 1710, 1800], "kolejność wibracji w sesji")
 check(BandSignal.allCases.map { band.count(for: $0) } == [1, 2, 3], "liczba wibracji w próbach")
 var byMarks = band

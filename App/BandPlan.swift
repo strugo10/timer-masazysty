@@ -9,6 +9,11 @@ struct BandSettings: Codable, Equatable {
     var mode = Mode.notifications
     /// Polecenie wibracji w trybie bezpośrednim. Nil oznacza, że nie było testu; opcjonalne, żeby odczytać starszy zapis.
     var method: BandMethod?
+    /// Sposób „Serie bzyknięć”: ile bzyknięć ma dziesiątka i sygnał końca, co ile opaska bzyka i poprawka czasu, w milisekundach.
+    var longBuzzes: Int?
+    var endBuzzes: Int?
+    var rhythm: Int?
+    var trim: Int?
     /// Liczba wibracji przy interwale w trybie powiadomień. Zero oznacza tyle, ile elementów ma sygnał.
     var signalCount = 1
     var finishCount = 2
@@ -29,6 +34,18 @@ struct BandSettings: Codable, Equatable {
     static let longs = [400, 600, 800, 1000, 1200, 1500]
     static let pauses = [100, 200, 300, 400, 500, 700, 1000]
     static let repeatOptions = [1, 2, 3]
+
+    static let buzzCounts = [2, 3, 4, 5, 6]
+    static let rhythms = [600, 650, 700, 750, 800, 850, 900]
+    static let trims = [-300, -200, -100, 0, 100, 200, 300]
+
+    /// Jak długo ma trwać połączenie, żeby opaska bzyknęła dokładnie tyle razy. Koniec wypada w środku przerwy.
+    func callLength(buzzes: Int) -> Int {
+        600 + (rhythm ?? 750) * (buzzes - 1) + (trim ?? 0)
+    }
+
+    /// Przerwa, po której kolejna seria jest wyraźnie osobna.
+    var seriesPause: Int { max(800, pause) }
 
     private static let key = "band"
 
@@ -100,6 +117,7 @@ enum BandPlan {
         /// Sekunda sesji.
         let second: Double
         let vibrations: [BandVibration]
+        let series: [Int]
     }
 
     static func signal(_ marks: [SignalMark], _ settings: BandSettings) -> [BandVibration] {
@@ -117,6 +135,32 @@ enum BandPlan {
         }
         if !once.isEmpty { once[once.count - 1].rest = 1000 }
         return Array(repeating: once, count: settings.repeats).flatMap { $0 }
+    }
+
+    /// Liczby bzyknięć w kolejnych seriach. Zero to dłuższa przerwa przed powtórzeniem.
+    static func signalSeries(_ marks: [SignalMark], _ settings: BandSettings) -> [Int] {
+        let long = settings.longBuzzes ?? 3
+        let once = marks.map { mark in
+            switch mark {
+            case .hour: long * 2
+            case .ten: long
+            case .five, .minute: 1
+            }
+        }
+        return Array(repeating: once, count: settings.repeats).joined(separator: [0]).map { $0 }
+    }
+
+    static func finishSeries(_ settings: BandSettings) -> [Int] {
+        Array(repeating: 2, count: settings.finishCount)
+    }
+
+    static func endSeries(_ settings: BandSettings) -> [Int] {
+        Array(repeating: settings.endBuzzes ?? 4, count: settings.endCount)
+    }
+
+    /// Przybliżony czas odtwarzania serii, z zapasem na opóźnienia opaski.
+    static func duration(_ series: [Int], _ settings: BandSettings) -> Int {
+        series.map { $0 > 0 ? settings.callLength(buzzes: $0) + settings.seriesPause + 700 : 1000 }.reduce(0, +)
     }
 
     /// Cały sygnał jako jeden wzór, na przemian wibracja i przerwa, bez ciszy na końcu.
@@ -143,12 +187,12 @@ enum BandPlan {
     /// Wszystkie sygnały sesji po kolei; ostatni to koniec.
     static func events(for preset: TimerPreset, _ settings: BandSettings) -> [Event] {
         var events = SignalPlan.signals(for: preset).map {
-            Event(second: Double($0.minute) * 60, vibrations: signal($0.marks, settings))
+            Event(second: Double($0.minute) * 60, vibrations: signal($0.marks, settings), series: signalSeries($0.marks, settings))
         }
         if preset.finishPercent > 0 {
-            events.append(Event(second: preset.seconds - Double(preset.finishSeconds), vibrations: finish(settings)))
+            events.append(Event(second: preset.seconds - Double(preset.finishSeconds), vibrations: finish(settings), series: finishSeries(settings)))
         }
-        events.append(Event(second: preset.seconds, vibrations: end(settings)))
+        events.append(Event(second: preset.seconds, vibrations: end(settings), series: endSeries(settings)))
         return events.sorted { $0.second < $1.second }
     }
 }
