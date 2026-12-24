@@ -221,6 +221,11 @@ check(BandVibration(on: 600, off: 300, count: 2).bytes == [255, 88, 2, 44, 1, 2]
 check(BandPlan.signal(SignalPlan.elapsed(25), band) == [BandVibration(on: 600, off: 300, count: 2), BandVibration(on: 200, off: 300, count: 1, rest: 1000)], "25 minut na opasce")
 let bandEvents = BandPlan.events(for: TimerPreset(minutes: 30), band)
 check(bandEvents.map(\.second) == [600, 1200, 1710, 1800], "kolejność wibracji w sesji")
+check(BandSignal.allCases.map { band.count(for: $0) } == [1, 2, 3], "liczba wibracji w próbach")
+var byMarks = band
+byMarks.signalCount = 0
+check(byMarks.count(for: .interval) == 3, "wibracje według sygnału 25 minut")
+check([1, 3, 6].map(vibrationsText) == ["1 wibracja", "3 wibracje", "6 wibracji"], "odmiana wibracji")
 check(try JSONDecoder().decode(BandSettings.self, from: JSONEncoder().encode(band)) == band, "zapis ustawień opaski")
 
 func file(_ name: String) -> Data { FileManager.default.contents(atPath: "App/Sounds/\(name).wav") ?? Data() }

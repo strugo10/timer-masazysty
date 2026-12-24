@@ -11,6 +11,7 @@ struct ContentView: View {
     @State private var showingGestures: Bool
     @State private var testingGestures: Bool
     @State private var showingBand: Bool
+    @State private var showingAdvanced: Bool
     /// Pozycja z czasem na stronie ustawień.
     @AccessibilityFocusState private var settingsFocus: Int?
     @AccessibilityFocusState private var timerFocus: Int?
@@ -22,6 +23,7 @@ struct ContentView: View {
         _showingGestures = State(initialValue: arguments.contains("-diagnostyka"))
         _testingGestures = State(initialValue: arguments.contains("-testGestow"))
         _showingBand = State(initialValue: arguments.contains("-opaska"))
+        _showingAdvanced = State(initialValue: arguments.contains("-zaawansowane"))
         if arguments.contains("-ustawienia") { _page = State(initialValue: 1) }
     }
 
@@ -54,6 +56,7 @@ struct ContentView: View {
             }
             .navigationDestination(isPresented: $showingGestures) { GestureMonitorView() }
             .navigationDestination(isPresented: $showingBand) { BandView() }
+            .navigationDestination(isPresented: $showingAdvanced) { BandAdvancedView() }
             .navigationDestination(isPresented: $testingGestures) { GestureTestView() }
             .onChange(of: page) { old, new in pageChanged(from: old, to: new) }
         }

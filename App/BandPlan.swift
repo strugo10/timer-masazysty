@@ -4,14 +4,6 @@ import Foundation
 struct BandSettings: Codable, Equatable {
     enum Mode: String, CaseIterable, Codable {
         case off, notifications, direct
-
-        var name: String {
-            switch self {
-            case .off: "Bez opaski"
-            case .notifications: "Przez powiadomienia"
-            case .direct: "Bezpośrednio przez Bluetooth, próbnie"
-            }
-        }
     }
 
     var mode = Mode.notifications
@@ -47,6 +39,41 @@ struct BandSettings: Codable, Equatable {
             if let data = try? JSONEncoder().encode(newValue) { UserDefaults.standard.set(data, forKey: key) }
         }
     }
+}
+
+/// Sygnały, które można wypróbować.
+enum BandSignal: String, CaseIterable {
+    case interval, finish, end
+
+    var name: String {
+        switch self {
+        case .interval: "Sprawdź interwał"
+        case .finish: "Sprawdź finisz"
+        case .end: "Sprawdź koniec"
+        }
+    }
+}
+
+extension BandSettings {
+    /// Liczba wibracji w trybie powiadomień. Dla liczby zależnej od sygnału przykładem jest 25 minut.
+    func count(for signal: BandSignal) -> Int {
+        switch signal {
+        case .interval where signalCount == 0:
+            Signal(minute: 25, sound: .none, marks: SignalPlan.elapsed(25)).lockedPulses
+        case .interval: signalCount
+        case .finish: finishCount
+        case .end: endCount
+        }
+    }
+}
+
+func vibrationsText(_ count: Int) -> String {
+    let form = switch count {
+    case 1: "wibracja"
+    case 2...4: "wibracje"
+    default: "wibracji"
+    }
+    return "\(count) \(form)"
 }
 
 /// Seria jednakowych wibracji opaski. Czasy w milisekundach.

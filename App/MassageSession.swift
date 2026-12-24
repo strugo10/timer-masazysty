@@ -46,6 +46,11 @@ final class MassageSession: NSObject, ObservableObject {
     override init() {
         super.init()
         center.delegate = self
+        // Od wersji 2.3 podstawą są powiadomienia, a sterowanie bezpośrednie włącza się osobno.
+        if !defaults.bool(forKey: "bandAdvanced") {
+            defaults.set(true, forKey: "bandAdvanced")
+            if BandSettings.current.mode == .direct { BandSettings.current.mode = .notifications }
+        }
         running = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(RunningSession.self, from: $0) }
         if let end = running?.end, end <= Date() { clear() } else { watchForEnd() }
     }
@@ -278,8 +283,8 @@ final class MassageSession: NSObject, ObservableObject {
 
     // MARK: Opaska
 
-    /// Powiadomienie próbne za 10 sekund. Zwraca komunikat dla użytkownika.
-    func sendBandTest() async -> String {
+    /// Próbny sygnał z prawdziwą liczbą wibracji, pierwsza po 10 sekundach. Zwraca komunikat dla użytkownika.
+    func sendBandTest(_ signal: BandSignal, _ band: BandSettings) async -> String {
         guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else {
             return "Powiadomienia tiny timer są wyłączone w Ustawieniach iPhone'a"
         }
@@ -291,13 +296,20 @@ final class MassageSession: NSObject, ObservableObject {
         if settings.scheduledDeliverySetting == .enabled {
             return "Powiadomienia tiny timer trafiają do podsumowania. Ustaw w Ustawieniach iPhone'a dostarczanie natychmiastowe"
         }
-        // Zwykły dźwięk pokazuje, że powiadomienie przyszło na telefon, nawet gdy opaska milczy.
+        let ids = (0..<6).map { "band-test-\($0)" }
+        center.removePendingNotificationRequests(withIdentifiers: ids)
+        let count = band.count(for: signal)
+        let first = Date().addingTimeInterval(10)
+        for index in 0..<count - 1 {
+            await addPulse(id: ids[index], at: first.addingTimeInterval(Double(index * band.gap)), text: "Próba opaski, \(index + 1) z \(count)")
+        }
+        // Zwykły dźwięk pokazuje, że powiadomienia przyszły na telefon, nawet gdy opaska milczy.
         let content = UNMutableNotificationContent()
-        content.title = "Próba opaski"
+        content.title = "Próba opaski, \(count) z \(count)"
         content.body = "Opaska powinna teraz zawibrować."
         content.sound = .default
-        await add(content, id: "band-test", at: Date().addingTimeInterval(10))
-        return "Zablokuj telefon i czekaj"
+        await add(content, id: ids[count - 1], at: first.addingTimeInterval(Double((count - 1) * band.gap)))
+        return "Zablokuj telefon. Za 10 sekund \(vibrationsText(count))"
     }
 
     /// Tryb bezpośredni: aplikacja czuwa w tle i sama wysyła wibracje.

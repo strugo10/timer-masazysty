@@ -8,12 +8,12 @@ Timer na iPhone'a dla masażysty, projektowany pod VoiceOver. Wymaga iOS 26.1 lu
 - Działa przy zablokowanym ekranie. Wtedy wszystkie wibracje są jednakowe, bo tak działają powiadomienia iOS, a pełny sygnał przekazuje dźwięk.
 - Przesunięcie trzema palcami w prawo otwiera ustawienia kolejnych timerów, a potarcie dwoma palcami wraca na ekran główny.
 
-## Opaska Mi Band
+## Opaska lub zegarek
 
-Przycisk „Opaska” na ekranie głównym. Opaska musi być połączona z iPhone'em w aplikacji Xiaomi.
+Przycisk „Opaska” na ekranie głównym.
 
-- Przez powiadomienia: wymaga włączenia „Udostępniaj powiadomienia systemowe” w ustawieniach Bluetooth iPhone'a, przy opasce, oraz powiadomień tiny timer w aplikacji Xiaomi. Opaska wibruje przy powiadomieniach tiny timer. Ustawia się liczbę wibracji i odstęp między nimi.
-- Bezpośrednio przez Bluetooth, próbnie: ustawia się też długość i rytm. Mi Band 2-4 działają przez usługę 1802, a nowsze opaski Xiaomi (np. Redmi Band Pro) przez szyfrowany protokół FE95, który wymaga klucza opaski. Protokół odtworzono na podstawie projektu Gadgetbridge. Przebieg połączenia zapisuje raport na ekranie opaski; klucza w nim nie ma.
+- Przez powiadomienia, z opaskami dowolnej firmy, które pokazują powiadomienia z iPhone'a. Ustawia się liczbę wibracji i odstęp między nimi, a próby odtwarzają cały sygnał. Instrukcja włączenia jest na tym samym ekranie.
+- Zaawansowane, bezpośrednio przez Bluetooth, próbnie: ustawia się też długość i rytm. Mi Band 2-4 działają przez usługę 1802, a nowsze opaski Xiaomi (np. Redmi Band Pro) przez szyfrowany protokół FE95, który wymaga klucza opaski. Protokół odtworzono na podstawie projektu Gadgetbridge. Przebieg połączenia zapisuje raport na ekranie opaski; klucza w nim nie ma.
 
 ## Instalacja z Windows
 
