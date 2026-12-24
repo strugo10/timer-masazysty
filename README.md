@@ -17,7 +17,7 @@ Przycisk „Opaska” na ekranie głównym. Opaska musi być połączona z iPhon
 
 ## Instalacja z Windows
 
-1. Pobierz `TimerMasazysty.ipa` z sekcji Releases.
+1. Pobierz `tiny-timer.ipa` z sekcji Releases.
 2. Podłącz iPhone'a kablem, otwórz Sideloadly, wskaż plik i podaj swoje Apple ID.
 3. Na iPhonie zaufaj swojemu Apple ID (Ustawienia, Ogólne, VPN i zarządzanie urządzeniem) i włącz Tryb dewelopera (Ustawienia, Prywatność i ochrona).
 

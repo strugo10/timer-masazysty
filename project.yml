@@ -1,11 +1,11 @@
-name: TimerMasazysty
+name: TinyTimer
 options:
   bundleIdPrefix: pl.strugo10
   developmentLanguage: pl
   deploymentTarget:
     iOS: "26.1"
 targets:
-  TimerMasazysty:
+  TinyTimer:
     type: application
     platform: iOS
     sources: [App]
@@ -13,8 +13,9 @@ targets:
       path: Generated/Info.plist
       properties:
         CFBundleDisplayName: tiny timer
+        CFBundleName: tiny timer
         CFBundleShortVersionString: "2.1.1"
-        CFBundleVersion: "8"
+        CFBundleVersion: "9"
         CFBundleLocalizations: [pl]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
@@ -29,7 +30,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 schemes:
-  TimerMasazysty:
+  TinyTimer:
     build:
       targets:
-        TimerMasazysty: all
+        TinyTimer: all

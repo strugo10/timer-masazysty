@@ -23,19 +23,19 @@ jobs:
           xcodegen generate
       - name: Kompilacja bez podpisu
         run: |
-          xcodebuild -project TimerMasazysty.xcodeproj -scheme TimerMasazysty \
+          xcodebuild -project TinyTimer.xcodeproj -scheme TinyTimer \
             -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
       - name: Utworzenie pliku IPA
         run: |
           mkdir Payload
-          cp -R build/Build/Products/Release-iphoneos/TimerMasazysty.app Payload/
-          zip -qry TimerMasazysty.ipa Payload
-          ls -l Payload/TimerMasazysty.app TimerMasazysty.ipa
+          cp -R build/Build/Products/Release-iphoneos/TinyTimer.app Payload/
+          zip -qry tiny-timer.ipa Payload
+          ls -l Payload/TinyTimer.app tiny-timer.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: ipa
-          path: TimerMasazysty.ipa
+          path: tiny-timer.ipa
       - name: Publikacja w Releases
         if: github.ref == 'refs/heads/main'
         env:
@@ -44,7 +44,8 @@ jobs:
           gh release view najnowsza >/dev/null 2>&1 || gh release create najnowsza \
             --title "tiny timer - najnowsza wersja" --notes "Plik IPA bez podpisu. Zainstaluj go przez Sideloadly."
           gh release edit najnowsza --title "tiny timer - najnowsza wersja"
-          gh release upload najnowsza TimerMasazysty.ipa --clobber
+          gh release upload najnowsza tiny-timer.ipa --clobber
+          gh release delete-asset najnowsza TimerMasazysty.ipa --yes || true
   proba:
     name: Próbne uruchomienie w symulatorze
     runs-on: macos-26-intel
@@ -55,12 +56,12 @@ jobs:
         run: |
           which xcodegen || brew install xcodegen
           xcodegen generate
-          xcodebuild -project TimerMasazysty.xcodeproj -scheme TimerMasazysty \
+          xcodebuild -project TinyTimer.xcodeproj -scheme TinyTimer \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
           ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if 'iPhone' in x['name']][-1])")
           xcrun simctl bootstatus "$ID" -b
-          xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/TimerMasazysty.app
+          xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/TinyTimer.app
           for EKRAN in start ustawienia opaska diagnostyka testGestow; do
             xcrun simctl launch "$ID" pl.strugo10.timermasazysty "-$EKRAN"
             sleep 15
