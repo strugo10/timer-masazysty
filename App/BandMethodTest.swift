@@ -31,6 +31,8 @@ struct BandMethodTest: View {
 
     @State private var step: Int?
     @State private var asking = false
+    /// Czy pytanie zamknął któryś z przycisków, a nie gest.
+    @State private var answered = false
     @State private var feelings: [Feeling] = []
 
     var body: some View {
@@ -43,6 +45,9 @@ struct BandMethodTest: View {
                     }
                     Button("Powtórz próbę") { repeatStep() }
                     Button("Przerwij test", role: .cancel) { stop() }
+                }
+                .onChange(of: asking) { _, shown in
+                    if shown { answered = false } else { closed() }
                 }
             ChoiceRow(title: "Sposób wibracji", options: BandMethod.allCases,
                       selection: Binding(get: { method ?? .pattern }, set: { method = $0 })) { $0.name }
@@ -74,11 +79,13 @@ struct BandMethodTest: View {
     }
 
     private func repeatStep() {
+        answered = true
         guard let step else { return }
         run(step)
     }
 
     private func answer(_ feeling: Feeling) {
+        answered = true
         guard let step else { return }
         link.note("Odpowiedź \(step + 1): \(feeling.rawValue)")
         feelings.append(feeling)
@@ -94,7 +101,16 @@ struct BandMethodTest: View {
         speaker.say("Gotowe. Ustawiono sposób: \(best.name)")
     }
 
+    /// Akcja przycisku może przyjść tuż po zamknięciu pytania.
+    private func closed() {
+        Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            if !answered, step != nil { stop() }
+        }
+    }
+
     private func stop() {
+        answered = true
         step = nil
         link.silence()
         link.note("Test przerwany")
