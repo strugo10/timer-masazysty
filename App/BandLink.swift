@@ -71,6 +71,11 @@ final class BandLink: NSObject, ObservableObject {
     private var playingUntil = Date.distantPast
     /// Licznik potwierdzeń odbioru poleceń.
     private var confirmations = 0
+    private var confirmedAt = 0.0
+    /// Opaska odmówiła odtworzenia własnego wzoru.
+    private(set) var patternRefused = false
+    /// Model opaski, znany po pytaniu o urządzenie.
+    private(set) var model: String?
     /// Sposób, którym ostatnio wywołano wibrację.
     private var active = BandMethod.pattern
     /// Polecenie czekające na zalogowanie i chwila, od której czeka.
@@ -148,10 +153,32 @@ final class BandLink: NSObject, ObservableObject {
         return order { [weak self] _ in self?.run(series: series) }
     }
 
-    private func run(series: [Int]) {
+    /// Gra serie z podanymi ustawieniami i czeka do końca. Fałsz oznacza, że się nie udało.
+    func perform(_ series: [Int], _ settings: BandSettings) async -> Bool {
+        guard state == .ready else { return false }
+        note("Pomiar, serie: \(series.map(String.init).joined(separator: ", "))")
+        run(series: series, settings)
+        await playing?.value
+        return playingUntil == .distantPast && state == .ready
+    }
+
+    /// Zaczyna połączenie i oddaje chwilę potwierdzenia, liczoną od uruchomienia telefonu.
+    func beginCall() async -> Double? {
+        guard state == .ready else { return nil }
+        playing?.cancel()
+        active = .call
+        playingUntil = .distantFuture
+        return await confirmed { $0.begin(.call, time: Self.timestamp()) } ? confirmedAt : nil
+    }
+
+    func endCall() async -> Double? {
+        playingUntil = .distantPast
+        return await confirmed { $0.end(.call) } ? confirmedAt : nil
+    }
+
+    private func run(series: [Int], _ settings: BandSettings = .current) {
         playing?.cancel()
         playingUntil = .distantFuture
-        let settings = BandSettings.current
         playing = Task {
             for buzzes in series {
                 guard buzzes > 0 else {
@@ -159,9 +186,10 @@ final class BandLink: NSObject, ObservableObject {
                     if Task.isCancelled { return }
                     continue
                 }
-                let method = buzzes == 1 ? BandMethod.notification : .call
+                let single = buzzes == 1 && settings.singleByCall != true
+                let method = single ? BandMethod.notification : .call
                 active = method
-                let length = buzzes == 1 ? 1000 : settings.callLength(buzzes: buzzes)
+                let length = single ? 1000 : settings.callLength(buzzes: buzzes)
                 // Czas biegnie od potwierdzenia, bo polecenia docierają z różnym opóźnieniem.
                 guard await confirmed({ $0.begin(method, time: Self.timestamp()) }) else { return }
                 try? await Task.sleep(for: .milliseconds(length))
@@ -351,11 +379,14 @@ final class BandLink: NSObject, ObservableObject {
 
     private func handle(_ event: BandSession.Event) {
         switch event {
-        case .note(let text): note(text)
+        case .note(let text):
+            note(text)
+            if text.hasPrefix(BandSession.modelNote) { model = String(text.dropFirst(BandSession.modelNote.count)) }
         case .ready:
             timeout?.cancel()
             note("Zalogowano")
             state = .ready
+            if model == nil { session?.askModel() }
             if let waiting, let session, waiting.since.timeIntervalSinceNow > -10 {
                 waiting.send(session)
                 awaitAnswer()
@@ -373,6 +404,7 @@ final class BandLink: NSObject, ObservableObject {
         case .accepted(let name):
             note("Przyjęte: \(name)")
             confirmations += 1
+            confirmedAt = ProcessInfo.processInfo.systemUptime
             guard state == .ready else { return }
             answer?.cancel()
             loginRetries = 0
@@ -383,6 +415,7 @@ final class BandLink: NSObject, ObservableObject {
             }
         case .unsupported(let what):
             note("Opaska nie wykonała polecenia \(what)")
+            if what.hasPrefix("2/59") { patternRefused = true }
             outcome = .unsupported
         case .refused(let name):
             note("Odrzucone: \(name)")

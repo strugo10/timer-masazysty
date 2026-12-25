@@ -55,14 +55,7 @@ final class GestureTest: ObservableObject {
 
     var attempts: Int { counts.values.reduce(0, +) }
 
-    var header: String {
-        var system = utsname()
-        uname(&system)
-        let model = withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
-        return "Timer \(version), \(model), iOS \(UIDevice.current.systemVersion), "
-            + "VoiceOver \(UIAccessibility.isVoiceOverRunning ? "tak" : "nie")"
-    }
+    var header: String { AppInfo.header }
 
     var fullLog: String { ([header, GestureLog.legend] + lines).joined(separator: "\n") }
 

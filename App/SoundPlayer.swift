@@ -7,6 +7,9 @@ import UIKit
 enum KeepAlive {
     enum Reason { case test, diagnostics, band }
 
+    /// Pomiar wibracji używa mikrofonu, więc nie wolno mu zmienić ustawień dźwięku.
+    static var recording = false
+
     private static var reasons: Set<Reason> = []
     private static var loop: AVAudioPlayer?
     private static var watching = false
@@ -34,9 +37,11 @@ enum KeepAlive {
     static func resume() -> Bool {
         guard isOn else { return true }
         if loop?.isPlaying == true { return true }
-        let audio = AVAudioSession.sharedInstance()
-        try? audio.setCategory(.playback, options: .mixWithOthers)
-        try? audio.setActive(true)
+        if !recording {
+            let audio = AVAudioSession.sharedInstance()
+            try? audio.setCategory(.playback, options: .mixWithOthers)
+            try? audio.setActive(true)
+        }
         guard let url = Bundle.main.url(forResource: "silence", withExtension: "wav") else { return false }
         loop = try? AVAudioPlayer(contentsOf: url)
         loop?.numberOfLoops = -1
@@ -72,7 +77,7 @@ enum KeepAlive {
 /// Blokada wygaszania ekranu, niezależna dla timera i testu gestów.
 @MainActor
 enum ScreenAwake {
-    enum Reason { case session, test }
+    enum Reason { case session, test, measure }
 
     private static var reasons: Set<Reason> = []
 
@@ -109,7 +114,7 @@ final class SoundPlayer {
     }
 
     private func play(_ url: URL) {
-        if !KeepAlive.isOn {
+        if !KeepAlive.isOn, !KeepAlive.recording {
             try? AVAudioSession.sharedInstance().setCategory(.ambient)
             try? AVAudioSession.sharedInstance().setActive(true)
         }

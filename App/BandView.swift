@@ -50,6 +50,16 @@ struct BandView: View {
                 }
             }
             Section {
+                ChoiceRow(title: "Tempo zegara", options: [1, 2, 3, 4, 5], selection: $session.testSpeed) { speedText($0) }
+                if settings.mode == .direct {
+                    NavigationLink("Pomiar wibracji iPhone'em") { BandMeasureView() }
+                }
+            } header: {
+                Text("Testy")
+            } footer: {
+                Text("Przyspieszony zegar dotyczy następnych sesji na ekranie głównym i wyłącza się po zamknięciu aplikacji. Pomiar wymaga sterowania bezpośredniego z ekranu „Zaawansowane”.")
+            }
+            Section {
                 NavigationLink("Zaawansowane") { BandAdvancedView() }
             }
         }

@@ -275,6 +275,12 @@ final class BandSession {
         }
     }
 
+    static let modelNote = "Model i oprogramowanie: "
+
+    func askModel() {
+        add("pytanie 2/2", Proto.number(1, 2) + Proto.number(2, 2), encrypted: true)
+    }
+
     /// Model, oprogramowanie, bateria i wzory wibracji, do raportu.
     func ask() {
         for subtype in [2, 1, 46] {
@@ -413,7 +419,7 @@ final class BandSession {
             // Numer seryjny (pole 1) nie trafia do raportu.
             let info = command.bytes(4).flatMap(Proto.parse)?.bytes(3).flatMap(Proto.parse)
             let text = [4, 2].compactMap { info?.bytes($0) }.map { String(decoding: $0, as: UTF8.self) }
-            report(.note("Model i oprogramowanie: \(text.joined(separator: ", "))"))
+            report(.note("\(Self.modelNote)\(text.joined(separator: ", "))"))
         } else if type == 2, [1, 18, 46, 59].contains(subtype) {
             report(.note("Treść: \(plain.prefix(120).map { String(format: "%02x", $0) }.joined())"))
         }

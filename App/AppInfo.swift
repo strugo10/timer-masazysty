@@ -1,0 +1,13 @@
+import UIKit
+
+enum AppInfo {
+    /// Pierwszy wiersz logów: wersja, telefon i system.
+    @MainActor static var header: String {
+        var system = utsname()
+        uname(&system)
+        let model = withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        return "Timer \(version), \(model), iOS \(UIDevice.current.systemVersion), "
+            + "VoiceOver \(UIAccessibility.isVoiceOverRunning ? "tak" : "nie")"
+    }
+}

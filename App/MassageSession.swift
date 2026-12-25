@@ -11,12 +11,18 @@ struct RunningSession: Codable {
     /// Brak oznacza pauzę.
     var resumed: Date?
     var alarmScheduled = false
+    /// Przyspieszenie zegara do testów. Brak oznacza zwykłe tempo.
+    var speed: Double?
 
     var isPaused: Bool { resumed == nil }
-    var end: Date? { resumed?.addingTimeInterval(preset.seconds - elapsed) }
+    var rate: Double { speed ?? 1 }
+    var end: Date? { resumed.map { date(of: preset.seconds, resumed: $0) } }
+
+    /// Kiedy zegar sesji dojdzie do podanej sekundy.
+    func date(of second: Double, resumed: Date) -> Date { resumed.addingTimeInterval((second - elapsed) / rate) }
 
     func elapsed(at date: Date) -> Double {
-        min(preset.seconds, elapsed + (resumed.map { max(0, date.timeIntervalSince($0)) } ?? 0))
+        min(preset.seconds, elapsed + (resumed.map { max(0, date.timeIntervalSince($0)) } ?? 0) * rate)
     }
 
     func left(at date: Date) -> Int { Int((preset.seconds - elapsed(at: date)).rounded(.up)) }
@@ -32,6 +38,8 @@ final class MassageSession: NSObject, ObservableObject {
     /// Trwa ustawianie powiadomień.
     @Published private(set) var isBusy = false
     @Published var warning: String?
+    /// Tempo zegara dla następnych sesji. Nie jest zapamiętywane, żeby nie przyspieszyć prawdziwej sesji.
+    @Published var testSpeed = 1.0
 
     private let defaults = UserDefaults.standard
     private let center = UNUserNotificationCenter.current()
@@ -150,7 +158,8 @@ final class MassageSession: NSObject, ObservableObject {
 
         let now = Date()
         session.resumed = now
-        let end = now.addingTimeInterval(preset.seconds - session.elapsed)
+        session.speed = testSpeed > 1 ? testSpeed : nil
+        let end = session.date(of: preset.seconds, resumed: now)
         cancelScheduled()
         stopBand()
         let band = BandSettings.current
@@ -160,7 +169,7 @@ final class MassageSession: NSObject, ObservableObject {
         center.removeAllDeliveredNotifications()
 
         func date(_ seconds: Double) -> Date? {
-            seconds > session.elapsed + 1 ? now.addingTimeInterval(seconds - session.elapsed) : nil
+            seconds > session.elapsed + session.rate ? session.date(of: seconds, resumed: now) : nil
         }
 
         let signals = SignalPlan.signals(for: preset).filter { date(Double($0.minute) * 60) != nil }
@@ -320,10 +329,10 @@ final class MassageSession: NSObject, ObservableObject {
         guard settings.mode == .direct, !bandByNotifications, let session = running, let resumed = session.resumed else { return }
         KeepAlive.add(.band)
         BandLink.shared.connect()
-        let events = BandPlan.events(for: session.preset, settings).filter { $0.second > session.elapsed(at: Date()) + 1 }
+        let events = BandPlan.events(for: session.preset, settings).filter { $0.second > session.elapsed(at: Date()) + session.rate }
         bandTask = Task { [weak self] in
             for event in events {
-                let date = resumed.addingTimeInterval(event.second - session.elapsed)
+                let date = session.date(of: event.second, resumed: resumed)
                 try? await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow)))
                 guard !Task.isCancelled else { return }
                 // Po uśpieniu aplikacji spóźnione sygnały tylko by myliły.

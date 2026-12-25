@@ -28,7 +28,11 @@ struct BandAdvancedView: View {
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
             if case .success(let folder) = result { Task { await searchKey(in: folder) } }
         }
-        .onAppear { if settings.mode == .direct { link.connect() } }
+        .onAppear {
+            // Pomiar mógł zmienić ustawienia.
+            settings = .current
+            if settings.mode == .direct { link.connect() }
+        }
         .onChange(of: settings) { old, new in BandView.save(new, replacing: old) }
     }
 
@@ -84,12 +88,17 @@ struct BandAdvancedView: View {
             Button("Sprawdź rytm, serie po 2, 3 i 4") { report(link.play(series: [2, 3, 4])) }
             ChoiceRow(title: "Bzyknięcia na dziesięć minut", options: BandSettings.buzzCounts, selection: value(\.longBuzzes, 3)) { "\($0)" }
             ChoiceRow(title: "Bzyknięcia w serii na koniec", options: BandSettings.buzzCounts, selection: value(\.endBuzzes, 4)) { "\($0)" }
-            ChoiceRow(title: "Przerwa między seriami", options: BandSettings.pauses.filter { $0 >= 1000 } + [1500, 2000], selection: Binding(
-                get: { max(1000, settings.pause) }, set: { settings.pause = $0 }), text: Self.seconds)
+            ChoiceRow(title: "Przerwa między seriami", options: BandSettings.seriesPauses.filter { $0 >= (settings.timing == nil ? 800 : 300) }, selection: Binding(
+                get: { BandSettings.seriesPauses.first { $0 >= settings.seriesPause } ?? 2000 }, set: { settings.pause = $0 }), text: Self.seconds)
             ChoiceRow(title: "Powtórzenia sygnału interwału", options: BandSettings.repeatOptions, selection: $settings.repeats) {
                 $0 == 1 ? "1 raz" : "\($0) razy"
             }
-            ChoiceRow(title: "Rytm opaski", options: BandSettings.rhythms, selection: value(\.rhythm, 750), text: Self.seconds)
+            if let timing = settings.timing {
+                LabeledContent("Zmierzony rytm", value: "co \(Self.seconds(timing.period)), długość \(Self.seconds(timing.buzz))")
+                Button("Usuń zmierzony rytm", role: .destructive) { settings.timing = nil }
+            } else {
+                ChoiceRow(title: "Rytm opaski", options: BandSettings.rhythms, selection: value(\.rhythm, 750), text: Self.seconds)
+            }
             ChoiceRow(title: "Poprawka czasu", options: BandSettings.trims, selection: value(\.trim, 0), text: Self.seconds)
         } header: {
             Text("Serie bzyknięć")

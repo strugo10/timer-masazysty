@@ -14,6 +14,10 @@ struct BandSettings: Codable, Equatable {
     var endBuzzes: Int?
     var rhythm: Int?
     var trim: Int?
+    /// Rytm zmierzony iPhone'em; zastępuje `rhythm`.
+    var timing: BandTiming?
+    /// Pojedyncze bzyknięcie krótkim połączeniem zamiast powiadomieniem.
+    var singleByCall: Bool?
     /// Liczba wibracji przy interwale w trybie powiadomień. Zero oznacza tyle, ile elementów ma sygnał.
     var signalCount = 1
     var finishCount = 2
@@ -37,15 +41,17 @@ struct BandSettings: Codable, Equatable {
 
     static let buzzCounts = [2, 3, 4, 5, 6]
     static let rhythms = [600, 650, 700, 750, 800, 850, 900]
-    static let trims = [-300, -200, -100, 0, 100, 200, 300]
+    static let trims = Array(stride(from: -400, through: 400, by: 50))
+    static let seriesPauses = [300, 500, 700, 800, 1000, 1500, 2000]
 
     /// Jak długo ma trwać połączenie, żeby opaska bzyknęła dokładnie tyle razy. Koniec wypada w środku przerwy.
     func callLength(buzzes: Int) -> Int {
-        600 + (rhythm ?? 750) * (buzzes - 1) + (trim ?? 0)
+        if let timing { return max(100, timing.length(buzzes: buzzes) + (trim ?? 0)) }
+        return 600 + (rhythm ?? 750) * (buzzes - 1) + (trim ?? 0)
     }
 
     /// Przerwa, po której kolejna seria jest wyraźnie osobna.
-    var seriesPause: Int { max(800, pause) }
+    var seriesPause: Int { max(timing == nil ? 800 : 300, pause) }
 
     private static let key = "band"
 

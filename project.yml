@@ -14,15 +14,16 @@ targets:
       properties:
         CFBundleDisplayName: tiny timer
         CFBundleName: tiny timer
-        CFBundleShortVersionString: "2.6"
-        CFBundleVersion: "14"
+        CFBundleShortVersionString: "2.7"
+        CFBundleVersion: "15"
         CFBundleLocalizations: [pl]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSAlarmKitUsageDescription: Alarm poinformuje Cię o końcu sesji, także w trybie cichym.
         UIBackgroundModes: [audio, bluetooth-central]
         NSBluetoothAlwaysUsageDescription: Aplikacja steruje wibracją opaski Mi Band.
-        NSMotionUsageDescription: Test i diagnostyka gestów mierzą ruchy telefonu.
+        NSMotionUsageDescription: Test i diagnostyka gestów mierzą ruchy telefonu, a pomiar opaski jej wibracje.
+        NSMicrophoneUsageDescription: Pomiar opaski mierzy mikrofonem siłę jej wibracji. Dźwięk nie jest nagrywany.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: pl.strugo10.timermasazysty

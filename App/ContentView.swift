@@ -12,6 +12,7 @@ struct ContentView: View {
     @State private var testingGestures: Bool
     @State private var showingBand: Bool
     @State private var showingAdvanced: Bool
+    @State private var showingMeasure: Bool
     /// Pozycja z czasem na stronie ustawień.
     @AccessibilityFocusState private var settingsFocus: Int?
     @AccessibilityFocusState private var timerFocus: Int?
@@ -24,6 +25,7 @@ struct ContentView: View {
         _testingGestures = State(initialValue: arguments.contains("-testGestow"))
         _showingBand = State(initialValue: arguments.contains("-opaska"))
         _showingAdvanced = State(initialValue: arguments.contains("-zaawansowane"))
+        _showingMeasure = State(initialValue: arguments.contains("-pomiar"))
         if arguments.contains("-ustawienia") { _page = State(initialValue: 1) }
     }
 
@@ -57,6 +59,7 @@ struct ContentView: View {
             .navigationDestination(isPresented: $showingGestures) { GestureMonitorView() }
             .navigationDestination(isPresented: $showingBand) { BandView() }
             .navigationDestination(isPresented: $showingAdvanced) { BandAdvancedView() }
+            .navigationDestination(isPresented: $showingMeasure) { BandMeasureView() }
             .navigationDestination(isPresented: $testingGestures) { GestureTestView() }
             .onChange(of: page) { old, new in pageChanged(from: old, to: new) }
         }
@@ -93,6 +96,10 @@ struct MainPage: View {
     var body: some View {
         VStack(spacing: 12) {
             if let warning = session.warning { WarningView(text: warning) }
+            if session.testSpeed > 1 {
+                Button("Zegar testowy, \(speedText(session.testSpeed)). Wyłącz") { session.testSpeed = 1 }
+                    .buttonStyle(.bordered)
+            }
             ForEach(0..<TimerPreset.count, id: \.self) { index in
                 TimerButton(index: index, start: { start(index) }, stop: { confirmStop = true }, settings: { page = index })
                     .accessibilityFocused(focus, equals: index)
@@ -219,7 +226,7 @@ struct TimerButton: View {
 
     private func status(left: Int?) -> String {
         guard let running, let left else { return "" }
-        return "\(running.isPaused ? "wstrzymany" : "trwa"), pozostało \(left / 60) min \(left % 60) s"
+        return "\(running.isPaused ? "wstrzymany" : "trwa")\(running.rate > 1 ? ", \(speedText(running.rate))" : ""), pozostało \(left / 60) min \(left % 60) s"
     }
 }
 

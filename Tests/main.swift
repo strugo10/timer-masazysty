@@ -324,6 +324,42 @@ check(fromFiles.keys.map { hex($0.key) } == ["00112233445566778899aabbccddeeff",
 check(fromFiles.keys.first?.name == "Redmi Band Pro – łazienka", "nazwa opaski z plików")
 check(BandKeyFile.search(URL(fileURLWithPath: "App")).keys.isEmpty, "folder bez kluczy")
 
+// Pomiar wibracji: sztuczna opaska bzyka co 0,75 s przez 0,3 s, silnikiem 190 Hz, obok głosu i szumu.
+var random = SystemRandomNumberGenerator()
+func recording(_ starts: [Double], length: Double, loudness: Double = 0.01) -> [VibrationChannel: [VibrationFrame]] {
+    let rate = 48000.0
+    let samples = (0..<Int(length * rate)).map { index -> Float in
+        let t = Double(index) / rate
+        let on = starts.contains { t >= $0 && t < $0 + 0.3 }
+        return Float((on ? sin(2 * .pi * 190 * t) * loudness : 0) + sin(2 * .pi * 1200 * t) * 0.01 + Double.random(in: -0.002...0.002, using: &random))
+    }
+    var bands = MicrophoneBands(rate: rate), output: [VibrationChannel: [VibrationFrame]] = [:]
+    for start in stride(from: 0, to: samples.count, by: 4800) {
+        Array(samples[start..<min(start + 4800, samples.count)]).withUnsafeBufferPointer {
+            for (channel, frame) in bands.add($0, time: Double(start) / rate) { output[channel, default: []].append(frame) }
+        }
+    }
+    return output
+}
+let quietBand = recording([], length: 3)
+let found = VibrationAnalysis.calibrations(silence: quietBand, signal: recording([0.2, 0.95, 1.7, 2.45, 3.2], length: 4))
+print(found.map { "\($0.channel.rawValue) \(Int($0.decibels)) dB" }.joined(separator: ", "))
+let vibration = found[0]
+check(vibration.channel != .high && vibration.isUsable, "wybór pasma mikrofonu")
+let heard = VibrationAnalysis.buzzes(recording([0.5, 1.25, 2.0, 4.0, 4.75], length: 6)[vibration.channel]!, threshold: vibration.threshold(0.5))
+check(heard.count == 5 && zip(heard, [0.5, 1.25, 2.0, 4.0, 4.75]).allSatisfy { abs($0.start - $1) < 0.05 && abs($0.length - 0.3) < 0.08 }, "bzyknięcia z dźwięku")
+check(VibrationAnalysis.groups(heard, gap: 1.1).map(\.count) == [3, 2], "podział na serie")
+check(VibrationAnalysis.buzzes(quietBand[vibration.channel]!, threshold: vibration.threshold(0.5)).isEmpty, "cisza bez bzyknięć")
+func callTrial(_ jitter: Double) -> CallTrial {
+    CallTrial(began: 10, endSent: 15, ended: 15.2, buzzes: (0..<6).map { Buzz(start: 10.2 + jitter + Double($0) * 0.75, end: 10.5 + jitter + Double($0) * 0.75) })
+}
+let measured = VibrationAnalysis.timing([callTrial(0), callTrial(0.05), callTrial(-0.05)])
+check(measured == BandTiming(first: 200, period: 750, buzz: 300, lag: 200), "zmierzony rytm")
+// Dwa bzyknięcia: drugie kończy się po 1250 ms, trzecie zaczyna po 1700, a koniec dociera 200 ms po wysłaniu.
+check(measured?.length(buzzes: 2) == 1275, "czas połączenia ze zmierzonego rytmu")
+check(VibrationAnalysis.timing([callTrial(0)]) == nil, "za mało prób rytmu")
+check(Tone.wav([1000, 2000], length: 0.1).count == 44 + 4 * 4410, "ton potwierdzenia")
+
 // Diagnostyka mimowolnych gestów.
 var stats = GestureStats()
 stats.seconds = 7200

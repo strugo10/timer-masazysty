@@ -1,0 +1,508 @@
+import AVFoundation
+import SwiftUI
+
+/// Pomiar wibracji opaski iPhone'em, który na niej leży. Po rozpoczęciu wszystko dzieje się samo:
+/// przed każdą próbą aplikacja czeka na spokój, a próbę zakłóconą ruchem lub stuknięciem powtarza.
+@MainActor
+final class BandMeasure: ObservableObject {
+    enum Kind: String {
+        case place = "Szukanie miejsca", sensitivity = "Czułość", all = "Pomiar rytmu", signals = "Próba sygnałów", timer = "Cały timer"
+    }
+
+    enum Sensor: String, CaseIterable, Codable {
+        case automatic, motion, microphone
+
+        var name: String {
+            switch self {
+            case .automatic: "Najlepszy automatycznie"
+            case .motion: "Tylko czujnik ruchu"
+            case .microphone: "Tylko mikrofon"
+            }
+        }
+
+        func allows(_ channel: VibrationChannel) -> Bool {
+            self == .automatic || (self == .motion) == (channel == .motion)
+        }
+    }
+
+    private struct Stopped: Error {}
+    /// Pomiar nie może trwać dalej; tekst usłyszy użytkownik.
+    private struct Failure: Error { let text: String }
+
+    private struct Trial {
+        let buzzes: [Buzz]
+        let disturbance: VibrationRecorder.Disturbance?
+    }
+
+    @Published private(set) var kind: Kind?
+    @Published private(set) var status = "Gotowy"
+    /// Podsumowania dla użytkownika, od najnowszego.
+    @Published private(set) var results: [String] = []
+    @Published private(set) var lines: [String]
+    @Published private(set) var issueURLs: [URL] = []
+    @Published private(set) var calibration: VibrationCalibration?
+    @Published var sensor: Sensor { didSet { UserDefaults.standard.set(sensor.rawValue, forKey: "measureSensor") } }
+    /// Położenie progu między tłem a wibracją.
+    @Published var position: Double { didSet { UserDefaults.standard.set(position, forKey: "measurePosition") } }
+
+    static let positions = [0.7, 0.6, 0.5, 0.4, 0.3]
+    static let legend = "Bzyknięcia: początek od potwierdzenia opaski lub od startu próby + długość, w ms. "
+        + "Przebieg: R=ruch, M=mikrofon, co 50 ms cyfra 0-9, po 4 dB nad tłem."
+
+    private let link = BandLink.shared
+    private let recorder = VibrationRecorder()
+    private let speaker = Speaker()
+    private var player: AVAudioPlayer?
+    private var task: Task<Void, Never>?
+    private var hasMicrophone = false
+    private var tapLimit = 0.12
+    private var rest: Vector?
+    /// Tło obu rodzajów czujników do przebiegów w logu.
+    private var noises: [VibrationChannel: Double] = [:]
+    private var microphoneChannel = VibrationChannel.middle
+
+    init() {
+        let defaults = UserDefaults.standard
+        lines = defaults.stringArray(forKey: "measureLog") ?? []
+        sensor = defaults.string(forKey: "measureSensor").flatMap { Sensor(rawValue: $0) } ?? .automatic
+        position = defaults.object(forKey: "measurePosition") as? Double ?? 0.5
+        calibration = defaults.data(forKey: "measureCalibration").flatMap { try? JSONDecoder().decode(VibrationCalibration.self, from: $0) }
+        refreshURLs()
+    }
+
+    // MARK: Sterowanie
+
+    func start(_ kind: Kind, preset: TimerPreset? = nil, speed: Double = 1) {
+        guard self.kind == nil else { return stop() }
+        guard link.state == .ready else {
+            link.connect()
+            return speaker.say("Opaska nie jest połączona. \(link.state.text)")
+        }
+        self.kind = kind
+        link.silence()
+        log("--- \(kind.rawValue)")
+        ScreenAwake.set(.measure, true)
+        GestureMonitor.shared.suspend()
+        task = Task {
+            var message: String
+            do {
+                try await prepare(kind)
+                message = switch kind {
+                case .place: try await findPlace()
+                case .sensitivity: try await calibrate()
+                case .all: try await measureAll()
+                case .signals: try await checkSignals(BandSettings.current)
+                case .timer: try await checkTimer(preset ?? TimerPreset(minutes: 30), speed: speed)
+                }
+            } catch let failure as Failure {
+                message = failure.text
+            } catch {
+                message = "Przerwano"
+            }
+            finish(message)
+        }
+    }
+
+    func stop() {
+        guard kind != nil else { return }
+        status = "Zatrzymuję"
+        task?.cancel()
+        link.silence()
+    }
+
+    private func finish(_ message: String) {
+        link.silence()
+        recorder.stop()
+        KeepAlive.recording = false
+        let audio = AVAudioSession.sharedInstance()
+        if KeepAlive.isOn {
+            try? audio.setCategory(.playback, mode: .default, options: .mixWithOthers)
+        } else {
+            try? audio.setCategory(.ambient, mode: .default)
+        }
+        GestureMonitor.shared.unsuspend()
+        ScreenAwake.set(.measure, false)
+        kind = nil
+        task = nil
+        status = message
+        results.insert(message, at: 0)
+        log("Wynik: \(message)")
+        refreshURLs()
+        beep([900, 1200, 900])
+        speaker.say(message, after: 0.7)
+    }
+
+    private func prepare(_ kind: Kind) async throws {
+        hasMicrophone = false
+        if sensor != .motion {
+            if await AVAudioApplication.requestRecordPermission() {
+                KeepAlive.recording = true
+                let audio = AVAudioSession.sharedInstance()
+                try? audio.setCategory(.playAndRecord, mode: .measurement, options: [.mixWithOthers, .defaultToSpeaker, .allowBluetoothA2DP])
+                try? audio.setAllowHapticsAndSystemSoundsDuringRecording(true)
+                try? audio.setActive(true)
+                hasMicrophone = true
+            } else if sensor == .microphone {
+                throw Failure(text: "Brak zgody na mikrofon. Włącz ją w Ustawieniach iPhone'a")
+            }
+        }
+        try check()
+        hasMicrophone = recorder.start(microphone: hasMicrophone)
+        log("Czujnik: \(sensor.name), mikrofon: \(hasMicrophone ? "działa" : "nie działa"), próg \(position)")
+        if sensor == .microphone, !hasMicrophone { throw Failure(text: "Mikrofon nie działa") }
+        try await announce(kind == .place
+            ? "Połóż iPhone'a na opasce i nie dotykaj. Po dwóch sekundach ciszy zacznie się szukanie"
+            : "Połóż iPhone'a na opasce i nie dotykaj. Zacznę, gdy będzie leżał spokojnie")
+    }
+
+    private func check() throws {
+        if Task.isCancelled { throw Stopped() }
+        guard link.state == .ready else { throw Failure(text: "Opaska się rozłączyła. \(link.state.text)") }
+    }
+
+    private func pause(_ seconds: Double) async throws {
+        try? await Task.sleep(for: .seconds(seconds))
+        try check()
+    }
+
+    // MARK: Spokój przed próbą
+
+    /// Czeka, aż telefon leży bez ruchu. Gdy użytkownik weźmie go do ręki, pomiar sam się wstrzymuje i wznawia.
+    private func waitForCalm(_ seconds: Double = 1.5) async throws {
+        let began = VibrationRecorder.now
+        var told = false
+        while true {
+            try await pause(0.25)
+            let now = VibrationRecorder.now
+            let position = recorder.gravity()
+            if now - began >= seconds,
+               recorder.disturbance(from: now - seconds, to: now, rest: position, tapLimit: 0.12) == nil {
+                rest = position
+                if told {
+                    beep([1000, 1300])
+                    try await pause(0.6)
+                }
+                return
+            }
+            if !told, now - began > 6 {
+                told = true
+                status = "Wstrzymano, czekam na spokój"
+                beep([600, 450])
+                try await pause(0.4)
+                speaker.say("Wstrzymano. Połóż iPhone'a na opasce, a pomiar sam ruszy dalej")
+            }
+        }
+    }
+
+    /// Jedna próba. Zakłóconą powtarza do trzech razy; potem oddaje ją z zaznaczonym zakłóceniem.
+    private func trial(_ name: String, repeats: Int = 3, _ action: () async -> Double?) async throws -> Trial {
+        for attempt in 1...repeats {
+            status = name
+            try await waitForCalm()
+            let start = VibrationRecorder.now
+            guard let zero = await action() else {
+                try check()
+                throw Failure(text: "Opaska nie potwierdza poleceń. Połącz ją ponownie")
+            }
+            // Mikrofon oddaje dane z opóźnieniem.
+            try await pause(1)
+            let end = VibrationRecorder.now - 0.3
+            let disturbance = recorder.disturbance(from: start, to: end, rest: rest, tapLimit: tapLimit)
+            let recorded = recorder.frames(from: start - 0.2, to: end)
+            let buzzes = found(in: recorded)
+            let list = buzzes.map { "\(ms($0.start - zero))+\(ms($0.length))" }.joined(separator: " ")
+            log("\(name); \(disturbance.map { "ZAKŁÓCONE \($0.rawValue)" } ?? "czysto"); \(buzzes.count): \(list); \(trace(recorded))")
+            if disturbance == nil || attempt == repeats { return Trial(buzzes: buzzes, disturbance: disturbance) }
+            beep([600])
+            try await pause(0.5)
+        }
+        throw Stopped()
+    }
+
+    private func found(in recorded: [VibrationChannel: [VibrationFrame]]) -> [Buzz] {
+        guard let calibration, let frames = recorded[calibration.channel] else { return [] }
+        return VibrationAnalysis.buzzes(frames, threshold: calibration.threshold(position))
+    }
+
+    private func trace(_ recorded: [VibrationChannel: [VibrationFrame]]) -> String {
+        [("R", VibrationChannel.motion), ("M", microphoneChannel)].compactMap { letter, channel in
+            recorded[channel].map { "\(letter)\(VibrationAnalysis.trace($0, noise: noises[channel] ?? channel.floor))" }
+        }.joined(separator: " ")
+    }
+
+    // MARK: Szukanie miejsca
+
+    /// Opaska bzyka bez przerwy, a wysokość tonu mówi, jak dobrze ją słychać. Ton gra między odczytami, więc im nie szkodzi.
+    private func findPlace() async throws -> String {
+        try await waitForCalm(2)
+        let quiet = recorder.frames(from: VibrationRecorder.now - 1.5, to: VibrationRecorder.now).mapValues { frames in
+            VibrationAnalysis.percentile(VibrationAnalysis.smooth(frames).map(\.value), 0.95)
+        }
+        var best = (strength: 0, channel: VibrationChannel.motion), last = 0
+        let limit = VibrationRecorder.now + 180
+        while VibrationRecorder.now < limit, !Task.isCancelled {
+            guard await link.beginCall() != nil else { try check(); throw Failure(text: "Opaska nie potwierdza poleceń") }
+            // Opaska sama kończy zbyt długie połączenie, dlatego co kilkanaście sekund zaczyna się nowe.
+            for _ in 0..<10 where !Task.isCancelled {
+                let start = VibrationRecorder.now
+                try? await Task.sleep(for: .seconds(1.1))
+                let end = VibrationRecorder.now - 0.12
+                if recorder.disturbance(from: start, to: end, rest: nil, tapLimit: 0.3) != nil {
+                    status = "Telefon się rusza"
+                    beep([350], length: 0.06)
+                } else {
+                    let levels = recorder.frames(from: start, to: end).compactMap { channel, frames -> (Int, VibrationChannel)? in
+                        guard sensor.allows(channel) else { return nil }
+                        let loud = VibrationAnalysis.percentile(VibrationAnalysis.smooth(frames).map(\.value), 0.85)
+                        let noise = max(channel.floor, quiet[channel] ?? 0)
+                        return (VibrationAnalysis.strength(20 * log10(max(1, loud / noise))), channel)
+                    }
+                    guard let level = levels.max(by: { $0.0 < $1.0 }) else { continue }
+                    last = level.0
+                    status = "Siła \(last) na 100"
+                    log("Miejsce: \(levels.sorted { $0.1.rawValue < $1.1.rawValue }.map { "\($0.1.rawValue) \($0.0)" }.joined(separator: ", "))")
+                    let tone = Tone.frequency(strength: last)
+                    // Podwójny ton oznacza najlepszy wynik do tej pory.
+                    if last > best.strength { best = level; beep([tone, tone * 1.25]) } else { beep([tone]) }
+                }
+                try? await Task.sleep(for: .seconds(0.35))
+            }
+            _ = await link.endCall()
+            if link.state != .ready { break }
+        }
+        guard best.strength > 0 else { return "Nie słychać wibracji. Przyłóż opaskę do dolnej krawędzi iPhone'a, przy mikrofonie, i spróbuj ponownie" }
+        return "Najlepsza siła \(best.strength) na 100, \(best.channel.name). Ostatnia \(last)"
+    }
+
+    // MARK: Czułość
+
+    private func calibrate() async throws -> String {
+        try await setSensitivity()
+        guard let calibration else { throw Stopped() }
+        var expected = "Próba kontrolna się nie udała"
+        let control = try await trial("Próba kontrolna") { await self.call(3000)?.began }
+        if control.disturbance == nil { expected = "W próbie kontrolnej bzyknięć: \(control.buzzes.count)" }
+        return "Odczyt \(calibration.quality), siła \(calibration.strength) na 100, \(calibration.channel.name). \(expected)"
+    }
+
+    private func setSensitivity() async throws {
+        for attempt in 1...3 {
+            status = "Mierzę ciszę"
+            try await waitForCalm()
+            let start = VibrationRecorder.now
+            try await pause(3)
+            let middle = VibrationRecorder.now
+            status = "Mierzę wibrację"
+            guard let times = await call(4000) else { try check(); throw Failure(text: "Opaska nie potwierdza poleceń. Połącz ją ponownie") }
+            try await pause(0.6)
+            if let disturbance = recorder.disturbance(from: start, to: times.ended, rest: rest, tapLimit: 0.6) {
+                log("Czułość, próba \(attempt): ZAKŁÓCONE \(disturbance.rawValue)")
+                beep([600])
+                try await pause(0.5)
+                continue
+            }
+            let silence = recorder.frames(from: start, to: middle - 0.1)
+            let signal = recorder.frames(from: times.began, to: times.endSent)
+            let all = VibrationAnalysis.calibrations(silence: silence, signal: signal)
+            for item in all { log("Czułość: \(item.channel.rawValue), tło \(short(item.noise)), sygnał \(short(item.signal)), \(Int(item.decibels)) dB") }
+            noises = Dictionary(all.map { ($0.channel, $0.noise) }) { first, _ in first }
+            microphoneChannel = all.first { $0.channel != .motion }?.channel ?? .middle
+            tapLimit = max(0.12, recorder.shake(from: times.began, to: times.endSent) * 3)
+            log("Przebieg: \(trace(signal)); stuknięcie od \(short(tapLimit)) g")
+            guard let best = all.first(where: { sensor.allows($0.channel) }), best.isUsable else {
+                throw Failure(text: "Odczyt jest za słaby. Znajdź lepsze miejsce albo zmień czujnik")
+            }
+            calibration = best
+            if let data = try? JSONEncoder().encode(best) { UserDefaults.standard.set(data, forKey: "measureCalibration") }
+            return
+        }
+        throw Failure(text: "Telefon ciągle się rusza, nie udało się ustawić czułości")
+    }
+
+    private func call(_ length: Int) async -> CallTimes? {
+        guard let began = await link.beginCall() else { return nil }
+        try? await Task.sleep(for: .milliseconds(length))
+        let sent = VibrationRecorder.now
+        guard let ended = await link.endCall() else { return nil }
+        return CallTimes(began: began, endSent: sent, ended: ended)
+    }
+
+    private struct CallTimes { let began, endSent, ended: Double }
+
+    // MARK: Pomiar rytmu i ustawienia
+
+    private func measureAll() async throws -> String {
+        try await setSensitivity()
+        var settings = BandSettings.current
+        settings.method = .call
+        settings.trim = 0
+
+        var calls: [CallTrial] = []
+        for number in 1...6 where calls.count < 3 {
+            var times: CallTimes?
+            let trial = try await trial("Rytm, próba \(number)") {
+                times = await self.call(5000)
+                return times?.began
+            }
+            if trial.disturbance == nil, let times {
+                calls.append(CallTrial(began: times.began, endSent: times.endSent, ended: times.ended, buzzes: trial.buzzes))
+            }
+        }
+        guard let timing = VibrationAnalysis.timing(calls) else {
+            throw Failure(text: "Bzyknięcia są nieregularne albo słabo słyszalne. Popraw miejsce lub czułość i wyślij wyniki")
+        }
+        settings.timing = timing
+        log("Rytm: pierwsze po \(timing.first), co \(timing.period), długość \(timing.buzz), opóźnienie końca \(timing.lag) ms")
+
+        // Pojedyncze bzyknięcie: powiadomienie albo krótkie połączenie, zależnie od tego, co wychodzi pewniej.
+        settings.pause = 1500
+        var single: [Bool: Int] = [:]
+        for byCall in [false, true] where single[false] != 2 {
+            settings.singleByCall = byCall
+            for number in 1...2 where try await matches([1, 1, 1], settings, "Pojedyncze \(byCall ? "połączeniem" : "powiadomieniem"), \(number)").good {
+                single[byCall, default: 0] += 1
+            }
+        }
+        settings.singleByCall = (single[true] ?? 0) > (single[false] ?? 0)
+
+        // Liczba bzyknięć: poprawka czasu, dopóki próby nie wyjdą równo.
+        var best = (good: -1, trim: 0)
+        for round in 1...4 {
+            var good = 0, error = 0
+            for number in 1...3 {
+                let result = try await matches([2, 3, 4], settings, "Serie 2, 3, 4, runda \(round), \(number)")
+                good += result.good ? 1 : 0
+                error += result.error
+            }
+            if good > best.good { best = (good, settings.trim ?? 0) }
+            if good == 3 || error == 0 { break }
+            settings.trim = (settings.trim ?? 0) + (error > 0 ? -100 : 100)
+        }
+        settings.trim = best.trim
+
+        // Najkrótsza przerwa, przy której serie są wyraźnie osobne. Zapas chroni przed wahaniami opóźnień.
+        var shortest = 1500
+        for pause in [1000, 700, 500, 300] {
+            settings.pause = pause
+            guard try await matches([2, 2, 2], settings, "Przerwa \(pause) ms").good else { break }
+            shortest = pause
+        }
+        settings.pause = BandSettings.seriesPauses.first { $0 > shortest } ?? shortest
+
+        let summary = "Bzyknięcie co \(seconds(timing.period)), trwa \(seconds(timing.buzz)). Przerwa między seriami \(seconds(settings.pause)). "
+            + "Równych prób \(max(0, best.good)) z 3"
+        guard best.good >= 2 else { return "\(summary). To za mało, więc nie zmieniam ustawień. Wyślij wyniki" }
+        BandSettings.current = settings
+        log("Ustawienia: poprawka \(settings.trim ?? 0), przerwa \(settings.pause), pojedyncze \(settings.singleByCall == true ? "połączeniem" : "powiadomieniem")")
+        return "\(summary). Ustawienia zapisane"
+    }
+
+    /// Gra serie i porównuje je z odczytem. Błąd to liczba bzyknięć ponad oczekiwane, ujemna, gdy zabrakło.
+    private func matches(_ series: [Int], _ settings: BandSettings, _ name: String) async throws -> (good: Bool, error: Int, counted: [Int]) {
+        let trial = try await trial("\(name) [\(series.map(String.init).joined(separator: ","))]") { await self.play(series, settings) }
+        let gap = Double(settings.timing?.period ?? settings.rhythm ?? 750) * 1.45 / 1000
+        let counted = VibrationAnalysis.groups(trial.buzzes, gap: gap).map(\.count)
+        let wanted = series.filter { $0 > 0 }
+        let good = trial.disturbance == nil && counted == wanted
+        log("  policzone \(counted.map(String.init).joined(separator: ",")): \(good ? "dobrze" : "źle")")
+        return (good, trial.disturbance == nil ? counted.reduce(0, +) - wanted.reduce(0, +) : 0, counted)
+    }
+
+    private func play(_ series: [Int], _ settings: BandSettings) async -> Double? {
+        let start = VibrationRecorder.now
+        return await link.perform(series, settings) ? start : nil
+    }
+
+    // MARK: Próby gotowych ustawień
+
+    private func checkSignals(_ settings: BandSettings) async throws -> String {
+        if calibration == nil || noises.isEmpty { try await setSensitivity() }
+        let signals = [("25 minut", BandPlan.signalSeries(SignalPlan.elapsed(25), settings)),
+                       ("finisz", BandPlan.finishSeries(settings)), ("koniec", BandPlan.endSeries(settings))]
+        var parts: [String] = []
+        for (name, series) in signals {
+            let result = try await matches(series, settings, name)
+            parts.append("\(name): \(result.good ? "dobrze" : "powinno być \(spoken(series)), jest \(spoken(result.counted))")")
+        }
+        return parts.joined(separator: ". ")
+    }
+
+    /// Wszystkie sygnały timera w przyspieszonym tempie. Zakłócony sygnał nie jest powtarzany, żeby zegar biegł dalej.
+    private func checkTimer(_ preset: TimerPreset, speed: Double) async throws -> String {
+        if calibration == nil || noises.isEmpty { try await setSensitivity() }
+        let settings = BandSettings.current
+        let events = BandPlan.events(for: preset, settings).filter { !$0.series.isEmpty }
+        log("Timer \(preset.minutes) min, \(speed) razy szybciej")
+        try await announce("Ruszył timer \(durationText(preset.minutes))")
+        let start = VibrationRecorder.now
+        let gap = Double(settings.timing?.period ?? settings.rhythm ?? 750) * 1.45 / 1000
+        var good = 0, disturbed = 0
+        for event in events {
+            status = "Czekam na sygnał po \(shortTime(Int(event.second)))"
+            while VibrationRecorder.now < start + event.second / speed { try await pause(0.2) }
+            let position = recorder.gravity(), began = VibrationRecorder.now
+            guard let zero = await play(event.series, settings) else { try check(); throw Failure(text: "Opaska nie potwierdza poleceń") }
+            try await pause(1)
+            let end = VibrationRecorder.now - 0.3
+            let disturbance = recorder.disturbance(from: began, to: end, rest: position, tapLimit: tapLimit)
+            let recorded = recorder.frames(from: began, to: end)
+            let buzzes = found(in: recorded), counted = VibrationAnalysis.groups(buzzes, gap: gap).map(\.count)
+            let correct = counted == event.series.filter { $0 > 0 }
+            if disturbance != nil { disturbed += 1 } else if correct { good += 1 }
+            log("\(shortTime(Int(event.second))) [\(event.series.map(String.init).joined(separator: ","))]; \(disturbance.map { "ZAKŁÓCONE \($0.rawValue)" } ?? (correct ? "dobrze" : "źle")); \(counted.map(String.init).joined(separator: ",")); \(buzzes.map { "\(ms($0.start - zero))+\(ms($0.length))" }.joined(separator: " ")); \(trace(recorded))")
+        }
+        return "Timer \(durationText(preset.minutes)): dobrze \(good) z \(events.count) sygnałów" + (disturbed > 0 ? ", zakłócone \(disturbed)" : "")
+    }
+
+    // MARK: Dźwięk i mowa
+
+    private func beep(_ frequencies: [Double], length: Double = 0.12) {
+        player = try? AVAudioPlayer(data: Tone.wav(frequencies, length: length))
+        player?.play()
+    }
+
+    /// Mówi i czeka do końca wypowiedzi, żeby głos nie trafił do mikrofonu.
+    private func announce(_ text: String) async throws {
+        status = text
+        var finished = false
+        let observer = NotificationCenter.default.addObserver(forName: UIAccessibility.announcementDidFinishNotification, object: nil, queue: .main) { _ in
+            finished = true
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        speaker.say(text, after: 0.5)
+        guard UIAccessibility.isVoiceOverRunning else { return try await pause(1) }
+        for _ in 0..<40 where !finished { try await pause(0.2) }
+        try await pause(0.3)
+    }
+
+    // MARK: Log
+
+    var header: String { "\(AppInfo.header), opaska \(link.model ?? "nieznana")\n\(Self.legend)" }
+    var fullLog: String { ([header] + lines).joined(separator: "\n") }
+
+    func copyLog() { UIPasteboard.general.string = fullLog }
+
+    func clear() {
+        lines = []
+        results = []
+        UserDefaults.standard.removeObject(forKey: "measureLog")
+        refreshURLs()
+    }
+
+    private func log(_ line: String) {
+        lines = lines.suffix(400) + [line]
+        UserDefaults.standard.set(lines, forKey: "measureLog")
+    }
+
+    private func refreshURLs() {
+        issueURLs = GestureLog.issueURLs(header: header, lines: lines, title: "Pomiar wibracji opaski")
+    }
+
+    private func ms(_ seconds: Double) -> Int { Int((seconds * 1000).rounded()) }
+    private func short(_ value: Double) -> String { String(format: "%.5f", value) }
+    private func seconds(_ ms: Int) -> String { "\((Double(ms) / 1000).formatted(.number.precision(.fractionLength(0...2)).locale(Locale(identifier: "pl")))) s" }
+    private func spoken(_ series: [Int]) -> String {
+        let list = series.filter { $0 > 0 }
+        return list.isEmpty ? "nic" : list.map(String.init).joined(separator: ", ")
+    }
+}

@@ -91,7 +91,7 @@ struct BandMethodTest: View {
         feelings.append(feeling)
         if step + 1 < Self.steps.count { return run(step + 1) }
         self.step = nil
-        let results = zip(Self.steps, feelings).filter { $1 != .none }.map(\.0.method)
+        let results = zip(Self.steps, feelings).filter { $1 != .none }.map(\.0.method).filter { $0 != .pattern || !link.patternRefused }
         guard let best = BandMethod.best(results) else {
             link.note("Wynik testu: żaden sposób nie działa")
             return speaker.say("Żaden sposób nie zadziałał. Skopiuj raport połączenia i wyślij go autorowi")
