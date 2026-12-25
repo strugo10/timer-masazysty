@@ -102,15 +102,23 @@ final class VibrationRecorder {
 
     /// Czy ktoś poruszył telefonem albo w niego stuknął. `rest` to położenie przed pomiarem.
     /// Wibracja opaski jest szybka i słaba, więc w średniej z 0,1 s prawie znika.
-    func disturbance(from start: Double, to end: Double, rest: Vector?, tapLimit: Double) -> Disturbance? {
+    func disturbance(from start: Double, to end: Double, rest: Vector?, tapLimit: Double, moveLimit: Double = 0.05) -> Disturbance? {
         let part = lock.withLock { motions }.filter { $0.time >= start && $0.time <= end }
         guard Double(part.count) > (end - start) * 50 else { return .silent }
         if let rest, part.contains(where: { $0.gravity.angle(to: rest) > 5 }) { return .moved }
-        for index in stride(from: 0, to: part.count - 10, by: 5) {
-            let mean = part[index..<index + 10].map(\.acceleration).reduce(Vector(), +) * 0.1
-            if mean.length > 0.05 { return .moved }
-        }
+        if Self.sway(part) > moveLimit { return .moved }
         return part.contains { $0.acceleration.length > tapLimit } ? .tapped : nil
+    }
+
+    /// Największe średnie przyspieszenie z 0,1 s, w g.
+    private static func sway(_ part: [Motion]) -> Double {
+        stride(from: 0, to: part.count - 10, by: 5).map { index in
+            (part[index..<index + 10].map(\.acceleration).reduce(Vector(), +) * 0.1).length
+        }.max() ?? 0
+    }
+
+    func sway(from start: Double, to end: Double) -> Double {
+        Self.sway(lock.withLock { motions }.filter { $0.time >= start && $0.time <= end })
     }
 
     /// Najsilniejsze zwykłe drgania w podanym czasie, w g. Od nich zależy, co uznać za stuknięcie.

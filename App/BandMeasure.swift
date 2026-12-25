@@ -56,6 +56,7 @@ final class BandMeasure: ObservableObject {
     private var task: Task<Void, Never>?
     private var hasMicrophone = false
     private var tapLimit = 0.12
+    private var moveLimit = 0.05
     private var rest: Vector?
     /// Tło obu rodzajów czujników do przebiegów w logu.
     private var noises: [VibrationChannel: Double] = [:]
@@ -189,7 +190,7 @@ final class BandMeasure: ObservableObject {
                 status = "Wstrzymano, czekam na spokój"
                 beep([600, 450])
                 try await pause(0.4)
-                speaker.say("Wstrzymano. Połóż iPhone'a na opasce, a pomiar sam ruszy dalej")
+                try await announce("Wstrzymano. Połóż iPhone'a na opasce, a pomiar sam ruszy dalej")
             }
         }
     }
@@ -207,7 +208,7 @@ final class BandMeasure: ObservableObject {
             // Mikrofon oddaje dane z opóźnieniem.
             try await pause(1)
             let end = VibrationRecorder.now - 0.3
-            let disturbance = recorder.disturbance(from: start, to: end, rest: rest, tapLimit: tapLimit)
+            let disturbance = recorder.disturbance(from: start, to: end, rest: rest, tapLimit: tapLimit, moveLimit: moveLimit)
             let recorded = recorder.frames(from: start - 0.2, to: end)
             let buzzes = found(in: recorded)
             let list = buzzes.map { "\(ms($0.start - zero))+\(ms($0.length))" }.joined(separator: " ")
@@ -240,6 +241,8 @@ final class BandMeasure: ObservableObject {
         }
         var best = (strength: 0, channel: VibrationChannel.motion), last = 0
         let limit = VibrationRecorder.now + 180
+        // Stan się nie zmienia, bo VoiceOver czytałby go i zagłuszał pomiar.
+        status = "Szukam miejsca, słuchaj tonów"
         while VibrationRecorder.now < limit, !Task.isCancelled {
             guard await link.beginCall() != nil else { try check(); throw Failure(text: "Opaska nie potwierdza poleceń") }
             // Opaska sama kończy zbyt długie połączenie, dlatego co kilkanaście sekund zaczyna się nowe.
@@ -247,8 +250,7 @@ final class BandMeasure: ObservableObject {
                 let start = VibrationRecorder.now
                 try? await Task.sleep(for: .seconds(1.1))
                 let end = VibrationRecorder.now - 0.12
-                if recorder.disturbance(from: start, to: end, rest: nil, tapLimit: 0.3) != nil {
-                    status = "Telefon się rusza"
+                if recorder.disturbance(from: start, to: end, rest: nil, tapLimit: 0.6, moveLimit: 0.15) != nil {
                     beep([350], length: 0.06)
                 } else {
                     let levels = recorder.frames(from: start, to: end).compactMap { channel, frames -> (Int, VibrationChannel)? in
@@ -259,7 +261,6 @@ final class BandMeasure: ObservableObject {
                     }
                     guard let level = levels.max(by: { $0.0 < $1.0 }) else { continue }
                     last = level.0
-                    status = "Siła \(last) na 100"
                     log("Miejsce: \(levels.sorted { $0.1.rawValue < $1.1.rawValue }.map { "\($0.1.rawValue) \($0.0)" }.joined(separator: ", "))")
                     let tone = Tone.frequency(strength: last)
                     // Podwójny ton oznacza najlepszy wynik do tej pory.
@@ -295,7 +296,7 @@ final class BandMeasure: ObservableObject {
             status = "Mierzę wibrację"
             guard let times = await call(4000) else { try check(); throw Failure(text: "Opaska nie potwierdza poleceń. Połącz ją ponownie") }
             try await pause(0.6)
-            if let disturbance = recorder.disturbance(from: start, to: times.ended, rest: rest, tapLimit: 0.6) {
+            if let disturbance = recorder.disturbance(from: start, to: times.ended, rest: rest, tapLimit: 0.6, moveLimit: 0.15) {
                 log("Czułość, próba \(attempt): ZAKŁÓCONE \(disturbance.rawValue)")
                 beep([600])
                 try await pause(0.5)
@@ -308,7 +309,8 @@ final class BandMeasure: ObservableObject {
             noises = Dictionary(all.map { ($0.channel, $0.noise) }) { first, _ in first }
             microphoneChannel = all.first { $0.channel != .motion }?.channel ?? .middle
             tapLimit = max(0.12, recorder.shake(from: times.began, to: times.endSent) * 3)
-            log("Przebieg: \(trace(signal)); stuknięcie od \(short(tapLimit)) g")
+            moveLimit = max(0.05, recorder.sway(from: times.began, to: times.endSent) * 2)
+            log("Przebieg: \(trace(signal)); stuknięcie od \(short(tapLimit)) g, ruch od \(short(moveLimit)) g")
             guard let best = all.first(where: { sensor.allows($0.channel) }), best.isUsable else {
                 throw Failure(text: "Odczyt jest za słaby. Znajdź lepsze miejsce albo zmień czujnik")
             }
@@ -444,7 +446,7 @@ final class BandMeasure: ObservableObject {
             guard let zero = await play(event.series, settings) else { try check(); throw Failure(text: "Opaska nie potwierdza poleceń") }
             try await pause(1)
             let end = VibrationRecorder.now - 0.3
-            let disturbance = recorder.disturbance(from: began, to: end, rest: position, tapLimit: tapLimit)
+            let disturbance = recorder.disturbance(from: began, to: end, rest: position, tapLimit: tapLimit, moveLimit: moveLimit)
             let recorded = recorder.frames(from: began, to: end)
             let buzzes = found(in: recorded), counted = VibrationAnalysis.groups(buzzes, gap: gap).map(\.count)
             let correct = counted == event.series.filter { $0 > 0 }
