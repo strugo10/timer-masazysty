@@ -1,0 +1,23 @@
+{
+  "id": "1",
+  "title": "Budzenie, zapis minut i prawdziwe sesje",
+  "waitMinutes": 20,
+  "steps": [
+    {"action": "sensitivity"},
+    {"action": "choose", "name": "Budzenie opaski",
+     "variants": [{"wake": "ping"}, {"wake": "call"}, {"wake": "none"}],
+     "steps": [
+       {"action": "beats", "beats": "1", "times": 3, "rest": 15},
+       {"action": "beats", "beats": "d700", "times": 2, "rest": 15}
+     ]},
+    {"action": "choose", "name": "Zapis minut",
+     "variants": [{"style": "lengths"}, {"style": "series"}],
+     "steps": [
+       {"action": "session", "speed": 3,
+        "timer": {"minutes": 6, "finishPercent": 10, "intervals": [{"minutes": 1, "sound": "none"}, {"minutes": 0, "sound": "none"}, {"minutes": 0, "sound": "none"}]}}
+     ]},
+    {"action": "session", "speed": 4,
+     "timer": {"minutes": 20, "finishPercent": 5, "intervals": [{"minutes": 5, "sound": "none"}, {"minutes": 0, "sound": "none"}, {"minutes": 0, "sound": "none"}]}},
+    {"action": "session"}
+  ]
+}
