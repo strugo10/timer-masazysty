@@ -273,7 +273,7 @@ final class BandMeasure: ObservableObject {
             let recorded = recorder.frames(from: start - 0.2, to: end)
             let buzzes = found(in: recorded)
             let list = buzzes.map { "\(ms($0.start - zero))+\(ms($0.length))" }.joined(separator: " ")
-            log("\(name); \(disturbance.map { "ZAKŁÓCONE \($0.rawValue)" } ?? "czysto"); \(buzzes.count): \(list); \(trace(recorded))")
+            log("\(name); \(disturbance.map { "ZAKŁÓCONE \($0.rawValue)" } ?? "czysto"); \(buzzes.count): \(list)\(endings(link.plays.last)); \(trace(recorded))")
             if disturbance == nil || attempt == repeats { return Trial(buzzes: buzzes, frames: calibration.flatMap { recorded[$0.channel] } ?? [], end: end, disturbance: disturbance) }
             beep([600])
             try await pause(0.5)
@@ -596,6 +596,12 @@ final class BandMeasure: ObservableObject {
             + (result.noisy ? "zagłuszone" : result.good ? "dobrze" : "źle")
     }
 
+    /// Kiedy opaska potwierdziła koniec każdego elementu.
+    private func endings(_ play: BandLink.Play?) -> String {
+        guard let play, !play.ends.isEmpty else { return "" }
+        return "; koniec po " + zip(play.starts, play.ends).map { String(ms($1 - $0)) }.joined(separator: ",")
+    }
+
     /// Opaska potwierdziła polecenia, a milczała: do logu trafia jej bateria.
     private func checkSilence(_ buzzes: [Buzz]) async {
         guard buzzes.isEmpty else { return }
@@ -712,7 +718,7 @@ final class BandMeasure: ObservableObject {
             let list = extras.map { "\(ms($0.start - zero))+\(ms($0.length))" }.joined(separator: " ")
             log("\(names[index]) [\(play.beats.map(\.code).joined(separator: ","))]; opóźnienie \(ms(zero - dates[index])); "
                 + "\(disturbance.map { "ZAKŁÓCONE \($0.rawValue)" } ?? describe(result))\(extras.isEmpty ? "" : "; DODATKOWE \(list)"); "
-                + "\(buzzes.map { "\(ms($0.start - zero))+\(ms($0.length))" }.joined(separator: " "))"
+                + "\(buzzes.map { "\(ms($0.start - zero))+\(ms($0.length))" }.joined(separator: " "))\(endings(play))"
                 // Przebieg tylko wtedy, gdy jest co wyjaśniać.
                 + (clean ? "" : "; od \(ms(from - zero)) \(trace(recorded))"))
             from = to

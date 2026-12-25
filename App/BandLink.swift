@@ -74,6 +74,8 @@ final class BandLink: NSObject, ObservableObject {
     struct Play {
         let beats: [BandBeat]
         var starts: [Double]
+        /// Kiedy opaska potwierdziła koniec każdego elementu.
+        var ends: [Double] = []
     }
 
     /// Wszystko, co opaska miała zagrać, do porównania z tym, co zagrała.
@@ -207,6 +209,7 @@ final class BandLink: NSObject, ObservableObject {
         }
         if Task.isCancelled { return false }
         guard await confirmed({ $0.end(trigger) }) else { return false }
+        plays[plays.count - 1].ends.append(confirmedAt)
         // Opaska zdarza się pominąć koniec i bzyka dalej, więc dostaje go dwa razy.
         return trigger == .notification ? true : await confirmed { $0.end(.call) }
     }
@@ -214,8 +217,8 @@ final class BandLink: NSObject, ObservableObject {
     /// Po tylu sekundach ciszy opaska może już spać; po pięciu zdarzało się to w pomiarach.
     private static let restTime = 3.0
 
-    /// Dopiero głęboko uśpiona opaska przyjmuje budzące połączenie po cichu. Wcześniej bzyknęłaby, więc dostaje samo pytanie.
-    private static let deepRest = 10.0
+    /// Dopiero uśpiona opaska przyjmuje budzące połączenie po cichu. Wcześniej bzyknęłaby, więc dostaje samo pytanie, które śpiącej nie budzi.
+    private static let deepRest = 5.0
 
     private func wakeIfNeeded(_ way: BandWake) async {
         let rest = Date().timeIntervalSince(lastActivity)

@@ -212,10 +212,13 @@ struct BandTiming: Codable, Equatable {
     /// Opaska odbiera polecenia tylko co 360 ms, licząc od potwierdzenia początku, więc koniec celuje w taką chwilę.
     func length(buzzes: Int) -> Int {
         let quiet = first + period * (buzzes - 1) + buzz, next = first + period * buzzes
-        let moments = stride(from: Self.listening, to: next, by: Self.listening).map { ($0, min($0 - quiet, next - $0)) }
-        if let best = moments.max(by: { $0.1 < $1.1 }), best.1 >= 40 { return best.0 - Self.listening / 2 }
-        return max(100, first + period * (buzzes - 1) + (period + buzz) / 2 - lag)
+        let wanted = (quiet + next) / 2 - Self.reaction
+        let moments = stride(from: Self.listening, through: max(next, Self.listening), by: Self.listening)
+        return (moments.min { abs($0 - wanted) < abs($1 - wanted) } ?? Self.listening) - Self.listening / 2
     }
+
+    /// Od odebrania końca do ucichnięcia silnika mija jeszcze około ćwierć sekundy.
+    static let reaction = 250
 
     /// Co ile milisekund opaska odbiera polecenia.
     static let listening = 360
@@ -315,6 +318,13 @@ enum VibrationAnalysis {
                        timing: BandTiming, loudness: Double) -> [Buzz] {
         buzzes.filter { buzz in
             let middle = (buzz.start + buzz.end) / 2
+            // Początek następnego bzyknięcia, ucięty dopiero przez spóźniony koniec. Bywa cichy, ale czuć go na ręce.
+            if zip(beats, starts).contains(where: { beat, start in
+                guard case .buzzes(let count) = beat else { return false }
+                let next = start + Double(timing.first + timing.period * count) / 1000 - 0.2
+                return buzz.start >= next && buzz.start < next + 0.6
+                    && !starts.contains { $0 > start && $0 - 0.05 <= buzz.start }
+            }) { return true }
             if zip(beats, starts).contains(where: { middle > $1 - 0.1 && middle < $1 + $0.end(timing) }) { return false }
             return percentile(frames.filter { $0.time >= buzz.start && $0.time <= buzz.end }.map(\.value), 0.5) >= loudness
         }

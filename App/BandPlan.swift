@@ -137,12 +137,13 @@ enum BandBeat: Equatable {
 
 /// Jak zapisać minuty wibracją.
 enum BandStyle: String, CaseIterable, Codable {
-    case series, lengths
+    case mixed, series, lengths
 
     var name: String {
         switch self {
+        case .mixed: "Stuknięcie i serie"
         case .series: "Serie bzyknięć"
-        case .lengths: "Trzy długości"
+        case .lengths: "Trzy długości, niepewne"
         }
     }
 }
@@ -167,21 +168,28 @@ enum BandPlan {
             case (.lengths, .five): .long(BandSettings.middleWave)
             case (.lengths, .hour): .long(length * 2)
             case (.lengths, .ten): .long(length)
-            case (.lengths, .minute): .short
+            case (.lengths, .minute), (.mixed, .minute): .short
+            case (.mixed, .five): .buzzes(2)
+            case (.mixed, .ten): .buzzes(settings.longBuzzes ?? 5)
+            case (.mixed, .hour): .buzzes(12)
             }
         }
     }
 
     /// Pary, żeby nie pomylić finiszu z interwałem.
     static func finish(_ settings: BandSettings) -> [BandBeat] {
-        settings.style == .lengths
+        // Pojedyncza para to pięć minut.
+        if settings.style == .mixed { return Array(repeating: .buzzes(2), count: max(2, settings.finishCount)) }
+        return settings.style == .lengths
             ? Array(repeating: .long(BandSettings.middleWave), count: settings.finishCount * 2)
             : Array(repeating: .buzzes(2), count: settings.finishCount)
     }
 
     static func end(_ settings: BandSettings) -> [BandBeat] {
+        // Jeden długi dzwonek nie pomyli się z dziesiątkami.
+        if settings.style == .mixed { return [.buzzes(settings.endCount * (settings.endBuzzes ?? 6))] }
         // Długie na koniec są o sekundę dłuższe, żeby nie pomylić ich z dziesiątkami.
-        Array(repeating: settings.style == .lengths ? .long((settings.longWave ?? 2000) + 1000) : .buzzes(settings.endBuzzes ?? 4),
+        return Array(repeating: settings.style == .lengths ? .long((settings.longWave ?? 2000) + 1000) : .buzzes(settings.endBuzzes ?? 4),
               count: settings.endCount)
     }
 

@@ -13,7 +13,7 @@ Timer na iPhone'a dla masażysty, projektowany pod VoiceOver. Wymaga iOS 26.1 lu
 Przycisk „Opaska” na ekranie głównym.
 
 - Przez powiadomienia, z opaskami dowolnej firmy, które pokazują powiadomienia z iPhone'a. Ustawia się liczbę wibracji i odstęp między nimi, a próby odtwarzają cały sygnał.
-- Zaawansowane, bezpośrednio przez Bluetooth, dla opasek Xiaomi z usługą FE95 (sprawdzone na Redmi Band Pro). Sygnały zapisuje się seriami bzyknięć albo trzema długościami wibracji. Wymaga klucza opaski, który aplikacja znajduje w folderze Mi Fitness w Plikach iPhone'a albo przyjmuje ze schowka. Protokół odtworzono na podstawie projektu Gadgetbridge.
+- Zaawansowane, bezpośrednio przez Bluetooth, dla opasek Xiaomi z usługą FE95 (sprawdzone na Redmi Band Pro). Sygnały zapisuje się krótkim stuknięciem i seriami bzyknięć. Wymaga klucza opaski, który aplikacja znajduje w folderze Mi Fitness w Plikach iPhone'a albo przyjmuje ze schowka. Protokół odtworzono na podstawie projektu Gadgetbridge.
 - Pomiary i testy: iPhone położony na opasce liczy jej bzyknięcia mikrofonem i czujnikiem ruchu, sam ustala rytm i wysyła wyniki jako zgłoszenie. Zegar można przyspieszyć do 5 razy.
 - Czynność „Test” przy timerze na ekranie głównym wykonuje plan z pliku `plan.json` w gałęzi `testy`, wybiera najlepsze ustawienia opaski i wysyła wyniki. Zmiana planu nie wymaga nowej wersji aplikacji.
 - Rozpoczęcie i wznowienie sesji opaska potwierdza jedną wibracją.

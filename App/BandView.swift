@@ -71,12 +71,12 @@ struct BandView: View {
             if settings.style == .lengths {
                 ChoiceRow(title: "Długa wibracja", options: BandSettings.longWaves, selection: value(\.longWave, 2000), text: Self.seconds)
             } else {
-                ChoiceRow(title: "Bzyknięcia na dziesięć minut", options: BandSettings.buzzCounts, selection: value(\.longBuzzes, 3)) { "\($0)" }
+                ChoiceRow(title: "Bzyknięcia na dziesięć minut", options: BandSettings.buzzCounts, selection: value(\.longBuzzes, settings.style == .mixed ? 5 : 3)) { "\($0)" }
             }
             ChoiceRow(title: "Pary na finisz", options: BandSettings.counts, selection: $settings.finishCount) { "\($0)" }
-            ChoiceRow(title: settings.style == .lengths ? "Długie wibracje na koniec" : "Serie na koniec", options: BandSettings.counts, selection: $settings.endCount) { "\($0)" }
+            ChoiceRow(title: settings.style == .lengths ? "Długie wibracje na koniec" : settings.style == .mixed ? "Długość dzwonka na koniec, serie" : "Serie na koniec", options: BandSettings.counts, selection: $settings.endCount) { "\($0)" }
             if settings.style != .lengths {
-                ChoiceRow(title: "Bzyknięcia w serii na koniec", options: BandSettings.buzzCounts, selection: value(\.endBuzzes, 4)) { "\($0)" }
+                ChoiceRow(title: "Bzyknięcia w serii na koniec", options: BandSettings.buzzCounts, selection: value(\.endBuzzes, settings.style == .mixed ? 6 : 4)) { "\($0)" }
             }
             ChoiceRow(title: "Przerwa między elementami", options: BandSettings.pauses, selection: $settings.pause, text: Self.seconds)
         } header: {
@@ -84,6 +84,8 @@ struct BandView: View {
         } footer: {
             Text(settings.style == .lengths
                  ? "Dziesięć minut to długa wibracja, pięć średnia (0,7 s), a minuta krótka jak stuknięcie (0,1 s). 27 minut to dwie długie, średnia i dwie krótkie. Finisz to pary średnich, a koniec wibracje o sekundę dłuższe od długiej."
+                 : settings.style == .mixed
+                 ? "Minuta to krótkie stuknięcie, pięć minut dwa bzyknięcia, a dziesięć dłuższa seria. Finisz to co najmniej dwie pary bzyknięć, a koniec jeden długi dzwonek bez przerw."
                  : "Dziesięć minut to seria bzyknięć, a pięć minut i minuta to pojedyncze. 25 minut to dwie serie i jedno bzyknięcie.")
         }
         Section("Próby") {
