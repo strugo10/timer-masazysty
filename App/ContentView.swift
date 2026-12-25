@@ -13,6 +13,7 @@ struct ContentView: View {
     @State private var showingBand: Bool
     @State private var showingAdvanced: Bool
     @State private var showingMeasure: Bool
+    @State private var showingClock: Bool
     /// Pozycja z czasem na stronie ustawień.
     @AccessibilityFocusState private var settingsFocus: Int?
     @AccessibilityFocusState private var timerFocus: Int?
@@ -26,6 +27,7 @@ struct ContentView: View {
         _showingBand = State(initialValue: arguments.contains("-opaska"))
         _showingAdvanced = State(initialValue: arguments.contains("-zaawansowane"))
         _showingMeasure = State(initialValue: arguments.contains("-pomiar"))
+        _showingClock = State(initialValue: arguments.contains("-zegar"))
         if arguments.contains("-ustawienia") { _page = State(initialValue: 1) }
     }
 
@@ -37,7 +39,7 @@ struct ContentView: View {
                         .accessibilityAction(.escape) { page = Self.main }
                         .tag(index)
                 }
-                MainPage(page: $page, focus: $timerFocus).tag(Self.main)
+                MainPage(page: $page, clock: { showingClock = true }, focus: $timerFocus).tag(Self.main)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .navigationTitle(page == Self.main ? "tiny timer" : durationText(store.presets[page].minutes))
@@ -60,6 +62,7 @@ struct ContentView: View {
             .navigationDestination(isPresented: $showingGestures) { GestureMonitorView() }
             .navigationDestination(isPresented: $showingBand) { BandView() }
             .navigationDestination(isPresented: $showingAdvanced) { BandAdvancedView() }
+            .navigationDestination(isPresented: $showingClock) { ClockView() }
             .navigationDestination(isPresented: $showingMeasure) { BandMeasureView() }
             .navigationDestination(isPresented: Binding(get: { session.testRequest != nil }, set: { if !$0 { session.testRequest = nil } })) {
                 BandMeasureView(startsTest: true)
@@ -92,6 +95,7 @@ struct MainPage: View {
     @EnvironmentObject private var store: TimerStore
     @EnvironmentObject private var session: MassageSession
     @Binding var page: Int
+    let clock: () -> Void
     var focus: AccessibilityFocusState<Int?>.Binding
     @State private var confirmStop = false
     /// Timer, który ma zastąpić trwającą sesję.
@@ -108,24 +112,25 @@ struct MainPage: View {
                 TimerButton(index: index, start: { start(index) }, stop: { confirmStop = true }, settings: { page = index })
                     .accessibilityFocused(focus, equals: index)
             }
-            HStack(spacing: 12) {
-                Button {
-                    Task { await session.toggle(store.presets[store.selected], index: store.selected) }
-                } label: {
-                    Text(mainTitle).font(.title2.bold()).frame(maxWidth: .infinity, minHeight: 64)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Color(red: 0, green: 0.42, blue: 0.45))
-                .accessibilityLabel(session.running == nil
-                                    ? "Rozpocznij, \(spokenDuration(store.presets[store.selected].minutes))" : mainTitle)
-                if session.running != nil {
+            // Sesję zaczyna czynność timera albo stuknięcie dwa razy dwoma palcami.
+            if let running = session.running {
+                HStack(spacing: 12) {
+                    Button {
+                        Task { await session.toggle(store.presets[store.selected], index: store.selected) }
+                    } label: {
+                        Text(running.isPaused ? "Wznów" : "Wstrzymaj").font(.title2.bold()).frame(maxWidth: .infinity, minHeight: 64)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color(red: 0, green: 0.42, blue: 0.45))
                     Button(role: .destructive) { confirmStop = true } label: {
                         Text("Zakończ").font(.title2.bold()).frame(maxWidth: .infinity, minHeight: 64)
                     }
                     .buttonStyle(.bordered)
                 }
+                .disabled(session.isBusy)
+            } else {
+                ClockBar(settings: clock)
             }
-            .disabled(session.isBusy)
         }
         .padding()
         .confirmationDialog("Zakończyć sesję przed czasem?", isPresented: $confirmStop, titleVisibility: .visible) {
@@ -138,11 +143,6 @@ struct MainPage: View {
             Button("Zacznij \(durationText(store.presets[index].minutes))", role: .destructive) { run(index) }
             Button("Wróć", role: .cancel) {}
         }
-    }
-
-    private var mainTitle: String {
-        guard let running = session.running else { return "Rozpocznij \(durationText(store.presets[store.selected].minutes))" }
-        return running.isPaused ? "Wznów" : "Wstrzymaj"
     }
 
     private func start(_ index: Int) {

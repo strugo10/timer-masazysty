@@ -5,7 +5,7 @@ import UIKit
 /// Trwa, póki choć jedna funkcja jej potrzebuje.
 @MainActor
 enum KeepAlive {
-    enum Reason { case test, diagnostics, band }
+    enum Reason { case test, diagnostics, band, clock }
 
     /// Pomiar wibracji używa mikrofonu, więc nie wolno mu zmienić ustawień dźwięku.
     static var recording = false
@@ -99,13 +99,16 @@ final class SoundPlayer {
     }
 
     /// Odtwarza plik o nazwie używanej przez powiadomienia: utworzony przez aplikację albo z jej zasobów.
-    func play(file name: String) {
+    /// Zwraca długość dźwięku w sekundach.
+    @discardableResult
+    func play(file name: String, volume: Float = 1) -> Double {
         let created = SoundFolder.url.appendingPathComponent(name)
         if FileManager.default.fileExists(atPath: created.path) {
-            play(created)
-        } else {
-            play((name as NSString).deletingPathExtension)
+            play(created, volume: volume)
+        } else if let url = Bundle.main.url(forResource: (name as NSString).deletingPathExtension, withExtension: "wav") {
+            play(url, volume: volume)
         }
+        return player?.isPlaying == true ? player?.duration ?? 0 : 0
     }
 
     func stop() {
@@ -113,12 +116,13 @@ final class SoundPlayer {
         player = nil
     }
 
-    private func play(_ url: URL) {
+    private func play(_ url: URL, volume: Float = 1) {
         if !KeepAlive.isOn, !KeepAlive.recording {
             try? AVAudioSession.sharedInstance().setCategory(.ambient)
             try? AVAudioSession.sharedInstance().setActive(true)
         }
         player = try? AVAudioPlayer(contentsOf: url)
+        player?.volume = volume
         player?.play()
     }
 }

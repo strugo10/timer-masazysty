@@ -1,11 +1,11 @@
 import Foundation
 
-/// Pomoc do ekranów, pisana jak w Markdownie: „# ” to nagłówek, „- ” punkt, a reszta to akapity.
+/// Pomoc do ekranów, pisana jak w Markdownie: „# ” to nagłówek, „- ” punkt, „> ” link, a reszta to akapity.
 enum HelpPage: String, CaseIterable, Identifiable {
-    case main, timer, band, bluetooth, measure, gestures, gestureTest
+    case main, timer, clock, band, bluetooth, measure, gestures, gestureTest, signing
 
     enum Block: Equatable {
-        case heading(String), item(String), paragraph(String)
+        case heading(String), item(String), paragraph(String), link(String, URL)
     }
 
     var id: String { rawValue }
@@ -14,6 +14,8 @@ enum HelpPage: String, CaseIterable, Identifiable {
         switch self {
         case .main: "Pomoc: ekran główny"
         case .timer: "Pomoc: ustawienia timera"
+        case .clock: "Pomoc: gadający zegar"
+        case .signing: "Podpisywanie na iPhonie"
         case .band: "Pomoc: opaska"
         case .bluetooth: "Pomoc: sterowanie przez Bluetooth"
         case .measure: "Pomoc: pomiary i testy"
@@ -26,6 +28,9 @@ enum HelpPage: String, CaseIterable, Identifiable {
         text.split(separator: "\n").map { line in
             if line.hasPrefix("# ") { return .heading(String(line.dropFirst(2))) }
             if line.hasPrefix("- ") { return .item(String(line.dropFirst(2))) }
+            if line.hasPrefix("> "), let cut = line.range(of: " | "), let url = URL(string: String(line[cut.upperBound...])) {
+                return .link(String(line[line.index(line.startIndex, offsetBy: 2)..<cut.lowerBound]), url)
+            }
             return .paragraph(String(line))
         }
     }
@@ -36,14 +41,18 @@ enum HelpPage: String, CaseIterable, Identifiable {
             # Do czego służy ten ekran
             Są tu trzy timery. Każdy ma własny czas, interwały i dźwięki.
             # Jak zacząć sesję
-            - Stuknij timer, żeby go wybrać, a potem przycisk Rozpocznij.
-            - Możesz też stuknąć ekran dwa razy dwoma palcami. Ten sam gest wstrzymuje i wznawia sesję.
+            - Z VoiceOverem machnij na timerze do czynności Rozpocznij i stuknij dwukrotnie.
+            - Możesz też wybrać timer i stuknąć ekran dwa razy dwoma palcami. Ten sam gest wstrzymuje i wznawia sesję.
+            - Bez VoiceOvera przytrzymaj timer i wybierz Rozpocznij.
             # Czynności timera
             Machnij na timerze w górę lub w dół, żeby wybrać czynność, i stuknij dwukrotnie.
             - Rozpocznij: wybiera timer i od razu zaczyna sesję.
             - Ustawienia timera: czas, interwały, finisz i dźwięki.
             - Test: automatyczne sprawdzenie wibracji opaski. Jest dostępny przy sterowaniu przez Bluetooth.
             - Wstrzymaj i Zakończ: podczas sesji.
+            # Dół ekranu
+            - Gadający zegar: podaje pełne godziny i kwadranse. Jedno stuknięcie włącza go lub wyłącza. W czynnościach są też Podaj godzinę i Ustawienia zegara.
+            - Podczas sesji są tam przyciski Wstrzymaj i Zakończ.
             # Przyciski na górze
             - Opaska: wibracje na opasce lub zegarku.
             - Gesty: diagnostyka gestów wykonywanych telefonem.
@@ -65,6 +74,76 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Alarm systemowy dzwoni, dopóki go nie wyłączysz.
             # Nie wygaszaj ekranu
             Ekran zostaje włączony przez całą sesję. Zużywa to więcej baterii.
+            """
+        case .clock: """
+            # Do czego służy zegar
+            Podaje pełne godziny i kwadranse: głosem, dźwiękiem albo wibracją opaski. Działa w tle i na zablokowanym ekranie.
+            # Kiedy się odzywa
+            - Pełne godziny i kwadranse włącza się osobno.
+            - Od godziny i Do godziny wyznaczają porę dnia. Ostatnia godzina też jest podawana. Dwie jednakowe wartości oznaczają całą dobę.
+            - Podczas sesji timera zegar milczy, chyba że włączysz Także podczas sesji timera. Opaska należy wtedy do timera.
+            - Podczas rozmowy telefonicznej nie ma głosu ani dźwięku.
+            - Zegar słychać też w trybie cichym. Żeby milczał, wybierz tylko wibrację opaski albo go wyłącz.
+            # Głos
+            - Na liście są polskie głosy zainstalowane w iPhonie. Nowe pobiera się w Ustawieniach: Dostępność, VoiceOver, Mowa. Głosów Siri iOS aplikacjom nie udostępnia.
+            - Prędkość 70 procent to ustawienie domyślne.
+            - Zmiana ustawienia odtwarza próbkę, a podwójne stuknięcie ją powtarza.
+            # Dźwięki
+            - Kwadranse mają coraz dłuższą melodię: jeden, dwa lub trzy powtórzenia.
+            - Pełna godzina ma własną melodię, a po niej tyle uderzeń, która jest godzina. Uderzenia można wyłączyć.
+            # Wibracje opaski
+            Godziny są liczone od 1 do 12, tak samo jak minuty w timerze.
+            - Najpierw piątki: wibracja na pięć minut oznacza pięć godzin.
+            - Potem jedynki: wibracja na minutę oznacza jedną godzinę.
+            - Przykład: siódma to jedna piątka i dwie jedynki.
+            - Kwadrans zaczyna się od stuknięcia. Jedno bzyknięcie to kwadrans po, dwa to wpół do, trzy to za kwadrans.
+            Rodzaj wibracji na minutę i pięć minut zmienia się na ekranie Opaska.
+            # Żeby zegar nie milkł
+            - Nie zamykaj tiny timer w przełączniku aplikacji. Jeśli iOS zamknie aplikację, przez kilka godzin zapowiedzi przychodzą jako powiadomienia.
+            - Po ponownym uruchomieniu iPhone'a otwórz aplikację.
+            - Czuwanie w tle zużywa trochę baterii.
+            """
+        case .signing: """
+            # Najważniejsze
+            Aplikacje podpisane darmowym kontem Apple działają 7 dni. Potem trzeba je odświeżyć. Robi to SideInstaller na iPhonie, bez komputera.
+            - tiny timer: ta aplikacja.
+            - SideInstaller: podpisuje, instaluje i odświeża.
+            - WireGuard z tunelem Loopback: wewnętrzne połączenie, przez które iPhone instaluje aplikacje sam na sobie.
+            # Odświeżanie co 5 lub 6 dni
+            - Włącz Wi-Fi i wyłącz inne VPN-y.
+            - W WireGuard włącz Loopback.
+            - Otwórz SideInstaller i kartę My apps.
+            - Wybierz Refresh all i poczekaj do końca, nie wychodząc z aplikacji.
+            - Na liście powinny być tiny timer i SideInstaller, a przy nich nowa data ważności.
+            # Nowa wersja tiny timer
+            - Pobierz plik poniższym linkiem. Trafi do Plików, do folderu Pobrane.
+            - Włącz Loopback w WireGuard i otwórz SideInstaller.
+            - Na karcie Install wybierz Custom .ipa i wskaż tiny-timer.ipa.
+            - Uruchom instalację i poczekaj na Installed, 100%.
+            - Nie usuwaj starej wersji. Nowa ją zastąpi i zachowa ustawienia.
+            - Numer wersji jest na początku pomocy na ekranie głównym.
+            > Pobierz tiny timer | https://github.com/strugo10/timer-masazysty/releases/download/najnowsza/tiny-timer.ipa
+            # Nowa wersja SideInstaller
+            Pobierz plik i zainstaluj go tak samo, przez Custom .ipa. Aplikacja może się przy tym zamknąć, bo zastępuje samą siebie. Odczekaj minutę i otwórz ją ponownie.
+            > Pobierz SideInstaller | https://github.com/FrizzleM/SideInstaller/releases/latest/download/SideInstaller.ipa
+            # Pierwsza instalacja, od zera
+            - Na komputerze zainstaluj SideInstaller przez Sideloadly, swoim kontem Apple.
+            - Na iPhonie wejdź w Ustawienia, Ogólne, VPN i zarządzanie urządzeniem i zaufaj swojemu kontu.
+            - Wejdź w Ustawienia, Prywatność i ochrona, Tryb dewelopera i włącz go. iPhone uruchomi się ponownie.
+            - Zainstaluj WireGuard i pobierz plik Loopback.conf ze strony SideInstallera.
+            - W WireGuard wybierz plus, potem utworzenie z pliku, i wskaż Loopback.conf. Zezwól na dodanie VPN i włącz Loopback.
+            - W SideInstallerze zaloguj się tym samym kontem Apple.
+            - Gdy poprosi o parowanie, zapamiętaj kod. Wejdź w Ustawienia, Prywatność i ochrona, Tryb dewelopera, na samym dole wybierz Pair with SideInstaller i wpisz kod.
+            - Zainstaluj tiny timer, a potem sam SideInstaller, oba przez Custom .ipa.
+            > WireGuard w App Store | https://apps.apple.com/app/wireguard/id1441195209
+            > Plik Loopback.conf | https://sideinstaller.net/loopback.html
+            # Gdy coś nie działa
+            - Błąd -29004 przy logowaniu: to nie jest złe hasło. W ustawieniach SideInstallera wybierz serwer Anisette Auto, zainstaluj najnowszą wersję i poczekaj do trzech minut.
+            - Brak połączenia z iPhone'em: sprawdź Wi-Fi i Loopback.
+            - Za dużo aplikacji: darmowe konto pozwala na trzy. Usuń niepotrzebną.
+            - Aplikacja już się nie otwiera: jeśli SideInstaller działa, odśwież ją w My apps. Jeśli nie działa żadna, zainstaluj SideInstaller od nowa przez Sideloadly.
+            # Bezpieczeństwo
+            Pobieraj SideInstaller tylko z sideinstaller.net lub z podanego linku. Strona sideinstaller.com jest fałszywa.
             """
         case .band: """
             # Do czego służy ten ekran

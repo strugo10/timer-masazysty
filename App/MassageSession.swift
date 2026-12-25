@@ -64,6 +64,7 @@ final class MassageSession: NSObject, ObservableObject {
             if BandSettings.current.mode == .direct { BandSettings.current.mode = .notifications }
         }
         running = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(RunningSession.self, from: $0) }
+        ClockEngine.shared.sessionChanged(isRunning: running != nil)
         if let end = running?.end, end <= Date() { clear() } else { watchForEnd() }
     }
 
@@ -115,6 +116,7 @@ final class MassageSession: NSObject, ObservableObject {
         Task { await GitHubReport.flush() }
         if let end = running?.end, end <= Date() { clear() } else { watchForEnd() }
         ScreenAwake.set(.session, running?.end != nil && running?.preset.keepScreenOn == true)
+        ClockEngine.shared.restart()
         // Połączenie musi być gotowe, zanim zacznie się sesja.
         if BandSettings.current.mode == .direct { BandLink.shared.connect() }
         // Po ponownym uruchomieniu aplikacji w trakcie sesji.
@@ -424,6 +426,7 @@ final class MassageSession: NSObject, ObservableObject {
 
     private func save(_ session: RunningSession) {
         running = session
+        ClockEngine.shared.sessionChanged(isRunning: true)
         if let data = try? JSONEncoder().encode(session) { defaults.set(data, forKey: Self.key) }
     }
 
@@ -431,6 +434,7 @@ final class MassageSession: NSObject, ObservableObject {
         finishTask?.cancel()
         finishTask = nil
         running = nil
+        ClockEngine.shared.sessionChanged(isRunning: false)
         defaults.removeObject(forKey: Self.key)
         ScreenAwake.set(.session, false)
     }
@@ -444,7 +448,7 @@ extension MassageSession: UNUserNotificationCenterDelegate {
     ) async -> UNNotificationPresentationOptions {
         let request = notification.request
         // Przy otwartej aplikacji dźwięk i wibracje odtwarza ona sama.
-        if request.identifier.hasPrefix("pulse-") { return [] }
+        if request.identifier.hasPrefix("pulse-") || request.identifier.hasPrefix("clock-") { return [] }
         // Bez pokazania powiadomienia opaska by go nie dostała.
         if request.identifier.hasPrefix("band-") { return [.banner, .list] }
         if request.identifier == GestureMonitor.watchdogID { return [] }

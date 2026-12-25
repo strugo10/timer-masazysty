@@ -1,0 +1,195 @@
+import Foundation
+
+/// Ustawienia gadającego zegara.
+struct ClockSettings: Codable, Equatable {
+    enum Quarters: String, CaseIterable, Codable {
+        case none, half, all
+
+        var name: String {
+            switch self {
+            case .none: "Wyłączone"
+            case .half: "Tylko w połowie godziny"
+            case .all: "Co kwadrans"
+            }
+        }
+    }
+
+    enum Way: String, CaseIterable, Codable {
+        case voice, sounds, both, band
+
+        var name: String {
+            switch self {
+            case .voice: "Głos"
+            case .sounds: "Dźwięki"
+            case .both: "Dźwięk, a potem głos"
+            case .band: "Cisza, tylko wibracja opaski"
+            }
+        }
+    }
+
+    enum Style: String, CaseIterable, Codable {
+        case natural, digital
+
+        var name: String {
+            switch self {
+            case .natural: "Kwadrans po piętnastej"
+            case .digital: "Piętnasta 15"
+            }
+        }
+    }
+
+    var isOn = false
+    var hours = true
+    var quarters = Quarters.all
+    /// Pierwsza i ostatnia zapowiadana godzina. Równe oznaczają całą dobę.
+    var from = 7
+    var to = 22
+    var duringSession = false
+    var way = Way.voice
+    /// Identyfikator głosu iOS. Brak oznacza domyślny polski.
+    var voice: String?
+    /// Procent pełnej prędkości, jak w VoiceOverze.
+    var rate = 70
+    var style = Style.natural
+    var is24h = true
+    var sound = ClockSound.kominkowy
+    /// Po melodii tyle uderzeń, która jest godzina.
+    var strikes = true
+    var volume = 100
+    var band = true
+
+    static let rates = Array(stride(from: 20, through: 100, by: 5))
+    static let volumes = Array(stride(from: 10, through: 100, by: 10))
+
+    private static let key = "clock"
+
+    static var current: ClockSettings {
+        get {
+            // Pola dodane w nowszej wersji dostają wartości domyślne.
+            let saved = UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(JSONValue.self, from: $0) }
+            return JSONValue.merged(ClockSettings(), saved) ?? ClockSettings()
+        }
+        set {
+            if let data = try? JSONEncoder().encode(newValue) { UserDefaults.standard.set(data, forKey: key) }
+        }
+    }
+}
+
+/// Zestawy dźwięków zegara. Każdy ma melodię na kwadranse i na pełną godzinę oraz uderzenie, które liczy godziny.
+enum ClockSound: String, CaseIterable, Codable {
+    case kominkowy, kuranty, kukulka, kalimba, elektroniczny
+
+    var name: String {
+        switch self {
+        case .kominkowy: "Zegar kominkowy"
+        case .kuranty: "Kuranty z wieży"
+        case .kukulka: "Kukułka"
+        case .kalimba: "Kalimba"
+        case .elektroniczny: "Zegarek elektroniczny"
+        }
+    }
+
+    /// Kolejne pliki do sklejenia.
+    func parts(hour: Int, minute: Int, strikes: Bool) -> [String] {
+        guard minute / 15 == 0 else { return ["zegar-\(rawValue)-\(minute / 15)"] }
+        guard strikes else { return ["zegar-\(rawValue)-g"] }
+        let count = ClockPlan.hour12(hour)
+        return ["zegar-\(rawValue)-g"] + Array(repeating: "zegar-\(rawValue)-b", count: count - 1) + ["zegar-\(rawValue)-k"]
+    }
+
+    /// Tworzy plik dla odtwarzacza i powiadomienia, i zwraca jego nazwę.
+    func prepare(hour: Int, minute: Int, strikes: Bool) -> String? {
+        let parts = parts(hour: hour, minute: minute, strikes: strikes)
+        guard parts.count > 1 else { return parts[0] + ".wav" }
+        let name = "zegar-\(rawValue)-godzina-\(ClockPlan.hour12(hour)).wav"
+        if FileManager.default.fileExists(atPath: SoundFolder.url.appendingPathComponent(name).path) { return name }
+        let files = parts.compactMap { part in
+            Bundle.main.url(forResource: part, withExtension: "wav").flatMap { try? Data(contentsOf: $0) }
+        }
+        guard files.count == parts.count, let joined = Wav.joined(files) else { return nil }
+        return SoundFolder.save(joined, as: name) ? name : nil
+    }
+}
+
+/// Kiedy zegar się odzywa i co wtedy mówi.
+enum ClockPlan {
+    struct Slot: Equatable {
+        let date: Date
+        let hour: Int
+        let minute: Int
+    }
+
+    static func hour12(_ hour: Int) -> Int { hour % 12 == 0 ? 12 : hour % 12 }
+
+    static func isActive(hour: Int, minute: Int, _ settings: ClockSettings) -> Bool {
+        switch minute {
+        case 0: guard settings.hours else { return false }
+        case 30: guard settings.quarters != .none else { return false }
+        default: guard settings.quarters == .all else { return false }
+        }
+        let now = hour * 60 + minute, from = settings.from * 60, to = settings.to * 60
+        if from == to { return true }
+        return from < to ? (from...to).contains(now) : now >= from || now <= to
+    }
+
+    /// Najbliższe zapowiedzi po podanej chwili.
+    static func slots(after date: Date, count: Int, _ settings: ClockSettings, calendar: Calendar = .current) -> [Slot] {
+        var slots: [Slot] = []
+        // Strefy czasowe różnią się o wielokrotność kwadransa.
+        var time = (date.timeIntervalSince1970 / 900).rounded(.down) * 900
+        for _ in 0..<96 * 2 where slots.count < count {
+            time += 900
+            let next = Date(timeIntervalSince1970: time)
+            let parts = calendar.dateComponents([.hour, .minute], from: next)
+            guard let hour = parts.hour, let minute = parts.minute, isActive(hour: hour, minute: minute, settings) else { continue }
+            slots.append(Slot(date: next, hour: hour, minute: minute))
+        }
+        return slots
+    }
+
+    // MARK: Mowa
+
+    private static let names = [
+        "zerowa", "pierwsza", "druga", "trzecia", "czwarta", "piąta", "szósta", "siódma", "ósma", "dziewiąta", "dziesiąta",
+        "jedenasta", "dwunasta", "trzynasta", "czternasta", "piętnasta", "szesnasta", "siedemnasta", "osiemnasta", "dziewiętnasta",
+        "dwudziesta", "dwudziesta pierwsza", "dwudziesta druga", "dwudziesta trzecia"
+    ]
+
+    /// Np. piętnasta albo trzecia.
+    static func name(_ hour: Int, is24h: Bool) -> String { names[is24h ? hour % 24 : hour12(hour)] }
+
+    /// Np. po piętnastej, do drugiej.
+    static func inflected(_ hour: Int, is24h: Bool) -> String {
+        name(hour, is24h: is24h).split(separator: " ").map { word -> String in
+            String(word.dropLast()) + (word.hasSuffix("ga") ? "iej" : "ej")
+        }.joined(separator: " ")
+    }
+
+    static func text(hour: Int, minute: Int, _ settings: ClockSettings) -> String {
+        let is24h = settings.is24h
+        if minute == 0 { return hour == 0 ? "Północ" : "Godzina \(name(hour, is24h: is24h))" }
+        if settings.style == .natural {
+            let next = (hour + 1) % 24
+            switch minute {
+            case 15: return "Kwadrans po \(hour == 0 ? "północy" : inflected(hour, is24h: is24h))"
+            case 30: return "Wpół do \(next == 0 ? "północy" : inflected(next, is24h: is24h))"
+            case 45: return "Za kwadrans \(next == 0 ? "północ" : name(next, is24h: is24h))"
+            default: break
+            }
+        }
+        let start = hour == 0 ? "zero" : name(hour, is24h: is24h)
+        return start.prefix(1).uppercased() + start.dropFirst() + (minute < 10 ? " zero \(minute)" : " \(minute)")
+    }
+
+    static func digits(hour: Int, minute: Int) -> String { "\(hour):\(minute < 10 ? "0" : "")\(minute)" }
+
+    // MARK: Opaska
+
+    /// Godzina jest zapisana jak minuty w timerze: piątki, a potem jedynki, w zegarze 12-godzinnym.
+    /// Kwadrans to stuknięcie i tyle bzyknięć, który to kwadrans. Godzina nigdy się tak nie układa.
+    static func beats(hour: Int, minute: Int, _ settings: BandSettings) -> [BandBeat] {
+        if minute >= 15 { return [.short, .buzzes(minute / 15)] }
+        let hour = hour12(hour)
+        return BandPlan.signal(Array(repeating: .five, count: hour / 5) + Array(repeating: .minute, count: hour % 5), settings)
+    }
+}

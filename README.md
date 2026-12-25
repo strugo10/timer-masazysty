@@ -8,6 +8,10 @@ Timer na iPhone'a dla masażysty, projektowany pod VoiceOver. Wymaga iOS 26.1 lu
 - Działa przy zablokowanym ekranie. Wtedy wszystkie wibracje są jednakowe, bo tak działają powiadomienia iOS, a pełny sygnał przekazuje dźwięk.
 - Przesunięcie trzema palcami w prawo otwiera ustawienia kolejnych timerów, a potarcie dwoma palcami wraca na ekran główny.
 
+## Gadający zegar
+
+Przycisk na dole ekranu głównego. Podaje pełne godziny i kwadranse głosem, jednym z pięciu zestawów dźwięków albo wibracją opaski, w wybranej porze dnia. Dźwięki powstały dla tej aplikacji, a kuranty grają tradycyjną melodię z XVIII wieku. Zapis godzin na opasce jest własny: piątki i jedynki, jak minuty w timerze, a kwadrans zaczyna się od stuknięcia.
+
 ## Opaska lub zegarek
 
 Przycisk „Opaska” na ekranie głównym.
@@ -25,7 +29,7 @@ Przycisk „Opaska” na ekranie głównym.
 2. Podłącz iPhone'a kablem, otwórz Sideloadly, wskaż plik i podaj swoje Apple ID.
 3. Na iPhonie zaufaj swojemu Apple ID (Ustawienia, Ogólne, VPN i zarządzanie urządzeniem) i włącz Tryb dewelopera (Ustawienia, Prywatność i ochrona).
 
-Z darmowym Apple ID podpis trzeba odnawiać co 7 dni.
+Z darmowym Apple ID podpis trzeba odnawiać co 7 dni. Jak robić to na samym iPhonie, opisuje pomoc na ekranie głównym aplikacji.
 
 ## Gesty
 

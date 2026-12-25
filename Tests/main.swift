@@ -413,11 +413,47 @@ check(TestPlan.beats("k,d700,3") == [.short, .long(700), .buzzes(3)] && TestPlan
 check(JSONValue.merged(three, .object(["fiveBuzzes": .empty, "pause": .number(900)])).map { $0.fiveBuzzes == nil && $0.pause == 900 && $0.endCount == 3 } == true, "zmiana ustawień z planu")
 check(TestScore(good: 5, total: 6).isBetter(than: TestScore(good: 5, total: 6, extras: 2)), "porównanie wyników")
 
+// Gadający zegar.
+var clock = ClockSettings()
+func spoken(_ hour: Int, _ minute: Int) -> String { ClockPlan.text(hour: hour, minute: minute, clock) }
+check([spoken(15, 0), spoken(15, 15), spoken(15, 30), spoken(14, 45)] ==
+      ["Godzina piętnasta", "Kwadrans po piętnastej", "Wpół do szesnastej", "Za kwadrans piętnasta"], "zegar mówi")
+check([spoken(0, 0), spoken(0, 15), spoken(23, 30), spoken(23, 45), spoken(2, 15), spoken(22, 30), spoken(15, 7)] ==
+      ["Północ", "Kwadrans po północy", "Wpół do północy", "Za kwadrans północ", "Kwadrans po drugiej", "Wpół do dwudziestej trzeciej",
+       "Piętnasta zero 7"], "zegar mówi, wyjątki")
+clock.is24h = false
+clock.style = .digital
+check(spoken(15, 45) == "Trzecia 45" && spoken(12, 0) == "Godzina dwunasta", "zegar 12-godzinny")
+var warsaw = Calendar(identifier: .gregorian)
+warsaw.timeZone = TimeZone(identifier: "Europe/Warsaw")!
+let evening = warsaw.date(from: DateComponents(year: 2026, month: 12, day: 25, hour: 21, minute: 45))!
+func times(_ settings: ClockSettings, _ count: Int) -> [String] {
+    ClockPlan.slots(after: evening, count: count, settings, calendar: warsaw).map { ClockPlan.digits(hour: $0.hour, minute: $0.minute) }
+}
+check(times(ClockSettings(), 3) == ["22:00", "7:00", "7:15"], "pora dnia zegara")
+clock.quarters = .half
+clock.from = 22
+clock.to = 6
+check(times(clock, 3) == ["22:00", "22:30", "23:00"] && !ClockPlan.isActive(hour: 6, minute: 30, clock), "zegar przez północ")
+clock.hours = false
+clock.quarters = .none
+check(times(clock, 1).isEmpty, "zegar bez godzin")
+check(ClockPlan.beats(hour: 19, minute: 0, band) == [.buzzes(2), .short, .short] && ClockPlan.beats(hour: 0, minute: 0, band) == [.buzzes(2), .buzzes(2), .short, .short]
+      && ClockPlan.beats(hour: 7, minute: 45, band) == [.short, .buzzes(3)], "zegar na opasce")
+for sound in ClockSound.allCases {
+    for (hour, minute) in [(12, 0), (1, 0), (7, 15), (7, 30), (7, 45)] {
+        let files = sound.parts(hour: hour, minute: minute, strikes: true).compactMap { FileManager.default.contents(atPath: "App/Sounds/\($0).wav") }
+        let joined = Wav.joined(files)
+        check(files.count == (minute == 0 ? hour + 1 : 1) && joined.map { Wav.seconds($0) < 29 } == true, "dźwięk zegara \(sound.rawValue) \(hour):\(minute)")
+    }
+}
+check(JSONValue.merged(ClockSettings(), .object(["rate": .number(50)])).map { $0.rate == 50 && $0.from == 7 } == true, "zapis zegara")
+
 // Pomoc.
 check(HelpPage.allCases.allSatisfy { page in
     guard case .heading? = page.blocks.first, page.blocks.count > 4 else { return false }
     return !page.blocks.contains { block in
-        switch block { case .heading(let text), .item(let text), .paragraph(let text): text.isEmpty || text.hasPrefix("#") || text.hasPrefix("-") || text.hasPrefix(" ") }
+        switch block { case .link(let title, let url): title.isEmpty || url.scheme != "https"; case .heading(let text), .item(let text), .paragraph(let text): text.isEmpty || text.hasPrefix("#") || text.hasPrefix(">") || text.hasPrefix("-") || text.hasPrefix(" ") }
     }
 }, "pomoc z nagłówkami")
 

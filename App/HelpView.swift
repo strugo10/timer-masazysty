@@ -5,6 +5,20 @@ struct HelpView: View {
     @Environment(\.dismiss) private var dismiss
     let page: HelpPage
 
+    var body: some View {
+        NavigationStack {
+            HelpContent(page: page)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Zamknij") { dismiss() } }
+                }
+        }
+        .accessibilityAction(.escape) { dismiss() }
+    }
+}
+
+private struct HelpContent: View {
+    let page: HelpPage
+
     /// Np. 3.6 (24).
     private static let version: String = {
         let info = Bundle.main.infoDictionary
@@ -12,37 +26,34 @@ struct HelpView: View {
     }()
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if page == .main {
-                        Text("Wersja aplikacji").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                        Text("tiny timer \(Self.version)")
-                    }
-                    ForEach(Array(page.blocks.enumerated()), id: \.offset) { _, block in
-                        switch block {
-                        case .heading(let text):
-                            Text(text).font(.title2.bold()).padding(.top, 12).accessibilityAddTraits(.isHeader)
-                        case .item(let text):
-                            HStack(alignment: .firstTextBaseline) {
-                                Text("•").accessibilityHidden(true)
-                                Text(text)
-                            }
-                        case .paragraph(let text):
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if page == .main {
+                    Text("Wersja aplikacji").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Text("tiny timer \(Self.version)")
+                    NavigationLink("Instrukcja podpisywania i odświeżania") { HelpContent(page: .signing) }
+                }
+                ForEach(Array(page.blocks.enumerated()), id: \.offset) { _, block in
+                    switch block {
+                    case .heading(let text):
+                        Text(text).font(.title2.bold()).padding(.top, 12).accessibilityAddTraits(.isHeader)
+                    case .item(let text):
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("•").accessibilityHidden(true)
                             Text(text)
                         }
+                    case .link(let title, let url):
+                        Link(title, destination: url)
+                    case .paragraph(let text):
+                        Text(text)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
             }
-            .navigationTitle(page.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Zamknij") { dismiss() } }
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
         }
-        .accessibilityAction(.escape) { dismiss() }
+        .navigationTitle(page.title)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
