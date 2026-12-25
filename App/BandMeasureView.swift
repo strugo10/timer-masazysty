@@ -19,11 +19,14 @@ struct BandMeasureView: View {
             Section {
                 LabeledContent("Stan", value: measure.status)
                 LabeledContent("Opaska", value: link.state.text)
+                if measure.ringing {
+                    Button("Wyłącz sygnał końca") { measure.stop() }
+                }
                 if measure.kind != nil {
                     Button("Zatrzymaj", role: .destructive) { measure.stop() }
                 }
             } footer: {
-                Text("Zdejmij opaskę, połóż ją na miękkim, na przykład na złożonym ręczniku, i połóż na niej iPhone'a. Zamknij Mi Fitness i wstrzymaj muzykę. Po uruchomieniu niczego nie trzeba dotykać. Gdy weźmiesz iPhone'a do ręki, pomiar się wstrzyma, a po odłożeniu sam ruszy dalej i powtórzy przerwaną próbę. Stuknięcie dwoma palcami dwa razy zatrzymuje lub powtarza ostatni pomiar.")
+                Text("Zdejmij opaskę, połóż ją na miękkim, na przykład na złożonym ręczniku, i połóż na niej iPhone'a. Zamknij Mi Fitness i wstrzymaj muzykę. Po uruchomieniu niczego nie trzeba dotykać. Gdy weźmiesz iPhone'a do ręki, pomiar się wstrzyma, a po odłożeniu sam ruszy dalej i powtórzy przerwaną próbę. Po zakończeniu gra powtarzana melodia, rosnąca, gdy się udało, a opadająca, gdy nie. Milknie, gdy podniesiesz iPhone'a lub w niego stukniesz, i wtedy słychać wynik. Stuknięcie dwoma palcami dwa razy zatrzymuje lub powtarza ostatni pomiar.")
             }
             Section {
                 button("Szukaj najlepszego miejsca", .place)

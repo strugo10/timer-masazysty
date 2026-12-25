@@ -68,7 +68,7 @@ jobs:
           xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/TinyTimer.app
           for EKRAN in start ustawienia opaska zaawansowane pomiar diagnostyka testGestow; do
             xcrun simctl launch "$ID" pl.strugo10.timermasazysty "-$EKRAN"
-            sleep 15
+            sleep 30
             xcrun simctl io "$ID" screenshot "ekran-$EKRAN.png"
             xcrun simctl spawn "$ID" launchctl list | grep timermasazysty
             xcrun simctl terminate "$ID" pl.strugo10.timermasazysty

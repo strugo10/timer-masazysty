@@ -36,6 +36,8 @@ final class BandMeasure: ObservableObject {
 
     @Published private(set) var kind: Kind?
     @Published private(set) var status = "Gotowy"
+    /// Gra sygnał końca, dopóki ktoś nie weźmie telefonu do ręki.
+    @Published private(set) var ringing = false
     /// Podsumowania dla użytkownika, od najnowszego.
     @Published private(set) var results: [String] = []
     @Published private(set) var lines: [String]
@@ -74,7 +76,7 @@ final class BandMeasure: ObservableObject {
     // MARK: Sterowanie
 
     func start(_ kind: Kind, preset: TimerPreset? = nil, speed: Double = 1) {
-        guard self.kind == nil else { return stop() }
+        guard self.kind == nil, !ringing else { return stop() }
         guard link.state == .ready else {
             link.connect()
             return speaker.say("Opaska nie jest połączona. \(link.state.text)")
@@ -85,7 +87,7 @@ final class BandMeasure: ObservableObject {
         ScreenAwake.set(.measure, true)
         GestureMonitor.shared.suspend()
         task = Task {
-            var message: String
+            var message: String, end = End.good
             do {
                 try await prepare(kind)
                 message = switch kind {
@@ -97,14 +99,58 @@ final class BandMeasure: ObservableObject {
                 }
             } catch let failure as Failure {
                 message = failure.text
+                end = .bad
             } catch {
                 message = "Przerwano"
+                end = .stopped
             }
             finish(message)
+            // Kto sam zatrzymał pomiar, ma telefon pod ręką.
+            if end != .stopped, !Task.isCancelled { await ring(good: end == .good) }
+            speaker.say(message)
+        }
+    }
+
+    private enum End { case good, bad, stopped }
+
+    /// Powtarza melodię, także w trybie cichym: rosnącą, gdy się udało, i opadającą, gdy nie.
+    /// Milknie po podniesieniu telefonu, stuknięciu, na przycisk albo po kwadransie.
+    private func ring(good: Bool) async {
+        ringing = true
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: .mixWithOthers)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        ScreenAwake.set(.measure, true)
+        _ = recorder.start(microphone: false)
+        player = try? AVAudioPlayer(data: Tone.wav(good ? [880, 1175, 1568, 0, 0, 0, 0, 0] : [784, 587, 440, 0, 0, 0, 0, 0], length: 0.22))
+        player?.numberOfLoops = -1
+        player?.play()
+        try? await Task.sleep(for: .seconds(1))
+        let began = VibrationRecorder.now, position = recorder.gravity()
+        while ringing, VibrationRecorder.now - began < 900 {
+            try? await Task.sleep(for: .milliseconds(200))
+            let now = VibrationRecorder.now
+            // Sam głośnik też lekko porusza telefonem, dlatego granice są wyższe niż w pomiarze.
+            let touch = recorder.disturbance(from: max(began, now - 0.5), to: now, rest: position, tapLimit: 0.4, moveLimit: 0.1)
+            if now - began > 0.6, touch == .moved || touch == .tapped { break }
+        }
+        player?.stop()
+        recorder.stop()
+        ringing = false
+        ScreenAwake.set(.measure, false)
+        restoreAudio()
+    }
+
+    private func restoreAudio() {
+        let audio = AVAudioSession.sharedInstance()
+        if KeepAlive.isOn {
+            try? audio.setCategory(.playback, mode: .default, options: .mixWithOthers)
+        } else {
+            try? audio.setCategory(.ambient, mode: .default)
         }
     }
 
     func stop() {
+        ringing = false
         guard kind != nil else { return }
         status = "Zatrzymuję"
         task?.cancel()
@@ -115,22 +161,14 @@ final class BandMeasure: ObservableObject {
         link.silence()
         recorder.stop()
         KeepAlive.recording = false
-        let audio = AVAudioSession.sharedInstance()
-        if KeepAlive.isOn {
-            try? audio.setCategory(.playback, mode: .default, options: .mixWithOthers)
-        } else {
-            try? audio.setCategory(.ambient, mode: .default)
-        }
+        restoreAudio()
         GestureMonitor.shared.unsuspend()
         ScreenAwake.set(.measure, false)
         kind = nil
-        task = nil
         status = message
         results.insert(message, at: 0)
         log("Wynik: \(message)")
         refreshURLs()
-        beep([900, 1200, 900])
-        speaker.say(message, after: 0.7)
     }
 
     private func prepare(_ kind: Kind) async throws {
