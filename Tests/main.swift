@@ -357,18 +357,34 @@ let measured = VibrationAnalysis.timing([callTrial(0), callTrial(0.05), callTria
 check(measured == BandTiming(first: 200, period: 750, buzz: 300, lag: 200), "zmierzony rytm")
 // Dwa bzyknięcia: drugie kończy się po 1250 ms, trzecie zaczyna po 1700, a koniec dociera 200 ms po wysłaniu.
 check(measured?.length(buzzes: 2) == 1275, "czas połączenia ze zmierzonego rytmu")
-// Odczyty z prawdziwej Redmi Band Pro: równe serie, a po ciszy opóźniony start i ucięte ostatnie bzyknięcia.
-func readings(_ text: String) -> [Buzz] {
-    text.split(separator: " ").map { item in
-        let parts = item.split(separator: "+").map { Double($0)! / 1000 }
-        return Buzz(start: parts[0], end: parts[0] + parts[1])
+// Serie w rytmie Redmi Band Pro z obcymi dźwiękami pomiędzy, jak w prawdziwych pomiarach.
+func seriesFrames(_ text: String, to end: Double = 8) -> [VibrationFrame] {
+    let loud = text.split(separator: " ").map { $0.split(separator: "+").map { Double($0)! / 1000 } }
+    return stride(from: -1.0, to: end, by: 0.01).map { t in
+        VibrationFrame(time: 100 + t, value: loud.contains { t >= $0[0] && t < $0[0] + $0[1] } ? 1 : 0.05)
     }
 }
-let steady = SeriesCheck(readings("1010+310 1790+310 2570+280 3760+310 4540+310 5320+310 6930+300"), series: [3, 3, 1], timing: .typical)
-check(steady.good && steady.counted == [3, 3, 1], "równe serie z opaski")
-let late = SeriesCheck(readings("643+320 1423+320 2203+150 4293+320 5073+320 5853+320 6633+140"), series: [3, 3], timing: .typical)
-check(!late.good && late.counted == [2, 3] && late.cut == 2, "ucięte serie z opaski")
-check(SeriesCheck(readings("174+310 954+310 1774+110"), series: [2], timing: .typical).error == 1, "początek nadmiarowego bzyknięcia")
+func reading(_ text: String, _ expected: Int) -> SeriesReading {
+    SeriesReading(seriesFrames(text), start: 100, limit: 105, expected: expected, timing: .typical, threshold: 0.3)
+}
+check(reading("66+320 846+320 1636+320", 3).good, "równa seria")
+let foreign = reading("-400+170 66+320 540+80 846+320 1636+320 2700+160 3896+300", 3)
+check(foreign.good && foreign.counted == 3, "obce dźwięki obok serii")
+check(reading("74+320 854+320 1500+460", 3).good, "obcy dźwięk zlany z bzyknięciem")
+let cutSeries = reading("40+320 820+320 1600+120", 2)
+check(!cutSeries.good && cutSeries.error == 1, "za długie połączenie")
+let lateSeries = reading("780+320 1560+320", 3)
+check(!lateSeries.good && lateSeries.counted == 2 && lateSeries.error == -1, "spóźniona seria")
+check(reading("0+2500", 3).noisy, "zagłuszona seria")
+check(reading("", 2).counted == 0, "milcząca opaska")
+
+var meter = ToneMeter(rate: 48000), quietMeter = meter
+func tone(_ meter: inout ToneMeter, _ loudness: Double) -> [[Double]] {
+    (0..<Int(48000 * 2)).map { Float(sin(2 * .pi * 300 * Double($0) / 48000) * loudness + Double.random(in: -0.002...0.002, using: &random)) }
+        .withUnsafeBufferPointer { meter.add($0, time: 0) }.map(\.levels)
+}
+let motor = ToneMeter.motor(silence: tone(&quietMeter, 0), signal: tone(&meter, 0.005))
+check(motor?.tone == 300, "ton silnika opaski")
 check(VibrationAnalysis.timing([callTrial(0)]) == nil, "za mało prób rytmu")
 check(Tone.wav([1000, 2000], length: 0.1).count == 44 + 4 * 4410, "ton potwierdzenia")
 

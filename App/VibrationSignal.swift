@@ -5,6 +5,8 @@ import Foundation
 /// Skąd pochodzi odczyt: z czujnika ruchu albo z jednego z pasm mikrofonu.
 enum VibrationChannel: String, CaseIterable, Codable {
     case motion, low, middle, high
+    /// Wąskie pasmo dokładnie na tonie silnika tej opaski, znalezionym przy ustawianiu czułości.
+    case tuned
 
     var name: String {
         switch self {
@@ -12,13 +14,14 @@ enum VibrationChannel: String, CaseIterable, Codable {
         case .low: "mikrofon, niskie tony"
         case .middle: "mikrofon, średnie tony"
         case .high: "mikrofon, wyższe tony"
+        case .tuned: "mikrofon dostrojony do opaski"
         }
     }
 
     /// Środek pasma w hercach. Silniki opasek drgają zwykle od 130 do 300 razy na sekundę.
     var center: Double? {
         switch self {
-        case .motion: nil
+        case .motion, .tuned: nil
         case .low: 150
         case .middle: 215
         case .high: 310
@@ -67,12 +70,12 @@ struct MicrophoneBands {
     private var bands: [Band]
     private var count = 0
 
-    init(rate: Double) {
+    init(rate: Double, tuned: Double? = nil) {
         self.rate = rate
         size = max(1, Int(rate * VibrationAnalysis.step))
         bands = VibrationChannel.allCases.compactMap { channel in
-            channel.center.map {
-                let filter = BandPass(center: $0, width: 2.5, rate: rate)
+            (channel == .tuned ? tuned : channel.center).map {
+                let filter = BandPass(center: $0, width: channel == .tuned ? 6 : 2.5, rate: rate)
                 return Band(channel: channel, first: filter, second: filter)
             }
         }
@@ -99,11 +102,64 @@ struct MicrophoneBands {
     }
 }
 
+/// Siła poszczególnych tonów co 50 ms, do znalezienia tonu silnika opaski.
+struct ToneMeter {
+    static let tones = Array(stride(from: 100.0, through: 1500, by: 20))
+
+    private let rate: Double
+    private let size: Int
+    private let factors: [Double]
+    private var older, newer: [Double]
+    private var count = 0
+
+    init(rate: Double) {
+        self.rate = rate
+        size = Int(rate * 0.05)
+        factors = Self.tones.map { 2 * cos(2 * .pi * $0 / rate) }
+        older = Array(repeating: 0, count: factors.count)
+        newer = older
+    }
+
+    mutating func add(_ samples: UnsafeBufferPointer<Float>, time: Double) -> [(time: Double, levels: [Double])] {
+        var output: [(time: Double, levels: [Double])] = []
+        for (position, sample) in samples.enumerated() {
+            for index in factors.indices {
+                let next = Double(sample) + factors[index] * newer[index] - older[index]
+                older[index] = newer[index]
+                newer[index] = next
+            }
+            count += 1
+            guard count == size else { continue }
+            let levels = factors.indices.map { index in
+                let power = newer[index] * newer[index] + older[index] * older[index] - factors[index] * newer[index] * older[index]
+                return max(0, power).squareRoot() / Double(size)
+            }
+            output.append((time + Double(position) / rate, levels))
+            for index in factors.indices { older[index] = 0; newer[index] = 0 }
+            count = 0
+        }
+        return output
+    }
+
+    /// Ton, który przy wibracji najbardziej wyrasta ponad ciszę, i przewaga wszystkich tonów w decybelach.
+    static func motor(silence: [[Double]], signal: [[Double]]) -> (tone: Double, gains: [Double])? {
+        guard silence.count > 20, signal.count > 20 else { return nil }
+        let gains = tones.indices.map { index -> Double in
+            let quiet = max(0.0000005, VibrationAnalysis.percentile(silence.map { $0[index] }, 0.95))
+            return 20 * log10(max(1, VibrationAnalysis.percentile(signal.map { $0[index] }, 0.85) / quiet))
+        }
+        guard let best = gains.indices.max(by: { gains[$0] < gains[$1] }), gains[best] > 3 else { return nil }
+        return (tones[best], gains)
+    }
+}
+
 /// Wynik ustawiania czułości.
 struct VibrationCalibration: Codable, Equatable {
     var channel: VibrationChannel
     var noise: Double
     var signal: Double
+    /// Ton silnika opaski w hercach.
+    var frequency: Double?
 
     /// Ile razy wibracja jest silniejsza od tła, w decybelach.
     var decibels: Double { 20 * log10(max(1, signal / noise)) }
@@ -156,25 +212,59 @@ struct BandTiming: Codable, Equatable {
     func length(buzzes: Int) -> Int { max(100, first + period * (buzzes - 1) + (period + buzz) / 2 - lag) }
 }
 
-/// Porównanie odczytu z tym, co miało zagrać.
-struct SeriesCheck: Equatable {
-    var good: Bool
-    /// Pełne bzyknięcia w kolejnych seriach.
-    var counted: [Int]
-    /// Bzyknięcia krótsze niż połowa zwykłej długości, czyli ucięte.
-    var cut: Int
-    /// Ile bzyknięć ponad oczekiwane; ujemne, gdy zabrakło.
-    var error: Int
+/// Odczyt jednej serii w miejscach, w których bzyknięcia powinny być. Dźwięki pomiędzy nimi nie mają znaczenia.
+struct SeriesReading: Equatable {
+    var expected: Int
+    var counted = 0
+    /// Bzyknięcie, które się zaczęło, ale nie trwało do końca.
+    var cut = false
+    /// Obcy dźwięk zagłusza przerwy, więc wynik jest niepewny.
+    var noisy = false
+    /// O ile milisekund seria zaczęła się inaczej niż zwykle.
+    var delay = 0
 
-    init(_ buzzes: [Buzz], series: [Int], timing: BandTiming) {
-        let half = Double(timing.buzz) / 2000
-        let full = buzzes.filter { $0.length >= half }, wanted = series.filter { $0 > 0 }
-        counted = VibrationAnalysis.groups(full, gap: Double(timing.period) * 1.45 / 1000).map(\.count)
-        cut = buzzes.count - full.count
-        good = counted == wanted && cut == 0
-        error = full.count - wanted.reduce(0, +)
-        // Ucięty początek następnego bzyknięcia to też za długa wibracja.
-        if error == 0, cut > 0 { error = 1 }
+    var good: Bool { counted == expected && !cut && !noisy }
+    /// Dodatni, gdy wibracja trwała za długo, ujemny, gdy za krótko.
+    var error: Int { noisy ? 0 : counted - expected + (cut && counted >= expected ? 1 : 0) }
+
+    /// `start` to potwierdzenie początku połączenia, `limit` początek następnej serii albo koniec nagrania.
+    init(_ frames: [VibrationFrame], start: Double, limit: Double, expected: Int, timing: BandTiming, threshold: Double) {
+        self.expected = expected
+        let period = Double(timing.period) / 1000, buzz = Double(timing.buzz) / 1000, first = start + Double(timing.first) / 1000
+        let part = VibrationAnalysis.smooth(frames.filter { $0.time >= start - 0.5 && $0.time <= limit })
+        // Suma od początku pozwala szybko policzyć, jaka część odcinka była głośna.
+        var sums = [0]
+        for frame in part { sums.append(sums[sums.count - 1] + (frame.value > threshold ? 1 : 0)) }
+        func index(_ time: Double) -> Int {
+            var low = 0, high = part.count
+            while low < high {
+                let middle = (low + high) / 2
+                if part[middle].time < time { low = middle + 1 } else { high = middle }
+            }
+            return low
+        }
+        func loud(_ from: Double, _ to: Double) -> Double {
+            let a = index(from), b = index(to)
+            return b > a ? Double(sums[b] - sums[a]) / Double(b - a) : 0
+        }
+        func slot(_ number: Int, _ shift: Double) -> Double { first + shift + Double(number) * period }
+        func body(_ begin: Double) -> Double { loud(begin + 0.04, begin + buzz - 0.04) }
+        func gap(_ begin: Double) -> Double { loud(begin + buzz + 0.07, min(limit, begin + period - 0.05)) }
+
+        var best = (score: -Double.infinity, shift: 0.0)
+        for shift in stride(from: -0.25, through: 0.95, by: 0.01) {
+            let score = (0..<expected).map { body(slot($0, shift)) - gap(slot($0, shift)) }.reduce(0, +) - abs(shift) * 0.1
+            if score > best.score { best = (score, shift) }
+        }
+        delay = Int((best.shift * 1000).rounded())
+        for number in 0..<expected + 2 {
+            let begin = slot(number, best.shift)
+            guard begin + buzz * 0.5 < limit else { break }
+            let level = body(begin), between = gap(begin)
+            // Bez cichej przerwy nie wiadomo, czy to bzyknięcie, czy obcy dźwięk.
+            if number < expected || level > 0.6, between > 0.6 { noisy = true }
+            if level >= 0.65 { counted += 1 } else if loud(begin, begin + 0.07) > 0.7 { cut = true }
+        }
     }
 }
 
@@ -243,7 +333,13 @@ enum VibrationAnalysis {
 
     /// Rytm z kilku długich połączeń. Nil, gdy bzyknięcia nie są regularne.
     static func timing(_ trials: [CallTrial]) -> BandTiming? {
-        let good = trials.filter { $0.buzzes.count >= 3 }
+        // Obce dźwięki zwykle mają inną długość niż bzyknięcia.
+        let usual = median(trials.flatMap { $0.buzzes.map(\.length) })
+        let good = trials.map { trial in
+            var trial = trial
+            trial.buzzes.removeAll { abs($0.length - usual) > usual * 0.35 }
+            return trial
+        }.filter { $0.buzzes.count >= 3 }
         guard good.count >= 2 else { return nil }
         let steps = good.flatMap { trial in zip(trial.buzzes.dropFirst(), trial.buzzes).map { $0.start - $1.start } }
         let period = median(steps)

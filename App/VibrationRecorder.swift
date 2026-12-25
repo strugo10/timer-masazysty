@@ -19,9 +19,17 @@ final class VibrationRecorder {
     private let lock = NSLock()
     private var frames: [VibrationChannel: [VibrationFrame]] = [:]
     private var motions: [Motion] = []
+    private var tones: [(time: Double, levels: [Double])] = []
+    private var tunedTo: Double?
     private let motion = CMMotionManager()
     private let queue = OperationQueue()
     private var engine: AVAudioEngine?
+
+    /// Ton silnika opaski, do którego dostraja się wąskie pasmo.
+    var tuned: Double? {
+        get { lock.withLock { tunedTo } }
+        set { lock.withLock { tunedTo = newValue; frames[.tuned] = nil } }
+    }
 
     static var now: Double { ProcessInfo.processInfo.systemUptime }
 
@@ -37,7 +45,7 @@ final class VibrationRecorder {
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil
-        lock.withLock { frames = [:]; motions = [] }
+        lock.withLock { frames = [:]; motions = []; tones = [] }
     }
 
     private func startMotion() {
@@ -64,11 +72,24 @@ final class VibrationRecorder {
         let engine = AVAudioEngine()
         let input = engine.inputNode, format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { return false }
-        var bands = MicrophoneBands(rate: format.sampleRate)
+        let rate = format.sampleRate
+        var used = tuned
+        var bands = MicrophoneBands(rate: rate, tuned: used), meter = ToneMeter(rate: rate)
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, when in
-            guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
+            guard let self, let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
+            let wanted = self.tuned
+            if wanted != used {
+                used = wanted
+                bands = MicrophoneBands(rate: rate, tuned: wanted)
+            }
             let time = AVAudioTime.seconds(forHostTime: when.hostTime)
-            self?.append(bands.add(UnsafeBufferPointer(start: samples, count: Int(buffer.frameLength)), time: time))
+            let data = UnsafeBufferPointer(start: samples, count: Int(buffer.frameLength))
+            self.append(bands.add(data, time: time))
+            let levels = meter.add(data, time: time)
+            self.lock.withLock {
+                self.tones += levels
+                if self.tones.count > 2600 { self.tones.removeFirst(200) }
+            }
         }
         engine.prepare()
         do { try engine.start() } catch {
@@ -92,6 +113,10 @@ final class VibrationRecorder {
 
     func frames(from start: Double, to end: Double) -> [VibrationChannel: [VibrationFrame]] {
         lock.withLock { frames }.mapValues { list in list.filter { $0.time >= start && $0.time <= end } }
+    }
+
+    func tones(from start: Double, to end: Double) -> [[Double]] {
+        lock.withLock { tones }.filter { $0.time >= start && $0.time <= end }.map(\.levels)
     }
 
     /// Położenie telefonu w ostatnich odczytach.

@@ -73,8 +73,8 @@ final class BandLink: NSObject, ObservableObject {
     private var confirmations = 0
     private var confirmedAt = 0.0
     private var lastActivity = Date.distantPast
-    /// Kiedy opaska potwierdziła początek pierwszej serii.
-    private(set) var startedAt: Double?
+    /// Kiedy opaska potwierdziła początek kolejnych serii.
+    private(set) var starts: [Double] = []
     /// Pomiar dopisuje do swojego logu zdarzenia z opaski.
     var listener: ((String) -> Void)?
     /// Opaska odmówiła odtworzenia własnego wzoru.
@@ -185,9 +185,9 @@ final class BandLink: NSObject, ObservableObject {
     private func run(series: [Int], _ settings: BandSettings = .current) {
         playing?.cancel()
         playingUntil = .distantFuture
-        startedAt = nil
+        starts = []
         playing = Task {
-            if Date().timeIntervalSince(lastActivity) > Self.restTime { await wake(settings.wake ?? .call) }
+            await wakeIfNeeded(settings.wake ?? .call)
             if Task.isCancelled { return }
             for buzzes in series {
                 guard buzzes > 0 else {
@@ -201,7 +201,7 @@ final class BandLink: NSObject, ObservableObject {
                 let length = single ? 1000 : settings.callLength(buzzes: buzzes)
                 // Czas biegnie od potwierdzenia, bo polecenia docierają z różnym opóźnieniem.
                 guard await confirmed({ $0.begin(method, time: Self.timestamp()) }) else { return }
-                if startedAt == nil { startedAt = confirmedAt }
+                starts.append(confirmedAt)
                 try? await Task.sleep(for: .milliseconds(length))
                 if Task.isCancelled { return }
                 guard await confirmed({ $0.end(method) }) else { return }
@@ -215,8 +215,45 @@ final class BandLink: NSObject, ObservableObject {
         }
     }
 
-    /// Po tylu sekundach ciszy opaska zasypia.
-    private static let restTime = 8.0
+    /// Po tylu sekundach ciszy opaska może już spać; po pięciu zdarzało się to w pomiarach.
+    private static let restTime = 3.0
+
+    private func wakeIfNeeded(_ way: BandWake) async {
+        if Date().timeIntervalSince(lastActivity) > Self.restTime { await wake(way) }
+    }
+
+    /// Połączenie urwane po podanym czasie od potwierdzenia. Oddaje chwilę potwierdzenia.
+    func shortCall(_ length: Int) async -> Double? {
+        await wakeIfNeeded(.call)
+        guard let began = await beginCall() else { return nil }
+        try? await Task.sleep(for: .milliseconds(length))
+        _ = await endCall()
+        return await endCall() == nil ? nil : began
+    }
+
+    /// Połączenie zaczynane od nowa co `every` milisekund: może opaska połączy bzyknięcia w jedno dłuższe.
+    func renewedCall(times: Int, every: Int) async -> Double? {
+        await wakeIfNeeded(.call)
+        guard let began = await beginCall() else { return nil }
+        for number in 1..<times {
+            let left = began + Double(number * every) / 1000 - ProcessInfo.processInfo.systemUptime
+            try? await Task.sleep(for: .seconds(max(0, left)))
+            guard await beginCall() != nil else { return nil }
+        }
+        try? await Task.sleep(for: .milliseconds(max(50, every - 250)))
+        _ = await endCall()
+        return await endCall() == nil ? nil : began
+    }
+
+    func notification() async -> Double? {
+        await wakeIfNeeded(.call)
+        guard state == .ready, await confirmed({ $0.begin(.notification, time: Self.timestamp()) }) else { return nil }
+        let began = confirmedAt
+        try? await Task.sleep(for: .seconds(1))
+        _ = await confirmed { $0.end(.notification) }
+        lastActivity = Date()
+        return began
+    }
 
     private func wake(_ way: BandWake) async {
         switch way {

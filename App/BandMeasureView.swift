@@ -42,7 +42,15 @@ struct BandMeasureView: View {
                 Text("Przy szukaniu miejsca opaska bzyka, a co półtorej sekundy słychać ton: im wyższy, tym lepszy odczyt. Podwójny ton to najlepsze miejsce do tej pory, a krótki niski dźwięk oznacza, że telefon się rusza. Przesuń, odłóż i posłuchaj. Szukanie trwa najwyżej 3 minuty. Mikrofon mierzy tylko siłę drgań, dźwięk nie jest nagrywany.")
             }
             Section {
+                button("Zrób wszystkie pomiary po kolei, około \(12 + Int((Double(preset.minutes) / speed).rounded(.up))) min", .everything)
+            } header: {
+                Text("Wszystko naraz")
+            } footer: {
+                Text("Ustawia czułość, mierzy rytm, długości wibracji, sygnały i cały timer w wybranym niżej tempie. Na końcu gra melodia. Najlepiej włączyć tryb samolotowy z włączonym Bluetoothem i zadbać o ciszę.")
+            }
+            Section {
                 button("Zmierz rytm i ustaw wibracje", .all)
+                button("Sprawdź krótsze i dłuższe wibracje", .lengths)
                 button("Sprawdź sygnały: 25 minut, finisz, koniec", .signals)
             } header: {
                 Text("Krok 2. Pomiary")
@@ -77,12 +85,13 @@ struct BandMeasureView: View {
         Section {
             ForEach(Array(urls.enumerated()), id: \.offset) { index, url in
                 Button(urls.count == 1 ? "Wyślij wyniki na GitHub" : "Wyślij część \(index + 1) z \(urls.count) na GitHub") {
-                    measure.copyLog()
+                    measure.copyLast()
                     openURL(url)
                 }
             }
-            ShareLink("Udostępnij wyniki", item: measure.fullLog)
-            Button("Kopiuj wyniki") { measure.copyLog() }
+            Button("Kopiuj ostatnie wyniki") { measure.copyLast() }
+            ShareLink("Udostępnij ostatnie wyniki", item: measure.lastLog)
+            Button("Kopiuj całą historię") { measure.copyLog() }
             Button("Wyczyść wyniki", role: .destructive) { confirmClear = true }
                 .confirmationDialog("Usunąć wszystkie pomiary?", isPresented: $confirmClear, titleVisibility: .visible) {
                     Button("Usuń", role: .destructive) { measure.clear() }
@@ -91,7 +100,7 @@ struct BandMeasureView: View {
         } header: {
             Text("Wysyłanie")
         } footer: {
-            Text("Zgłoszenie na GitHubie jest publiczne. Zawiera pomiary, model iPhone'a i opaski oraz wersję iOS, bez klucza i nazw urządzeń. Trzeba je jeszcze zatwierdzić na stronie, która się otworzy.")
+            Text("Na GitHub trafia tylko ostatni pomiar; wyłącz przedtem tryb samolotowy. Zgłoszenie jest publiczne. Zawiera pomiary, model iPhone'a i opaski oraz wersję iOS, bez klucza i nazw urządzeń. Trzeba je jeszcze zatwierdzić na stronie, która się otworzy.")
         }
     }
 
