@@ -21,7 +21,7 @@ final class BandLink: NSObject, ObservableObject {
             case .connecting: "Łączenie"
             case .noAnswer: "Znaleziono opaskę, ale nie odpowiada"
             case .ready: "Połączona"
-            case .noKey: "Ta opaska wymaga klucza. Dodaj go na ekranie Zaawansowane"
+            case .noKey: "Ta opaska wymaga klucza. Dodaj go na ekranie Sterowanie przez Bluetooth"
             case .wrongKey: "Opaska odrzuciła klucz. Pobierz go jeszcze raz"
             case .loggingIn: "Loguję się do opaski"
             case .noLogin: "Opaska nie odpowiada na logowanie. Zamknij aplikację Xiaomi i połącz ponownie"

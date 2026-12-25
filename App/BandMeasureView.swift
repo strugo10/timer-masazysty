@@ -13,6 +13,8 @@ struct BandMeasureView: View {
     @AppStorage("measureSpeed") private var speed = 5.0
     @State private var hasToken = GitHubReport.token != nil
     @State private var speaker = Speaker()
+    /// Część raportu otwarta w przeglądarce, która po powrocie ma być już na GitHubie.
+    @State private var opened: Int?
     /// Test wybrany na ekranie głównym rusza od razu.
     var startsTest = false
 
@@ -30,35 +32,9 @@ struct BandMeasureView: View {
                     Button("Zatrzymaj", role: .destructive) { measure.stop() }
                 }
             } footer: {
-                Text("Zdejmij opaskę, połóż ją na miękkim, na przykład na złożonym ręczniku, i połóż na niej iPhone'a. Zamknij Mi Fitness i wstrzymaj muzykę. Po uruchomieniu niczego nie trzeba dotykać. Gdy weźmiesz iPhone'a do ręki, pomiar się wstrzyma, a po odłożeniu sam ruszy dalej i powtórzy przerwaną próbę. Po zakończeniu gra powtarzana melodia, rosnąca, gdy się udało, a opadająca, gdy nie. Milknie, gdy podniesiesz iPhone'a lub w niego stukniesz, i wtedy słychać wynik. Stuknięcie dwoma palcami dwa razy zatrzymuje lub powtarza ostatni pomiar.")
+                Text("Połóż iPhone'a na zdjętej opasce i poczekaj na melodię.")
             }
-            Section {
-                button("Test automatyczny", .auto)
-                button("Szukaj najlepszego miejsca", .place)
-            } header: {
-                Text("Pomiary")
-            } footer: {
-                Text("Test automatyczny sam wykonuje cały plan, wybiera najlepsze ustawienia opaski i wysyła wyniki. Wystarczy położyć iPhone'a na opasce i poczekać na melodię, zwykle do pół godziny. iPhone nie gra wtedy sygnałów sesji. Przy szukaniu miejsca im wyższy ton, tym lepszy odczyt; podwójny ton to najlepsze miejsce do tej pory, a krótki niski dźwięk oznacza ruch telefonu. Mikrofon mierzy tylko siłę drgań, dźwięk nie jest nagrywany.")
-            }
-            Section {
-                DisclosureGroup("Pojedyncze pomiary") {
-                    button("Test prawdziwej sesji \(durationText(preset.minutes)), \(speedText(speed).lowercased())", .session)
-                    button("Zrób wszystkie pomiary", .everything)
-                    button("Ustaw czułość", .sensitivity)
-                    button("Zmierz rytm i ustaw wibracje", .all)
-                    button("Sprawdź trzy rodzaje wibracji", .lengths)
-                    button("Sprawdź sygnały: 27 minut, finisz, koniec", .signals)
-                    button("Zmierz timer \(durationText(preset.minutes))", .timer)
-                }
-                DisclosureGroup("Ustawienia testów") {
-                    ChoiceRow(title: "Tempo timera w pomiarach", options: [1, 2, 3, 4, 5], selection: $speed) { speedText($0) }
-                    ChoiceRow(title: "Tempo zegara na ekranie głównym", options: [1, 2, 3, 4, 5], selection: $session.testSpeed) { speedText($0) }
-                    ChoiceRow(title: "Czujnik", options: BandMeasure.Sensor.allCases, selection: $measure.sensor) { $0.name }
-                    ChoiceRow(title: "Czułość", options: BandMeasure.positions, selection: $measure.position) { Self.sensitivity($0) }
-                }
-            } footer: {
-                Text("Przyspieszony zegar na ekranie głównym wyłącza się po zamknięciu aplikacji.")
-            }
+            Section { button("Test automatyczny", .auto) }
             if !measure.results.isEmpty {
                 Section("Wyniki, od najnowszego") {
                     ForEach(Array(measure.results.enumerated()), id: \.offset) { Text($0.element) }
@@ -66,24 +42,34 @@ struct BandMeasureView: View {
             }
             if !measure.lines.isEmpty, measure.kind == nil { sending }
             Section {
-                LabeledContent("Samodzielne wysyłanie", value: hasToken ? "Włączone" : "Wyłączone")
-                if hasToken {
-                    Button("Wyłącz samodzielne wysyłanie", role: .destructive) {
-                        GitHubReport.save(nil)
-                        hasToken = false
-                    }
-                } else {
-                    Button("Utwórz token na GitHubie") { openURL(GitHubReport.tokenPage) }
-                    Button("Wklej token ze schowka") { pasteToken() }
+                DisclosureGroup("Więcej pomiarów") {
+                    button("Szukaj najlepszego miejsca", .place)
+                    button("Test sesji \(durationText(preset.minutes)), \(speedText(speed).lowercased())", .session)
+                    button("Zmierz rytm opaski", .all)
                 }
-            } footer: {
-                Text(hasToken
-                     ? "Wyniki trafiają na GitHub bez zatwierdzania, a aplikacja sama pobiera kolejne testy. Token leży tylko na tym iPhonie."
-                     : "Jednorazowo. Na stronie GitHuba wybierz Only select repositories, zaznacz timer-masazysty, a potem Generate token i skopiuj go. Bez tokenu po teście otworzy się gotowe zgłoszenie do zatwierdzenia.")
+                DisclosureGroup("Ustawienia pomiarów") {
+                    ChoiceRow(title: "Tempo testu sesji", options: [1, 2, 3, 4, 5], selection: $speed) { speedText($0) }
+                    ChoiceRow(title: "Tempo zegara na ekranie głównym", options: [1, 2, 3, 4, 5], selection: $session.testSpeed) { speedText($0) }
+                    ChoiceRow(title: "Czujnik", options: BandMeasure.Sensor.allCases, selection: $measure.sensor) { $0.name }
+                    ChoiceRow(title: "Czułość", options: BandMeasure.positions, selection: $measure.position) { Self.sensitivity($0) }
+                }
+                DisclosureGroup("Wysyłanie bez zatwierdzania") {
+                    LabeledContent("Token GitHuba", value: hasToken ? "Zapisany" : "Brak")
+                    if hasToken {
+                        Button("Usuń token", role: .destructive) {
+                            GitHubReport.save(nil)
+                            hasToken = false
+                        }
+                    } else {
+                        Button("Utwórz token na GitHubie") { openURL(GitHubReport.tokenPage) }
+                        Button("Wklej token ze schowka") { pasteToken() }
+                    }
+                }
             }
         }
         .navigationTitle("Pomiary i testy")
         .navigationBarTitleDisplayMode(.inline)
+        .contextHelp(.measure)
         .accessibilityAction(.magicTap) { start(last) }
         .task {
             if BandSettings.current.mode == .direct { link.connect() }
@@ -92,44 +78,78 @@ struct BandMeasureView: View {
             if !Task.isCancelled { start(.auto) }
         }
         .onDisappear { measure.stop() }
-        .onChange(of: scenePhase) { _, phase in if phase == .background, measure.kind != .session, measure.kind != .auto { measure.stop() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background, measure.kind != .session, measure.kind != .auto { measure.stop() }
+            if phase == .active, let part = opened {
+                opened = nil
+                Task { await confirm(part) }
+            }
+        }
         .onChange(of: measure.pendingURL) { _, url in
-            guard let url else { return }
+            guard url != nil else { return }
             measure.pendingURL = nil
-            measure.copyLast()
-            openURL(url)
+            send(0)
         }
     }
 
     @ViewBuilder private var sending: some View {
         let urls = measure.issueURLs
         Section {
-            ForEach(Array(urls.enumerated()), id: \.offset) { index, url in
+            ForEach(urls.indices, id: \.self) { index in
                 Button(urls.count == 1 ? "Wyślij wyniki na GitHub" : "Wyślij część \(index + 1) z \(urls.count) na GitHub") {
-                    measure.copyLast()
-                    openURL(url)
+                    send(index)
                 }
             }
-            Button("Kopiuj ostatnie wyniki") { measure.copyLast() }
-            ShareLink("Udostępnij ostatnie wyniki", item: measure.lastLog)
-            if !link.log.isEmpty {
-                Button("Kopiuj raport połączenia") { UIPasteboard.general.string = ([link.state.text] + link.log).joined(separator: "\n") }
-            }
-            Button("Wyczyść wyniki", role: .destructive) { confirmClear = true }
-                .confirmationDialog("Usunąć wszystkie pomiary?", isPresented: $confirmClear, titleVisibility: .visible) {
-                    Button("Usuń", role: .destructive) { measure.clear() }
-                    Button("Wróć", role: .cancel) {}
+            DisclosureGroup("Inne sposoby i czyszczenie") {
+                Button("Kopiuj ostatnie wyniki") { measure.copyLast() }
+                ShareLink("Udostępnij ostatnie wyniki", item: measure.lastLog)
+                if !link.log.isEmpty {
+                    Button("Kopiuj raport połączenia") { UIPasteboard.general.string = ([link.state.text] + link.log).joined(separator: "\n") }
                 }
+                Button("Wyczyść wyniki", role: .destructive) { confirmClear = true }
+                    .confirmationDialog("Usunąć wszystkie pomiary?", isPresented: $confirmClear, titleVisibility: .visible) {
+                        Button("Usuń", role: .destructive) { measure.clear() }
+                        Button("Wróć", role: .cancel) {}
+                    }
+            }
         } header: {
             Text("Wysyłanie")
         } footer: {
-            Text("Na GitHub trafia tylko ostatni pomiar; wyłącz przedtem tryb samolotowy. Zgłoszenie jest publiczne. Zawiera pomiary, model iPhone'a i opaski oraz wersję iOS, bez klucza i nazw urządzeń. Trzeba je jeszcze zatwierdzić na stronie, która się otworzy.")
+            Text("Raport jest publiczny i trzeba go zatwierdzić na stronie, która się otworzy.")
         }
     }
 
     private func button(_ title: String, _ kind: BandMeasure.Kind) -> some View {
         Button(measure.kind == kind ? "Zatrzymaj: \(kind.rawValue)" : title) { start(kind) }
             .disabled(measure.kind != nil && measure.kind != kind || measure.kind == nil && session.running != nil)
+    }
+
+    private func send(_ part: Int) {
+        guard measure.issueURLs.indices.contains(part) else { return }
+        measure.copyLast()
+        opened = part
+        openURL(measure.issueURLs[part])
+    }
+
+    /// Sprawdza po powrocie, czy zgłoszenie zostało zatwierdzone, i od razu otwiera następną część.
+    private func confirm(_ part: Int) async {
+        let urls = measure.issueURLs
+        guard urls.indices.contains(part),
+              let title = URLComponents(url: urls[part], resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "title" })?.value else { return }
+        var isOnline = false
+        for _ in 0..<3 {
+            try? await Task.sleep(for: .seconds(3))
+            guard let titles = await GitHubReport.recentTitles() else { continue }
+            isOnline = true
+            guard titles.contains(title) else { continue }
+            guard part + 1 < urls.count else { return speaker.say("Raport dotarł na GitHub") }
+            speaker.say("Część \(part + 1) dotarła. Otwieram następną")
+            try? await Task.sleep(for: .seconds(3))
+            return send(part + 1)
+        }
+        speaker.say(isOnline
+                    ? "Raportu nie ma na GitHubie. Stuknij Wyślij wyniki na GitHub, a na stronie wybierz Create"
+                    : "Nie mogę sprawdzić, czy raport dotarł, bo nie ma połączenia z GitHubem")
     }
 
     private func pasteToken() {

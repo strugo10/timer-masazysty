@@ -19,12 +19,13 @@ struct BandAdvancedView: View {
                     set: { settings.mode = $0 ? .direct : .notifications }
                 ))
             } footer: {
-                Text("Eksperyment dla opasek Xiaomi i Redmi. Pozwala rozróżniać sygnały rytmem i długością wibracji. Aplikacja producenta może przejąć opaskę, więc podczas prób i sesji najlepiej ją zamknąć. Nie zamykaj tiny timer w przełączniku aplikacji. W czasie sesji dźwięki przy otwartej aplikacji słychać także w trybie cichym. Zwykłe powiadomienia też wibrują na opasce; gdy sterowanie zadziała, możesz je wyłączyć w aplikacji producenta.")
+                Text("Dla opasek Xiaomi i Redmi. Potrzebny jest klucz opaski.")
             }
             if settings.mode == .direct { direct }
         }
-        .navigationTitle("Zaawansowane")
+        .navigationTitle("Sterowanie przez Bluetooth")
         .navigationBarTitleDisplayMode(.inline)
+        .contextHelp(.bluetooth)
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
             if case .success(let folder) = result { Task { await searchKey(in: folder) } }
         }
@@ -60,16 +61,10 @@ struct BandAdvancedView: View {
                 }
                 Button("Wklej klucz ze schowka") { pasteKey() }
             }
-        } footer: {
-            Text(hasKey
-                 ? "Klucz jest przechowywany tylko na tym iPhonie. Zmienia się po usunięciu opaski z aplikacji Xiaomi."
-                 : "Opaska wpuszcza tylko z kluczem. Aplikacja Mi Fitness ma go w swoim folderze. Po stuknięciu „Znajdź klucz” wybierz Przeglądaj, Na moim iPhonie, Mi Fitness, a potem Otwórz. Tiny timer niczego tam nie zmienia i nic nie wysyła.")
         }
         if hasKey {
             Section {
                 NavigationLink("Pomiary i testy") { BandMeasureView() }
-            } footer: {
-                Text("Dopasowanie rytmu do nowej opaski i przyspieszony zegar.")
             }
         }
     }

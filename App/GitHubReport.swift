@@ -44,6 +44,14 @@ enum GitHubReport {
             .flatMap { try? JSONDecoder().decode(TestPlan.self, from: $0) }
     }
 
+    /// Tytuły ostatnich zgłoszeń albo nil bez połączenia.
+    static func recentTitles() async -> [String]? {
+        struct Issue: Decodable { let title: String }
+        // Zmienny adres omija pamięć podręczną.
+        let data = await request("/issues?state=all&per_page=10&chwila=\(Int(Date().timeIntervalSince1970))", expecting: 200)
+        return data.flatMap { try? JSONDecoder().decode([Issue].self, from: $0) }?.map(\.title)
+    }
+
     static func tokenWorks() async -> Bool { await request("", expecting: 200) != nil }
 
     /// Wysyła od razu, a bez sieci odkłada na później. Prawda, gdy wszystko już jest na GitHubie.

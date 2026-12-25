@@ -23,7 +23,7 @@ struct ContentView: View {
         let arguments = ProcessInfo.processInfo.arguments
         _showingGestures = State(initialValue: arguments.contains("-diagnostyka"))
         _testingGestures = State(initialValue: arguments.contains("-testGestow"))
-        _showingBand = State(initialValue: arguments.contains("-opaska"))
+        _showingBand = State(initialValue: arguments.contains("-opaska") || arguments.contains("-pomoc"))
         _showingAdvanced = State(initialValue: arguments.contains("-zaawansowane"))
         _showingMeasure = State(initialValue: arguments.contains("-pomiar"))
         if arguments.contains("-ustawienia") { _page = State(initialValue: 1) }
@@ -56,6 +56,7 @@ struct ContentView: View {
                     }
                 }
             }
+            .contextHelp(page == Self.main ? .main : .timer)
             .navigationDestination(isPresented: $showingGestures) { GestureMonitorView() }
             .navigationDestination(isPresented: $showingBand) { BandView() }
             .navigationDestination(isPresented: $showingAdvanced) { BandAdvancedView() }

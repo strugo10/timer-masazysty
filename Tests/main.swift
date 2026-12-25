@@ -218,16 +218,22 @@ check(copy == [preset, early], "zapis ustawień timerów")
 // Opaska.
 let band = BandSettings()
 let bandEvents = BandPlan.events(for: TimerPreset(minutes: 30), band)
-check(BandPlan.signal(SignalPlan.elapsed(25), band) == [.buzzes(3), .buzzes(3), .buzzes(1)] && BandPlan.end(band) == Array(repeating: .buzzes(4), count: 3), "serie bzyknięć")
+check(BandPlan.signal(SignalPlan.elapsed(16), band) == [.buzzes(5), .buzzes(2), .short], "sygnał z części")
+check(BandPlan.end(band) == [.buzzes(7)] && BandPlan.finish(band) == [.short, .buzzes(2), .buzzes(2)], "koniec i finisz")
+check(band.endText(7) == "5 s, 7 bzyknięć" && [0, 1, 2, 5].map(BandSettings.text) == ["Krótkie stuknięcie", "1 bzyknięcie", "2 bzyknięcia", "5 bzyknięć"], "opis wibracji")
 var three = band
-three.style = .lengths
-check(BandPlan.signal(SignalPlan.elapsed(27), three) == [.long(2000), .long(2000), .long(700), .short, .short], "trzy długości wibracji")
-check(BandPlan.end(three) == Array(repeating: .long(3000), count: 3) && BandPlan.finish(three) == [.long(700), .long(700), .long(700), .long(700)], "koniec i finisz trzema długościami")
+three.minuteBuzzes = 1
+three.fiveBuzzes = 1
+three.longBuzzes = 2
+check([three.minute, three.five, three.ten, three.ending] == [1, 2, 3, 7] && three.fiveOptions == [2, 3, 4], "sygnały zawsze różne")
+for five in 1...4 {
+    three.fiveBuzzes = five
+    for ten in 2...8 {
+        three.longBuzzes = ten
+        check(three.fiveOptions.contains(three.five) && three.tenOptions.contains(three.ten) && three.endOptions.contains(three.ending), "wybór \(five) i \(ten)")
+    }
+}
 check([2, 3, 4].map(band.callLength) == [900, 1620, 2340], "czas połączenia")
-var mixed = band
-mixed.style = .mixed
-mixed.endBuzzes = 6
-check(BandPlan.signal(SignalPlan.elapsed(16), mixed) == [.buzzes(5), .buzzes(2), .short] && BandPlan.end(mixed) == [.buzzes(18)] && BandPlan.finish(mixed) == [.buzzes(2), .buzzes(2)], "stuknięcie i serie")
 check(bandEvents.map(\.second) == [600, 1200, 1710, 1800], "kolejność wibracji w sesji")
 check(BandSignal.allCases.map { band.count(for: $0) } == [1, 2, 3], "liczba wibracji w próbach")
 var byMarks = band
@@ -404,8 +410,16 @@ check(allSteps(plan.steps).allSatisfy { step in
         && (step.variants ?? []).allSatisfy { JSONValue.merged(BandSettings(), $0) != nil }
 }, "plan testów")
 check(TestPlan.beats("k,d700,3") == [.short, .long(700), .buzzes(3)] && TestPlan.beats("d9") == nil, "sygnał z planu")
-check(JSONValue.merged(three, .object(["style": .empty, "pause": .number(700)])).map { $0.style == nil && $0.pause == 700 && $0.endCount == 3 } == true, "zmiana ustawień z planu")
+check(JSONValue.merged(three, .object(["fiveBuzzes": .empty, "pause": .number(900)])).map { $0.fiveBuzzes == nil && $0.pause == 900 && $0.endCount == 3 } == true, "zmiana ustawień z planu")
 check(TestScore(good: 5, total: 6).isBetter(than: TestScore(good: 5, total: 6, extras: 2)), "porównanie wyników")
+
+// Pomoc.
+check(HelpPage.allCases.allSatisfy { page in
+    guard case .heading? = page.blocks.first, page.blocks.count > 4 else { return false }
+    return !page.blocks.contains { block in
+        switch block { case .heading(let text), .item(let text), .paragraph(let text): text.isEmpty || text.hasPrefix("#") || text.hasPrefix("-") || text.hasPrefix(" ") }
+    }
+}, "pomoc z nagłówkami")
 
 // Diagnostyka mimowolnych gestów.
 var stats = GestureStats()

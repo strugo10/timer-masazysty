@@ -343,6 +343,7 @@ struct GestureTestView: View {
         }
         .navigationTitle("Test gestów")
         .navigationBarTitleDisplayMode(.inline)
+        .contextHelp(.gestureTest)
         .defersSystemGestures(on: .bottom)
         .onAppear { test.screenAppeared() }
         .onDisappear { test.screenDisappeared() }
@@ -356,8 +357,6 @@ struct GestureTestView: View {
                 radio(nil, title: "Wszystkie gesty", label: "Wszystkie gesty")
                 Button("Kalibruj pozycję pionową") { test.calibrate() }
                 Toggle("Działaj w tle i poza tym ekranem", isOn: $test.worksInBackground)
-            } footer: {
-                Text("W tle i na zablokowanym ekranie działają gesty bez palców, dopóki nie wyłączysz testu. Zużywa to baterię, a dźwięki słychać wtedy także w trybie cichym.")
             }
             ForEach(Gesture.groups) { group in
                 Section(group.id) {
@@ -412,7 +411,7 @@ struct GestureTestView: View {
         } header: {
             Text("Log, próby: \(test.attempts)")
         } footer: {
-            Text("Wysyłanie otwiera nowe zgłoszenie w aplikacji GitHub. Zgłoszenie jest publiczne i zawiera tylko ruchy telefonu, jego model i wersję iOS. Gdyby opis był pusty, wklej go: log jest w schowku.")
+            Text("Zgłoszenie na GitHubie jest publiczne.")
         }
     }
 }

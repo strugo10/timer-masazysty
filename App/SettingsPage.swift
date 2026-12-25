@@ -27,7 +27,8 @@ struct SettingsPage: View {
                 Text(preset.system.explanation).accessibilityHidden(true)
             }
             Section {
-                ChoiceRow(title: "Finisz", options: TimerPreset.finishPercents, selection: binding(\.finishPercent)) {
+                ChoiceRow(title: "Finisz", options: TimerPreset.finishPercents, selection: binding(\.finishPercent),
+                          hint: "Ostrzega, że zbliża się koniec") {
                     preset.finishText(percent: $0)
                 }
                 if preset.finishPercent > 0 {

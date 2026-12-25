@@ -175,8 +175,6 @@ struct GestureMonitorView: View {
                 Toggle("Diagnostyka mimowolnych gestów", isOn: Binding(
                     get: { monitor.isOn }, set: { $0 ? monitor.start() : monitor.stop() }))
                 NavigationLink("Test gestów") { GestureTestView() }
-            } footer: {
-                Text("Włącz na kilka godzin i używaj telefonu jak zwykle. Aplikacja po cichu policzy gesty, które wywołają się same. Nie zamykaj jej w przełączniku aplikacji. Zużywa to baterię.")
             }
             if monitor.stats.seconds > 0 {
                 Section {
@@ -196,8 +194,6 @@ struct GestureMonitorView: View {
                     }
                 } header: {
                     Text("Raport, od najczęstszych")
-                } footer: {
-                    Text("Przełącznik przy geście decyduje, czy aplikacja ma na niego reagować.")
                 }
                 Section {
                     ShareLink("Udostępnij raport", item: monitor.stats.report(disabled: disabled.ids))
@@ -208,12 +204,13 @@ struct GestureMonitorView: View {
                             Button("Wróć", role: .cancel) {}
                         }
                 } footer: {
-                    Text("Zgłoszenie na GitHubie jest publiczne. Zawiera raport i pomiary ruchów, bez godzin.")
+                    Text("Zgłoszenie na GitHubie jest publiczne.")
                 }
             }
         }
         .navigationTitle("Gesty")
         .navigationBarTitleDisplayMode(.inline)
+        .contextHelp(.gestures)
     }
 
     /// Raport z tyloma pomiarami, ile zmieści się w jednym zgłoszeniu.

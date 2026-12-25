@@ -8,13 +8,13 @@ struct BandSettings: Codable, Equatable {
 
     var mode = Mode.notifications
     /// Tryb bezpośredni. Pola dodane później są opcjonalne, żeby odczytać starszy zapis.
-    var style: BandStyle?
-    /// Ile bzyknięć ma dziesiątka i sygnał końca oraz ile trwa długa wibracja, w milisekundach.
+    /// Ile bzyknięć ma minuta (zero to krótkie stuknięcie), pięć minut, dziesięć minut i koniec.
+    var minuteBuzzes: Int?
+    var fiveBuzzes: Int?
     var longBuzzes: Int?
-    var endBuzzes: Int?
-    var longWave: Int?
+    var endLength: Int?
     /// Przerwa między elementami sygnału, w milisekundach.
-    var pause = 500
+    var pause = 700
     /// Rytm zmierzony iPhone'em i poprawka czasu, w milisekundach.
     var timing: BandTiming?
     var trim: Int?
@@ -30,11 +30,37 @@ struct BandSettings: Codable, Equatable {
     static let signalCounts = [1, 2, 3, 4, 0]
     static let counts = Array(1...6)
     static let gaps = [2, 3, 4, 5]
-    static let buzzCounts = [2, 3, 4, 5, 6]
-    static let longWaves = [1000, 1500, 2000, 3000]
-    /// Średnia wibracja: wyraźnie dłuższa od krótkiej (0,1 s) i wyraźnie krótsza od długiej.
-    static let middleWave = 700
     static let pauses = [300, 500, 700, 800, 1000, 1500, 2000]
+
+    // Dłuższy czas ma zawsze więcej bzyknięć, więc sygnałów nie da się ustawić tak samo.
+    var minute: Int { minuteBuzzes ?? 0 }
+    var five: Int { max(fiveBuzzes ?? 2, minute + 1) }
+    var ten: Int { max(longBuzzes ?? 5, five + 1) }
+    var ending: Int { max(endLength ?? 7, ten + 2) }
+
+    static let minuteOptions = [0, 1]
+    var fiveOptions: [Int] { Array(minute + 1...4) }
+    var tenOptions: [Int] { Array(five + 1...8) }
+    var endOptions: [Int] { Set([4, 5, 6, 7, 8, 10, 12, 15, 18].filter { $0 >= ten + 2 } + [ending]).sorted() }
+
+    /// Np. Krótkie stuknięcie, 5 bzyknięć.
+    static func text(_ count: Int) -> String {
+        switch count {
+        case 0: "Krótkie stuknięcie"
+        case 1: "1 bzyknięcie"
+        case 2...4: "\(count) bzyknięcia"
+        default: "\(count) bzyknięć"
+        }
+    }
+
+    /// Np. 5 s, 7 bzyknięć.
+    func endText(_ count: Int) -> String {
+        "\(Int((Double(usedTiming.period * (count - 1) + usedTiming.buzz) / 1000).rounded())) s, \(Self.text(count))"
+    }
+
+    static func finishText(_ pairs: Int) -> String {
+        "Stuknięcie i \(pairs) \(pairs == 1 ? "para" : pairs < 5 ? "pary" : "par") bzyknięć"
+    }
 
     /// Jak długo ma trwać połączenie, żeby opaska bzyknęła dokładnie tyle razy. Koniec wypada w środku przerwy.
     func callLength(buzzes: Int) -> Int {
@@ -130,20 +156,7 @@ enum BandBeat: Equatable {
         switch self {
         case .short: "krótka"
         case .buzzes(let count): "\(count)"
-        case .long(let length): length > BandSettings.middleWave ? "długa" : "średnia"
-        }
-    }
-}
-
-/// Jak zapisać minuty wibracją.
-enum BandStyle: String, CaseIterable, Codable {
-    case mixed, series, lengths
-
-    var name: String {
-        switch self {
-        case .mixed: "Stuknięcie i serie"
-        case .series: "Serie bzyknięć"
-        case .lengths: "Trzy długości, niepewne"
+        case .long: "długa"
         }
     }
 }
@@ -159,39 +172,24 @@ enum BandPlan {
     }
 
     static func signal(_ marks: [SignalMark], _ settings: BandSettings) -> [BandBeat] {
-        let count = settings.longBuzzes ?? 3, length = settings.longWave ?? 2000
-        return marks.map { mark in
-            switch (settings.style ?? .series, mark) {
-            case (.series, .hour): .buzzes(count * 2)
-            case (.series, .ten): .buzzes(count)
-            case (.series, _): .buzzes(1)
-            case (.lengths, .five): .long(BandSettings.middleWave)
-            case (.lengths, .hour): .long(length * 2)
-            case (.lengths, .ten): .long(length)
-            case (.lengths, .minute), (.mixed, .minute): .short
-            case (.mixed, .five): .buzzes(2)
-            case (.mixed, .ten): .buzzes(settings.longBuzzes ?? 5)
-            case (.mixed, .hour): .buzzes(12)
+        marks.map { mark in
+            switch mark {
+            case .hour: .buzzes(max(12, settings.ten + 2))
+            case .ten: .buzzes(settings.ten)
+            case .five: .buzzes(settings.five)
+            case .minute: beat(settings.minute)
             }
         }
     }
 
-    /// Pary, żeby nie pomylić finiszu z interwałem.
+    static func beat(_ count: Int) -> BandBeat { count == 0 ? .short : .buzzes(count) }
+
+    /// Minuty zapisuje się od największych, więc stuknięcie przed bzyknięciami zawsze oznacza finisz.
     static func finish(_ settings: BandSettings) -> [BandBeat] {
-        // Pojedyncza para to pięć minut.
-        if settings.style == .mixed { return Array(repeating: .buzzes(2), count: max(2, settings.finishCount)) }
-        return settings.style == .lengths
-            ? Array(repeating: .long(BandSettings.middleWave), count: settings.finishCount * 2)
-            : Array(repeating: .buzzes(2), count: settings.finishCount)
+        [.short] + Array(repeating: .buzzes(2), count: settings.finishCount)
     }
 
-    static func end(_ settings: BandSettings) -> [BandBeat] {
-        // Jeden długi dzwonek nie pomyli się z dziesiątkami.
-        if settings.style == .mixed { return [.buzzes(settings.endCount * (settings.endBuzzes ?? 6))] }
-        // Długie na koniec są o sekundę dłuższe, żeby nie pomylić ich z dziesiątkami.
-        return Array(repeating: settings.style == .lengths ? .long((settings.longWave ?? 2000) + 1000) : .buzzes(settings.endBuzzes ?? 4),
-              count: settings.endCount)
-    }
+    static func end(_ settings: BandSettings) -> [BandBeat] { [.buzzes(settings.ending)] }
 
     /// Przybliżony czas odtwarzania w milisekundach, z zapasem na opóźnienia opaski.
     static func duration(_ beats: [BandBeat], _ settings: BandSettings) -> Int {
