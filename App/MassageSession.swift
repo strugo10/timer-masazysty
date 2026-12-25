@@ -74,7 +74,7 @@ final class MassageSession: NSObject, ObservableObject {
         if running != nil { stop() }
         warning = nil
         await run(RunningSession(index: index, preset: preset))
-        if running != nil { haptics.play(.five) }
+        if running != nil, !isQuiet { haptics.play(.five) }
     }
 
     func pause() {
