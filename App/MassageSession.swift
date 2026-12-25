@@ -333,7 +333,7 @@ final class MassageSession: NSObject, ObservableObject {
         bandTask = Task { [weak self] in
             for event in events {
                 let date = session.date(of: event.second, resumed: resumed)
-                try? await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow)))
+                try? await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow - settings.wakeLead)))
                 guard !Task.isCancelled else { return }
                 // Po uśpieniu aplikacji spóźnione sygnały tylko by myliły.
                 if date.timeIntervalSinceNow > -5 { BandLink.shared.play(event.vibrations, series: event.series) }

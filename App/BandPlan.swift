@@ -18,6 +18,8 @@ struct BandSettings: Codable, Equatable {
     var timing: BandTiming?
     /// Pojedyncze bzyknięcie krótkim połączeniem zamiast powiadomieniem.
     var singleByCall: Bool?
+    /// Jak obudzić opaskę po dłuższej ciszy. Bez tego pierwsza seria zaczyna się z opóźnieniem i jest za krótka.
+    var wake: BandWake?
     /// Liczba wibracji przy interwale w trybie powiadomień. Zero oznacza tyle, ile elementów ma sygnał.
     var signalCount = 1
     var finishCount = 2
@@ -40,15 +42,24 @@ struct BandSettings: Codable, Equatable {
     static let repeatOptions = [1, 2, 3]
 
     static let buzzCounts = [2, 3, 4, 5, 6]
-    static let rhythms = [600, 650, 700, 750, 800, 850, 900]
+    static let rhythms = [600, 650, 700, 750, 780, 800, 850, 900]
     static let trims = Array(stride(from: -400, through: 400, by: 50))
     static let seriesPauses = [300, 500, 700, 800, 1000, 1500, 2000]
 
     /// Jak długo ma trwać połączenie, żeby opaska bzyknęła dokładnie tyle razy. Koniec wypada w środku przerwy.
     func callLength(buzzes: Int) -> Int {
-        if let timing { return max(100, timing.length(buzzes: buzzes) + (trim ?? 0)) }
-        return 600 + (rhythm ?? 750) * (buzzes - 1) + (trim ?? 0)
+        max(100, usedTiming.length(buzzes: buzzes) + (trim ?? 0))
     }
+
+    var usedTiming: BandTiming {
+        if let timing { return timing }
+        var typical = BandTiming.typical
+        if let rhythm { typical.period = rhythm }
+        return typical
+    }
+
+    /// O ile sekund wcześniej zacząć, żeby po obudzeniu opaski sygnał przyszedł na czas.
+    var wakeLead: Double { method == .call && wake != BandWake.none ? 1.5 : 0 }
 
     /// Przerwa, po której kolejna seria jest wyraźnie osobna.
     var seriesPause: Int { max(timing == nil ? 800 : 300, pause) }
@@ -62,6 +73,20 @@ struct BandSettings: Codable, Equatable {
         }
         set {
             if let data = try? JSONEncoder().encode(newValue) { UserDefaults.standard.set(data, forKey: key) }
+        }
+    }
+}
+
+/// Sposób obudzenia opaski przed pierwszą serią.
+enum BandWake: String, Codable {
+    /// Pytanie o baterię albo połączenie zakończone, zanim opaska zdąży bzyknąć.
+    case none, ping, call
+
+    var name: String {
+        switch self {
+        case .none: "bez budzenia"
+        case .ping: "pytaniem o baterię"
+        case .call: "krótkim połączeniem"
         }
     }
 }

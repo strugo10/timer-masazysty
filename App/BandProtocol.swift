@@ -281,6 +281,10 @@ final class BandSession {
         add("pytanie 2/2", Proto.number(1, 2) + Proto.number(2, 2), encrypted: true)
     }
 
+    func askBattery() {
+        add("pytanie 2/1", Proto.number(1, 2) + Proto.number(2, 1), encrypted: true)
+    }
+
     /// Model, oprogramowanie, bateria i wzory wibracji, do raportu.
     func ask() {
         for subtype in [2, 1, 46] {

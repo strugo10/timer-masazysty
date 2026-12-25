@@ -224,7 +224,7 @@ check(BandPlan.signalSeries(SignalPlan.elapsed(25), band) == [3, 3, 1] && BandPl
 var twice = band
 twice.repeats = 2
 check(BandPlan.signalSeries(SignalPlan.elapsed(15), twice) == [3, 1, 0, 3, 1], "powtórzone serie")
-check([2, 3, 4].map(band.callLength) == [1350, 2100, 2850], "czas połączenia")
+check([2, 3, 4].map(band.callLength) == [1075, 1855, 2635], "czas połączenia")
 check(bandEvents.map(\.second) == [600, 1200, 1710, 1800], "kolejność wibracji w sesji")
 check(BandSignal.allCases.map { band.count(for: $0) } == [1, 2, 3], "liczba wibracji w próbach")
 var byMarks = band
@@ -357,6 +357,18 @@ let measured = VibrationAnalysis.timing([callTrial(0), callTrial(0.05), callTria
 check(measured == BandTiming(first: 200, period: 750, buzz: 300, lag: 200), "zmierzony rytm")
 // Dwa bzyknięcia: drugie kończy się po 1250 ms, trzecie zaczyna po 1700, a koniec dociera 200 ms po wysłaniu.
 check(measured?.length(buzzes: 2) == 1275, "czas połączenia ze zmierzonego rytmu")
+// Odczyty z prawdziwej Redmi Band Pro: równe serie, a po ciszy opóźniony start i ucięte ostatnie bzyknięcia.
+func readings(_ text: String) -> [Buzz] {
+    text.split(separator: " ").map { item in
+        let parts = item.split(separator: "+").map { Double($0)! / 1000 }
+        return Buzz(start: parts[0], end: parts[0] + parts[1])
+    }
+}
+let steady = SeriesCheck(readings("1010+310 1790+310 2570+280 3760+310 4540+310 5320+310 6930+300"), series: [3, 3, 1], timing: .typical)
+check(steady.good && steady.counted == [3, 3, 1], "równe serie z opaski")
+let late = SeriesCheck(readings("643+320 1423+320 2203+150 4293+320 5073+320 5853+320 6633+140"), series: [3, 3], timing: .typical)
+check(!late.good && late.counted == [2, 3] && late.cut == 2, "ucięte serie z opaski")
+check(SeriesCheck(readings("174+310 954+310 1774+110"), series: [2], timing: .typical).error == 1, "początek nadmiarowego bzyknięcia")
 check(VibrationAnalysis.timing([callTrial(0)]) == nil, "za mało prób rytmu")
 check(Tone.wav([1000, 2000], length: 0.1).count == 44 + 4 * 4410, "ton potwierdzenia")
 

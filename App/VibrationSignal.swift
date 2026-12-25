@@ -149,8 +149,33 @@ struct BandTiming: Codable, Equatable {
     /// Od wysłania końca do potwierdzenia.
     var lag: Int
 
+    /// Zmierzone na Redmi Band Pro, dla opasek bez własnego pomiaru.
+    static let typical = BandTiming(first: 40, period: 780, buzz: 320, lag: 295)
+
     /// Jak długo czekać z wysłaniem końca, żeby wypadł w środku przerwy po ostatnim bzyknięciu.
     func length(buzzes: Int) -> Int { max(100, first + period * (buzzes - 1) + (period + buzz) / 2 - lag) }
+}
+
+/// Porównanie odczytu z tym, co miało zagrać.
+struct SeriesCheck: Equatable {
+    var good: Bool
+    /// Pełne bzyknięcia w kolejnych seriach.
+    var counted: [Int]
+    /// Bzyknięcia krótsze niż połowa zwykłej długości, czyli ucięte.
+    var cut: Int
+    /// Ile bzyknięć ponad oczekiwane; ujemne, gdy zabrakło.
+    var error: Int
+
+    init(_ buzzes: [Buzz], series: [Int], timing: BandTiming) {
+        let half = Double(timing.buzz) / 2000
+        let full = buzzes.filter { $0.length >= half }, wanted = series.filter { $0 > 0 }
+        counted = VibrationAnalysis.groups(full, gap: Double(timing.period) * 1.45 / 1000).map(\.count)
+        cut = buzzes.count - full.count
+        good = counted == wanted && cut == 0
+        error = full.count - wanted.reduce(0, +)
+        // Ucięty początek następnego bzyknięcia to też za długa wibracja.
+        if error == 0, cut > 0 { error = 1 }
+    }
 }
 
 enum VibrationAnalysis {

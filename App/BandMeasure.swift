@@ -44,12 +44,17 @@ final class BandMeasure: ObservableObject {
     @Published private(set) var issueURLs: [URL] = []
     @Published private(set) var calibration: VibrationCalibration?
     @Published var sensor: Sensor { didSet { UserDefaults.standard.set(sensor.rawValue, forKey: "measureSensor") } }
-    /// Położenie progu między tłem a wibracją.
-    @Published var position: Double { didSet { UserDefaults.standard.set(position, forKey: "measurePosition") } }
+    /// Położenie progu między tłem a wibracją. Zero oznacza dobór automatyczny.
+    @Published var position: Double { didSet { UserDefaults.standard.set(position, forKey: "measurePosition2") } }
 
-    static let positions = [0.7, 0.6, 0.5, 0.4, 0.3]
+    static let positions = [0, 0.7, 0.6, 0.5, 0.4, 0.3]
     static let legend = "Bzyknięcia: początek od potwierdzenia opaski lub od startu próby + długość, w ms. "
         + "Przebieg: R=ruch, M=mikrofon, co 50 ms cyfra 0-9, po 4 dB nad tłem."
+
+    /// Przy silnym odczycie próg może leżeć wysoko, poza zasięgiem przypadkowych odgłosów.
+    private var usedPosition: Double {
+        position > 0 ? position : (calibration?.decibels ?? 0) >= 14 ? 0.55 : 0.4
+    }
 
     private let link = BandLink.shared
     private let recorder = VibrationRecorder()
@@ -68,7 +73,7 @@ final class BandMeasure: ObservableObject {
         let defaults = UserDefaults.standard
         lines = defaults.stringArray(forKey: "measureLog") ?? []
         sensor = defaults.string(forKey: "measureSensor").flatMap { Sensor(rawValue: $0) } ?? .automatic
-        position = defaults.object(forKey: "measurePosition") as? Double ?? 0.5
+        position = defaults.object(forKey: "measurePosition2") as? Double ?? 0
         calibration = defaults.data(forKey: "measureCalibration").flatMap { try? JSONDecoder().decode(VibrationCalibration.self, from: $0) }
         refreshURLs()
     }
@@ -84,6 +89,7 @@ final class BandMeasure: ObservableObject {
         self.kind = kind
         link.silence()
         log("--- \(kind.rawValue)")
+        link.listener = { [weak self] in self?.log("  \($0)") }
         ScreenAwake.set(.measure, true)
         GestureMonitor.shared.suspend()
         task = Task {
@@ -159,6 +165,7 @@ final class BandMeasure: ObservableObject {
 
     private func finish(_ message: String) {
         link.silence()
+        link.listener = nil
         recorder.stop()
         KeepAlive.recording = false
         restoreAudio()
@@ -187,7 +194,7 @@ final class BandMeasure: ObservableObject {
         }
         try check()
         hasMicrophone = recorder.start(microphone: hasMicrophone)
-        log("Czujnik: \(sensor.name), mikrofon: \(hasMicrophone ? "działa" : "nie działa"), próg \(position)")
+        log("Czujnik: \(sensor.name), mikrofon: \(hasMicrophone ? "działa" : "nie działa"), próg \(position > 0 ? "\(position)" : "automatyczny")")
         if sensor == .microphone, !hasMicrophone { throw Failure(text: "Mikrofon nie działa") }
         try await announce(kind == .place
             ? "Połóż iPhone'a na opasce i nie dotykaj. Po dwóch sekundach ciszy zacznie się szukanie"
@@ -260,7 +267,7 @@ final class BandMeasure: ObservableObject {
 
     private func found(in recorded: [VibrationChannel: [VibrationFrame]]) -> [Buzz] {
         guard let calibration, let frames = recorded[calibration.channel] else { return [] }
-        return VibrationAnalysis.buzzes(frames, threshold: calibration.threshold(position))
+        return VibrationAnalysis.buzzes(frames, threshold: calibration.threshold(usedPosition))
     }
 
     private func trace(_ recorded: [VibrationChannel: [VibrationFrame]]) -> String {
@@ -376,6 +383,8 @@ final class BandMeasure: ObservableObject {
         var settings = BandSettings.current
         settings.method = .call
         settings.trim = 0
+        settings.singleByCall = true
+        settings.wake = .call
 
         var calls: [CallTrial] = []
         for number in 1...6 where calls.count < 3 {
@@ -394,31 +403,38 @@ final class BandMeasure: ObservableObject {
         settings.timing = timing
         log("Rytm: pierwsze po \(timing.first), co \(timing.period), długość \(timing.buzz), opóźnienie końca \(timing.lag) ms")
 
-        // Pojedyncze bzyknięcie: powiadomienie albo krótkie połączenie, zależnie od tego, co wychodzi pewniej.
+        // Liczba bzyknięć. Poprawkę zmienia tylko błąd powtarzający się w tę samą stronę, bo pojedyncze są przypadkowe.
         settings.pause = 1500
-        var single: [Bool: Int] = [:]
-        for byCall in [false, true] where single[false] != 2 {
-            settings.singleByCall = byCall
-            for number in 1...2 where try await matches([1, 1, 1], settings, "Pojedyncze \(byCall ? "połączeniem" : "powiadomieniem"), \(number)").good {
-                single[byCall, default: 0] += 1
-            }
-        }
-        settings.singleByCall = (single[true] ?? 0) > (single[false] ?? 0)
-
-        // Liczba bzyknięć: poprawka czasu, dopóki próby nie wyjdą równo.
         var best = (good: -1, trim: 0)
         for round in 1...4 {
-            var good = 0, error = 0
+            var good = 0, long = 0, short = 0
             for number in 1...3 {
-                let result = try await matches([2, 3, 4], settings, "Serie 2, 3, 4, runda \(round), \(number)")
+                let result = try await matches([2, 1, 3, 4], settings, "Serie, runda \(round), \(number)")
                 good += result.good ? 1 : 0
-                error += result.error
+                long += result.error > 0 ? 1 : 0
+                short += result.error < 0 ? 1 : 0
             }
             if good > best.good { best = (good, settings.trim ?? 0) }
-            if good == 3 || error == 0 { break }
-            settings.trim = (settings.trim ?? 0) + (error > 0 ? -100 : 100)
+            if good == 3 || long == short { break }
+            guard max(long, short) >= 2 else { break }
+            settings.trim = (settings.trim ?? 0) + (long > short ? -100 : 100)
         }
         settings.trim = best.trim
+
+        // Po dłuższej ciszy opaska zasypia i zaczyna z opóźnieniem. Wygrywa pierwszy sposób budzenia, który działa zawsze.
+        var woken = (good: -1, way: BandWake.call)
+        for way in [BandWake.call, .ping, .none] {
+            settings.wake = way
+            var good = 0
+            for number in 1...3 {
+                status = "Czekam, aż opaska zaśnie"
+                try await pause(20)
+                good += try await matches([3], settings, "Po ciszy, \(way.name), \(number)").good ? 1 : 0
+            }
+            if good > woken.good { woken = (good, way) }
+            if good == 3 { break }
+        }
+        settings.wake = woken.way
 
         // Najkrótsza przerwa, przy której serie są wyraźnie osobne. Zapas chroni przed wahaniami opóźnień.
         var shortest = 1500
@@ -430,27 +446,40 @@ final class BandMeasure: ObservableObject {
         settings.pause = BandSettings.seriesPauses.first { $0 > shortest } ?? shortest
 
         let summary = "Bzyknięcie co \(seconds(timing.period)), trwa \(seconds(timing.buzz)). Przerwa między seriami \(seconds(settings.pause)). "
-            + "Równych prób \(max(0, best.good)) z 3"
-        guard best.good >= 2 else { return "\(summary). To za mało, więc nie zmieniam ustawień. Wyślij wyniki" }
+            + "Równych prób \(max(0, best.good)) z 3, po ciszy \(max(0, woken.good)) z 3"
+        guard best.good >= 2, woken.good >= 2 else { return "\(summary). To za mało, więc nie zmieniam ustawień. Wyślij wyniki" }
         BandSettings.current = settings
-        log("Ustawienia: poprawka \(settings.trim ?? 0), przerwa \(settings.pause), pojedyncze \(settings.singleByCall == true ? "połączeniem" : "powiadomieniem")")
+        log("Ustawienia: poprawka \(settings.trim ?? 0), przerwa \(settings.pause), budzenie \(woken.way.name)")
         return "\(summary). Ustawienia zapisane"
     }
 
-    /// Gra serie i porównuje je z odczytem. Błąd to liczba bzyknięć ponad oczekiwane, ujemna, gdy zabrakło.
-    private func matches(_ series: [Int], _ settings: BandSettings, _ name: String) async throws -> (good: Bool, error: Int, counted: [Int]) {
+    /// Gra serie i porównuje je z odczytem.
+    private func matches(_ series: [Int], _ settings: BandSettings, _ name: String) async throws -> SeriesCheck {
         let trial = try await trial("\(name) [\(series.map(String.init).joined(separator: ","))]") { await self.play(series, settings) }
-        let gap = Double(settings.timing?.period ?? settings.rhythm ?? 750) * 1.45 / 1000
-        let counted = VibrationAnalysis.groups(trial.buzzes, gap: gap).map(\.count)
-        let wanted = series.filter { $0 > 0 }
-        let good = trial.disturbance == nil && counted == wanted
-        log("  policzone \(counted.map(String.init).joined(separator: ",")): \(good ? "dobrze" : "źle")")
-        return (good, trial.disturbance == nil ? counted.reduce(0, +) - wanted.reduce(0, +) : 0, counted)
+        var result = SeriesCheck(trial.buzzes, series: series, timing: settings.usedTiming)
+        if trial.disturbance != nil {
+            result.good = false
+            result.error = 0
+        }
+        log("  \(describe(result))")
+        await checkSilence(trial.buzzes, series)
+        return result
+    }
+
+    private func describe(_ result: SeriesCheck) -> String {
+        "policzone \(result.counted.map(String.init).joined(separator: ","))\(result.cut > 0 ? ", ucięte \(result.cut)" : ""): \(result.good ? "dobrze" : "źle")"
+    }
+
+    /// Opaska potwierdziła polecenia, a milczała: do logu trafia jej bateria.
+    private func checkSilence(_ buzzes: [Buzz], _ series: [Int]) async {
+        guard buzzes.isEmpty, series.contains(where: { $0 > 0 }) else { return }
+        log("  Opaska milczała, sprawdzam ją")
+        await link.askBattery()
+        try? await Task.sleep(for: .milliseconds(500))
     }
 
     private func play(_ series: [Int], _ settings: BandSettings) async -> Double? {
-        let start = VibrationRecorder.now
-        return await link.perform(series, settings) ? start : nil
+        await link.perform(series, settings) ? link.startedAt : nil
     }
 
     // MARK: Próby gotowych ustawień
@@ -475,7 +504,6 @@ final class BandMeasure: ObservableObject {
         log("Timer \(preset.minutes) min, \(speed) razy szybciej")
         try await announce("Ruszył timer \(durationText(preset.minutes))")
         let start = VibrationRecorder.now
-        let gap = Double(settings.timing?.period ?? settings.rhythm ?? 750) * 1.45 / 1000
         var good = 0, disturbed = 0
         for event in events {
             status = "Czekam na sygnał po \(shortTime(Int(event.second)))"
@@ -486,10 +514,11 @@ final class BandMeasure: ObservableObject {
             let end = VibrationRecorder.now - 0.3
             let disturbance = recorder.disturbance(from: began, to: end, rest: position, tapLimit: tapLimit, moveLimit: moveLimit)
             let recorded = recorder.frames(from: began, to: end)
-            let buzzes = found(in: recorded), counted = VibrationAnalysis.groups(buzzes, gap: gap).map(\.count)
-            let correct = counted == event.series.filter { $0 > 0 }
+            let buzzes = found(in: recorded)
+            let result = SeriesCheck(buzzes, series: event.series, timing: settings.usedTiming), correct = result.good
             if disturbance != nil { disturbed += 1 } else if correct { good += 1 }
-            log("\(shortTime(Int(event.second))) [\(event.series.map(String.init).joined(separator: ","))]; \(disturbance.map { "ZAKŁÓCONE \($0.rawValue)" } ?? (correct ? "dobrze" : "źle")); \(counted.map(String.init).joined(separator: ",")); \(buzzes.map { "\(ms($0.start - zero))+\(ms($0.length))" }.joined(separator: " ")); \(trace(recorded))")
+            log("\(shortTime(Int(event.second))) [\(event.series.map(String.init).joined(separator: ","))]; \(disturbance.map { "ZAKŁÓCONE \($0.rawValue)" } ?? describe(result)); \(buzzes.map { "\(ms($0.start - zero))+\(ms($0.length))" }.joined(separator: " ")); \(trace(recorded))")
+            await checkSilence(buzzes, event.series)
         }
         return "Timer \(durationText(preset.minutes)): dobrze \(good) z \(events.count) sygnałów" + (disturbed > 0 ? ", zakłócone \(disturbed)" : "")
     }

@@ -72,6 +72,11 @@ final class BandLink: NSObject, ObservableObject {
     /// Licznik potwierdzeń odbioru poleceń.
     private var confirmations = 0
     private var confirmedAt = 0.0
+    private var lastActivity = Date.distantPast
+    /// Kiedy opaska potwierdziła początek pierwszej serii.
+    private(set) var startedAt: Double?
+    /// Pomiar dopisuje do swojego logu zdarzenia z opaski.
+    var listener: ((String) -> Void)?
     /// Opaska odmówiła odtworzenia własnego wzoru.
     private(set) var patternRefused = false
     /// Model opaski, znany po pytaniu o urządzenie.
@@ -173,34 +178,58 @@ final class BandLink: NSObject, ObservableObject {
 
     func endCall() async -> Double? {
         playingUntil = .distantPast
+        lastActivity = Date()
         return await confirmed { $0.end(.call) } ? confirmedAt : nil
     }
 
     private func run(series: [Int], _ settings: BandSettings = .current) {
         playing?.cancel()
         playingUntil = .distantFuture
+        startedAt = nil
         playing = Task {
+            if Date().timeIntervalSince(lastActivity) > Self.restTime { await wake(settings.wake ?? .call) }
+            if Task.isCancelled { return }
             for buzzes in series {
                 guard buzzes > 0 else {
                     try? await Task.sleep(for: .seconds(1))
                     if Task.isCancelled { return }
                     continue
                 }
-                let single = buzzes == 1 && settings.singleByCall != true
+                let single = buzzes == 1 && settings.singleByCall == false
                 let method = single ? BandMethod.notification : .call
                 active = method
                 let length = single ? 1000 : settings.callLength(buzzes: buzzes)
                 // Czas biegnie od potwierdzenia, bo polecenia docierają z różnym opóźnieniem.
                 guard await confirmed({ $0.begin(method, time: Self.timestamp()) }) else { return }
+                if startedAt == nil { startedAt = confirmedAt }
                 try? await Task.sleep(for: .milliseconds(length))
                 if Task.isCancelled { return }
                 guard await confirmed({ $0.end(method) }) else { return }
+                // Opaska zdarza się pominąć koniec i bzyka dalej, więc dostaje go dwa razy.
+                if method == .call { guard await confirmed({ $0.end(method) }) else { return } }
+                lastActivity = Date()
                 try? await Task.sleep(for: .milliseconds(settings.seriesPause))
                 if Task.isCancelled { return }
             }
             playingUntil = .distantPast
         }
     }
+
+    /// Po tylu sekundach ciszy opaska zasypia.
+    private static let restTime = 8.0
+
+    private func wake(_ way: BandWake) async {
+        switch way {
+        case .none: return
+        case .ping: _ = await confirmed { $0.askBattery() }
+        case .call:
+            _ = await confirmed { $0.begin(.call, time: Self.timestamp()) }
+            _ = await confirmed { $0.end(.call) }
+        }
+        try? await Task.sleep(for: .milliseconds(900))
+    }
+
+    func askBattery() async { _ = await confirmed { $0.askBattery() } }
 
     /// Wysyła polecenie i czeka, aż opaska je odbierze. Fałsz oznacza przerwanie.
     private func confirmed(_ send: (BandSession) -> Void) async -> Bool {
@@ -441,6 +470,7 @@ final class BandLink: NSObject, ObservableObject {
     }
 
     func note(_ line: String) {
+        if let listener, ["Opaska", "Treść", "Brak", "Odrzucone", "Ktoś", "Nieczytelny", "Rozłączono"].contains(where: { line.hasPrefix($0) }) { listener(line) }
         log = log.suffix(400) + ["\(Date().formatted(Self.clock)) \(line)"]
     }
 

@@ -97,7 +97,7 @@ struct BandAdvancedView: View {
                 LabeledContent("Zmierzony rytm", value: "co \(Self.seconds(timing.period)), długość \(Self.seconds(timing.buzz))")
                 Button("Usuń zmierzony rytm", role: .destructive) { settings.timing = nil }
             } else {
-                ChoiceRow(title: "Rytm opaski", options: BandSettings.rhythms, selection: value(\.rhythm, 750), text: Self.seconds)
+                ChoiceRow(title: "Rytm opaski", options: BandSettings.rhythms, selection: value(\.rhythm, 780), text: Self.seconds)
             }
             ChoiceRow(title: "Poprawka czasu", options: BandSettings.trims, selection: value(\.trim, 0), text: Self.seconds)
         } header: {

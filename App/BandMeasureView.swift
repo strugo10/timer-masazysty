@@ -47,7 +47,7 @@ struct BandMeasureView: View {
             } header: {
                 Text("Krok 2. Pomiary")
             } footer: {
-                Text("Pomiar rytmu trwa około 4 minut. Sam ustala, jak długo wibrować, żeby wyszła dokładna liczba bzyknięć, i jak krótka może być przerwa. Dobre wyniki od razu zapisuje w ustawieniach opaski.")
+                Text("Pomiar rytmu trwa od 5 do 9 minut, bo sprawdza też, jak opaska rusza po dłuższej ciszy. Sam ustala, jak długo wibrować, żeby wyszła dokładna liczba bzyknięć, i jak krótka może być przerwa. Dobre wyniki od razu zapisuje w ustawieniach opaski.")
             }
             Section {
                 ChoiceRow(title: "Tempo próby", options: [1, 2, 3, 4, 5], selection: $speed) { speedText($0) }
@@ -108,6 +108,7 @@ struct BandMeasureView: View {
 
     private static func sensitivity(_ position: Double) -> String {
         switch position {
+        case 0: "Automatyczna"
         case 0.7: "Najmniejsza"
         case 0.6: "Mniejsza"
         case 0.4: "Większa"
