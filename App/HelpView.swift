@@ -5,10 +5,20 @@ struct HelpView: View {
     @Environment(\.dismiss) private var dismiss
     let page: HelpPage
 
+    /// Np. 3.6 (24).
+    private static let version: String = {
+        let info = Bundle.main.infoDictionary
+        return "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
+    }()
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    if page == .main {
+                        Text("Wersja aplikacji").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                        Text("tiny timer \(Self.version)")
+                    }
                     ForEach(Array(page.blocks.enumerated()), id: \.offset) { _, block in
                         switch block {
                         case .heading(let text):
@@ -38,13 +48,7 @@ struct HelpView: View {
 
 private struct ContextHelp: ViewModifier {
     let page: HelpPage
-    @State private var isShown: Bool
-
-    init(page: HelpPage) {
-        self.page = page
-        // Zrzut ekranu w symulatorze.
-        _isShown = State(initialValue: page == .band && ProcessInfo.processInfo.arguments.contains("-pomoc"))
-    }
+    @State private var isShown = false
 
     func body(content: Content) -> some View {
         content
@@ -54,6 +58,12 @@ private struct ContextHelp: ViewModifier {
                 }
             }
             .sheet(isPresented: $isShown) { HelpView(page: page) }
+            .task {
+                // Zrzut ekranu w symulatorze.
+                guard page == .main, ProcessInfo.processInfo.arguments.contains("-pomoc") else { return }
+                try? await Task.sleep(for: .seconds(1))
+                isShown = true
+            }
     }
 }
 
