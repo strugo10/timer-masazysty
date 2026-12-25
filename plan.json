@@ -1,7 +1,7 @@
 {
   "id": "1",
   "title": "Budzenie, zapis minut i prawdziwe sesje",
-  "waitMinutes": 20,
+  "waitMinutes": 0,
   "steps": [
     {"action": "sensitivity"},
     {"action": "choose", "name": "Budzenie opaski",
