@@ -209,7 +209,16 @@ struct BandTiming: Codable, Equatable {
     static let typical = BandTiming(first: 40, period: 780, buzz: 320, lag: 295)
 
     /// Jak długo czekać z wysłaniem końca, żeby wypadł w środku przerwy po ostatnim bzyknięciu.
-    func length(buzzes: Int) -> Int { max(100, first + period * (buzzes - 1) + (period + buzz) / 2 - lag) }
+    /// Opaska odbiera polecenia tylko co 360 ms, licząc od potwierdzenia początku, więc koniec celuje w taką chwilę.
+    func length(buzzes: Int) -> Int {
+        let quiet = first + period * (buzzes - 1) + buzz, next = first + period * buzzes
+        let moments = stride(from: Self.listening, to: next, by: Self.listening).map { ($0, min($0 - quiet, next - $0)) }
+        if let best = moments.max(by: { $0.1 < $1.1 }), best.1 >= 40 { return best.0 - Self.listening / 2 }
+        return max(100, first + period * (buzzes - 1) + (period + buzz) / 2 - lag)
+    }
+
+    /// Co ile milisekund opaska odbiera polecenia.
+    static let listening = 360
 }
 
 /// Odczyt jednej serii w miejscach, w których bzyknięcia powinny być. Dźwięki pomiędzy nimi nie mają znaczenia.

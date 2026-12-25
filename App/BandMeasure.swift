@@ -442,15 +442,14 @@ final class BandMeasure: ObservableObject {
         var settings = BandSettings.current
         settings.style = .lengths
         var parts: [String] = [], good = 0
-        for (name, beat) in [("krótka", BandBeat.short), ("średnia", .buzzes(1)), ("długa", .long(settings.longLength ?? 1000))] {
+        for (name, beat) in [("krótka", BandBeat.short), ("średnia", .long(BandSettings.middleWave)), ("długa", .long(settings.longWave ?? 2000))] {
             var lengths: [Double] = []
             for number in 1...3 {
                 let result = try await matches([beat], settings, "Wibracja \(name), \(number)")
                 good += result.good ? 1 : 0
                 if let length = result.readings.first?.length, length > 0 { lengths.append(Double(length)) }
             }
-            parts.append(beat == .buzzes(1) ? "średnia \(seconds(settings.usedTiming.buzz))"
-                         : "\(name) \(lengths.isEmpty ? "nie wyszła" : seconds(Int(VibrationAnalysis.median(lengths))))")
+            parts.append("\(name) \(lengths.isEmpty ? "nie wyszła" : seconds(Int(VibrationAnalysis.median(lengths))))")
         }
         var whole = 0
         for number in 1...2 where try await matches(BandPlan.signal(SignalPlan.elapsed(27), settings), settings, "Trzy długości, 27 minut, \(number)").good { whole += 1 }
@@ -515,6 +514,14 @@ final class BandMeasure: ObservableObject {
         }
         settings.wake = woken.way
 
+        // Krótsza cisza niż głęboki sen: do logu, czy pierwsza seria jest wtedy cała i bez dodatkowego bzyknięcia.
+        for rest in [4, 7] {
+            for number in 1...2 {
+                try await pause(Double(rest))
+                _ = try await matches([.buzzes(2)], settings, "Po ciszy \(rest) s, \(number)")
+            }
+        }
+
         // Najkrótsza przerwa, przy której serie są wyraźnie osobne. Zapas chroni przed wahaniami opóźnień.
         var shortest = 1500
         for pause in [1000, 700, 500, 300] {
@@ -550,6 +557,9 @@ final class BandMeasure: ObservableObject {
             result = read(trial.frames, trial.buzzes, end: trial.end, series: series, settings)
             result.disturbed = trial.disturbance != nil
             log("  \(describe(result))")
+            if let first = link.starts.first, trial.buzzes.contains(where: { first - 2.2...first - 0.5 ~= $0.start && 0.2...0.4 ~= $0.length }) {
+                log("  Uwaga: bzyknięcie przy budzeniu opaski")
+            }
             await checkSilence(trial.buzzes)
             if !result.noisy || result.disturbed || attempt == 3 { break }
         }

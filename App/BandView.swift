@@ -69,7 +69,7 @@ struct BandView: View {
         Section {
             ChoiceRow(title: "Zapis minut", options: BandStyle.allCases, selection: value(\.style, .series)) { $0.name }
             if settings.style == .lengths {
-                ChoiceRow(title: "Długa wibracja", options: BandSettings.longLengths, selection: value(\.longLength, 1000), text: Self.seconds)
+                ChoiceRow(title: "Długa wibracja", options: BandSettings.longWaves, selection: value(\.longWave, 2000), text: Self.seconds)
             } else {
                 ChoiceRow(title: "Bzyknięcia na dziesięć minut", options: BandSettings.buzzCounts, selection: value(\.longBuzzes, 3)) { "\($0)" }
             }
@@ -81,7 +81,7 @@ struct BandView: View {
             Text("Sygnały")
         } footer: {
             Text(settings.style == .lengths
-                 ? "Dziesięć minut to długa wibracja, pięć średnia, a minuta krótka. 27 minut to dwie długie, średnia i dwie krótkie."
+                 ? "Dziesięć minut to długa wibracja, pięć średnia (0,7 s), a minuta krótka jak stuknięcie (0,1 s). 27 minut to dwie długie, średnia i dwie krótkie."
                  : "Dziesięć minut to seria bzyknięć, a pięć minut i minuta to pojedyncze. 25 minut to dwie serie i jedno bzyknięcie.")
         }
         Section("Próby") {

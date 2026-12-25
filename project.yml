@@ -14,8 +14,8 @@ targets:
       properties:
         CFBundleDisplayName: tiny timer
         CFBundleName: tiny timer
-        CFBundleShortVersionString: "3.0"
-        CFBundleVersion: "18"
+        CFBundleShortVersionString: "3.1"
+        CFBundleVersion: "19"
         CFBundleLocalizations: [pl]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

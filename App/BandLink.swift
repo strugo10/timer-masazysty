@@ -160,7 +160,7 @@ final class BandLink: NSObject, ObservableObject {
         playingUntil = .distantFuture
         starts = []
         playing = Task {
-            if Date().timeIntervalSince(lastActivity) > Self.restTime { await wake(settings.wake ?? .call) }
+            await wakeIfNeeded(settings.wake ?? .call)
             for beat in beats {
                 if Task.isCancelled { return }
                 guard await play(beat, settings) else { return }
@@ -183,10 +183,16 @@ final class BandLink: NSObject, ObservableObject {
         case .buzzes(let count): try? await Task.sleep(for: .milliseconds(settings.callLength(buzzes: count)))
         case .long(let length):
             // Nowe połączenie zaczyna bzyknięcie od początku, więc wznawiane od razu daje jedną długą wibrację.
-            let last = began + Double(length - settings.usedTiming.buzz - 30) / 1000
-            while ProcessInfo.processInfo.systemUptime < last {
+            let step = BandTiming.listening
+            let renewals = Int((Double(length - settings.usedTiming.buzz) / Double(step)).rounded())
+            for number in 0..<max(0, renewals) {
+                let left = began + Double(number * step + 60) / 1000 - ProcessInfo.processInfo.systemUptime
+                try? await Task.sleep(for: .seconds(max(0, left)))
+                if Task.isCancelled { return false }
                 guard await confirmed({ $0.begin(.call, time: Self.timestamp()) }) else { return false }
             }
+            // Koniec dopiero po ostatnim bzyknięciu, żeby go nie uciął.
+            try? await Task.sleep(for: .milliseconds(settings.callLength(buzzes: 1)))
         }
         if Task.isCancelled { return false }
         guard await confirmed({ $0.end(trigger) }) else { return false }
@@ -196,6 +202,15 @@ final class BandLink: NSObject, ObservableObject {
 
     /// Po tylu sekundach ciszy opaska może już spać; po pięciu zdarzało się to w pomiarach.
     private static let restTime = 3.0
+
+    /// Dopiero głęboko uśpiona opaska przyjmuje budzące połączenie po cichu. Wcześniej bzyknęłaby, więc dostaje samo pytanie.
+    private static let deepRest = 10.0
+
+    private func wakeIfNeeded(_ way: BandWake) async {
+        let rest = Date().timeIntervalSince(lastActivity)
+        guard way != .none, rest > Self.restTime else { return }
+        await wake(rest > Self.deepRest ? way : .ping)
+    }
 
     private func wake(_ way: BandWake) async {
         switch way {

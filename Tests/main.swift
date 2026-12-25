@@ -221,8 +221,8 @@ let bandEvents = BandPlan.events(for: TimerPreset(minutes: 30), band)
 check(BandPlan.signal(SignalPlan.elapsed(25), band) == [.buzzes(3), .buzzes(3), .buzzes(1)] && BandPlan.end(band) == Array(repeating: .buzzes(4), count: 3), "serie bzyknięć")
 var three = band
 three.style = .lengths
-check(BandPlan.signal(SignalPlan.elapsed(27), three) == [.long(1000), .long(1000), .buzzes(1), .short, .short], "trzy długości wibracji")
-check([2, 3, 4].map(band.callLength) == [1075, 1855, 2635], "czas połączenia")
+check(BandPlan.signal(SignalPlan.elapsed(27), three) == [.long(2000), .long(2000), .long(700), .short, .short], "trzy długości wibracji")
+check([2, 3, 4].map(band.callLength) == [1260, 1980, 2700], "czas połączenia")
 check(bandEvents.map(\.second) == [600, 1200, 1710, 1800], "kolejność wibracji w sesji")
 check(BandSignal.allCases.map { band.count(for: $0) } == [1, 2, 3], "liczba wibracji w próbach")
 var byMarks = band
@@ -348,8 +348,8 @@ func callTrial(_ jitter: Double) -> CallTrial {
 }
 let measured = VibrationAnalysis.timing([callTrial(0), callTrial(0.05), callTrial(-0.05)])
 check(measured == BandTiming(first: 200, period: 750, buzz: 300, lag: 200), "zmierzony rytm")
-// Dwa bzyknięcia: drugie kończy się po 1250 ms, trzecie zaczyna po 1700, a koniec dociera 200 ms po wysłaniu.
-check(measured?.length(buzzes: 2) == 1275, "czas połączenia ze zmierzonego rytmu")
+// Dwa bzyknięcia: drugie kończy się po 1250 ms, trzecie zaczyna po 1700, a opaska odbiera polecenia w chwili 1440.
+check(measured?.length(buzzes: 2) == 1260, "czas połączenia ze zmierzonego rytmu")
 // Serie w rytmie Redmi Band Pro z obcymi dźwiękami pomiędzy, jak w prawdziwych pomiarach.
 func seriesFrames(_ text: String, to end: Double = 8) -> [VibrationFrame] {
     let loud = text.split(separator: " ").map { $0.split(separator: "+").map { Double($0)! / 1000 } }

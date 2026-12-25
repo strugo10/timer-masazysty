@@ -12,7 +12,7 @@ struct BandSettings: Codable, Equatable {
     /// Ile bzyknięć ma dziesiątka i sygnał końca oraz ile trwa długa wibracja, w milisekundach.
     var longBuzzes: Int?
     var endBuzzes: Int?
-    var longLength: Int?
+    var longWave: Int?
     /// Przerwa między elementami sygnału, w milisekundach.
     var pause = 500
     /// Rytm zmierzony iPhone'em i poprawka czasu, w milisekundach.
@@ -31,7 +31,9 @@ struct BandSettings: Codable, Equatable {
     static let counts = Array(1...6)
     static let gaps = [2, 3, 4, 5]
     static let buzzCounts = [2, 3, 4, 5, 6]
-    static let longLengths = [700, 1000, 1400]
+    static let longWaves = [1000, 1500, 2000, 3000]
+    /// Średnia wibracja: wyraźnie dłuższa od krótkiej (0,1 s) i wyraźnie krótsza od długiej.
+    static let middleWave = 700
     static let pauses = [300, 500, 700, 800, 1000, 1500, 2000]
 
     /// Jak długo ma trwać połączenie, żeby opaska bzyknęła dokładnie tyle razy. Koniec wypada w środku przerwy.
@@ -112,7 +114,7 @@ enum BandBeat: Equatable {
     case short
     /// Równe bzyknięcia po 0,3 s, jedno po drugim.
     case buzzes(Int)
-    /// Jedna długa wibracja, w milisekundach.
+    /// Jedna ciągła wibracja, w milisekundach.
     case long(Int)
 
     /// Zapis w logu: k, liczba bzyknięć albo d i długość.
@@ -128,7 +130,7 @@ enum BandBeat: Equatable {
         switch self {
         case .short: "krótka"
         case .buzzes(let count): "\(count)"
-        case .long: "długa"
+        case .long(let length): length > BandSettings.middleWave ? "długa" : "średnia"
         }
     }
 }
@@ -154,12 +156,13 @@ enum BandPlan {
     }
 
     static func signal(_ marks: [SignalMark], _ settings: BandSettings) -> [BandBeat] {
-        let count = settings.longBuzzes ?? 3, length = settings.longLength ?? 1000
+        let count = settings.longBuzzes ?? 3, length = settings.longWave ?? 2000
         return marks.map { mark in
             switch (settings.style ?? .series, mark) {
             case (.series, .hour): .buzzes(count * 2)
             case (.series, .ten): .buzzes(count)
-            case (.series, _), (.lengths, .five): .buzzes(1)
+            case (.series, _): .buzzes(1)
+            case (.lengths, .five): .long(BandSettings.middleWave)
             case (.lengths, .hour): .long(length * 2)
             case (.lengths, .ten): .long(length)
             case (.lengths, .minute): .short
