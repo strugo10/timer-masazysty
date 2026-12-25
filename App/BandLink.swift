@@ -1,8 +1,7 @@
 import CoreBluetooth
 
-/// Bezpośrednie połączenie z opaską Mi Band. Korzysta z tego, że opaska jest już połączona
-/// z iPhone'em przez aplikację Xiaomi, więc sama jej nie paruje. Starsze opaski (Mi Band 2-4) mają prostą
-/// usługę wibracji 1802, a nowsze (np. Redmi Band Pro) wymagają zalogowania kluczem, które obsługuje `BandSession`.
+/// Bezpośrednie połączenie z opaską Xiaomi z usługą FE95, np. Redmi Band Pro. Korzysta z tego, że opaska jest już
+/// połączona z iPhone'em przez aplikację Xiaomi, więc sama jej nie paruje. Logowanie kluczem obsługuje `BandSession`.
 @MainActor
 final class BandLink: NSObject, ObservableObject {
     static let shared = BandLink()
@@ -22,7 +21,7 @@ final class BandLink: NSObject, ObservableObject {
             case .connecting: "Łączenie"
             case .noAnswer: "Znaleziono opaskę, ale nie odpowiada"
             case .ready: "Połączona"
-            case .noKey: "Ta opaska wymaga klucza. Wklej go poniżej"
+            case .noKey: "Ta opaska wymaga klucza. Dodaj go na ekranie Zaawansowane"
             case .wrongKey: "Opaska odrzuciła klucz. Pobierz go jeszcze raz"
             case .loggingIn: "Loguję się do opaski"
             case .noLogin: "Opaska nie odpowiada na logowanie. Zamknij aplikację Xiaomi i połącz ponownie"
@@ -40,8 +39,6 @@ final class BandLink: NSObject, ObservableObject {
     private static let commonServices = ["1802", "1811", "180D", "180A", "180F", "1812", "1800", "1801", "1805"].map { CBUUID(string: $0) }
     private static let searchTime = 12.0
     private static let connectTime = 12.0
-    private static let alertService = CBUUID(string: "1802")
-    private static let alertLevel = CBUUID(string: "2A06")
     private static let xiaomiService = CBUUID(string: "FE95")
     private static let loginTime = 8.0
     private static let answerTime = 3.0
@@ -51,7 +48,7 @@ final class BandLink: NSObject, ObservableObject {
     enum Outcome: String {
         case accepted = "Opaska przyjęła polecenie"
         case refused = "Opaska odrzuciła polecenie"
-        case unsupported = "Opaska nie obsługuje tego sposobu. Użyj przycisku Wykryj sposób wibracji"
+        case unsupported = "Opaska nie wykonała polecenia"
         case silent = "Opaska nie odpowiedziała"
     }
 
@@ -61,7 +58,6 @@ final class BandLink: NSObject, ObservableObject {
 
     private var central: CBCentralManager?
     private var peripheral: CBPeripheral?
-    private var alert: CBCharacteristic?
     private var playing: Task<Void, Never>?
     private var timeout: Task<Void, Never>?
     private var session: BandSession?
@@ -77,12 +73,10 @@ final class BandLink: NSObject, ObservableObject {
     private(set) var starts: [Double] = []
     /// Pomiar dopisuje do swojego logu zdarzenia z opaski.
     var listener: ((String) -> Void)?
-    /// Opaska odmówiła odtworzenia własnego wzoru.
-    private(set) var patternRefused = false
     /// Model opaski, znany po pytaniu o urządzenie.
     private(set) var model: String?
     /// Sposób, którym ostatnio wywołano wibrację.
-    private var active = BandMethod.pattern
+    private var active = BandTrigger.call
     /// Polecenie czekające na zalogowanie i chwila, od której czeka.
     private var waiting: (send: (BandSession) -> Void, since: Date)?
     /// Ostatnie polecenie, do powtórzenia po ponownym logowaniu.
@@ -122,7 +116,6 @@ final class BandLink: NSObject, ObservableObject {
         if central?.state == .poweredOn { central?.stopScan() }
         let old = peripheral
         peripheral = nil
-        alert = nil
         channels = [:]
         endSession()
         waiting = nil
@@ -130,39 +123,19 @@ final class BandLink: NSObject, ObservableObject {
         if let old { central?.cancelPeripheralConnection(old) }
     }
 
-    /// Zwraca fałsz, gdy opaska nie jest gotowa. Czy naprawdę zawibrowała, aplikacja nie wie.
+    /// Zwraca fałsz, gdy opaska nie jest gotowa. Gdy połączenia nie ma, sygnał poczeka na nie kilka sekund.
     @discardableResult
-    func play(_ vibrations: [BandVibration], series: [Int]) -> Bool {
-        if alert == nil, BandSettings.current.method == .call { return play(series: series) }
-        if alert == nil {
-            // Opaska z kluczem; gdy połączenia nie ma, polecenie poczeka na nie kilka sekund.
-            return play(BandPlan.segments(vibrations), BandSettings.current.method ?? .pattern)
-        }
-        guard state == .ready, let peripheral, let alert else { return false }
+    func play(_ beats: [BandBeat]) -> Bool {
         playing?.cancel()
-        let type: CBCharacteristicWriteType = alert.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse
-        playing = Task {
-            for vibration in vibrations {
-                peripheral.writeValue(Data(vibration.bytes), for: alert, type: type)
-                try? await Task.sleep(for: .milliseconds(vibration.duration))
-                if Task.isCancelled { return }
-            }
-        }
-        return true
+        note("Sygnał: \(beats.map(\.code).joined(separator: ", "))")
+        return order { [weak self] _ in self?.run(beats, .current) }
     }
 
-    /// Serie bzyknięć: opaska powtarza je, dopóki trwa połączenie. Pojedyncze pewniej wychodzi jako powiadomienie.
-    func play(series: [Int]) -> Bool {
-        playing?.cancel()
-        note("Serie bzyknięć: \(series.map(String.init).joined(separator: ", "))")
-        return order { [weak self] _ in self?.run(series: series) }
-    }
-
-    /// Gra serie z podanymi ustawieniami i czeka do końca. Fałsz oznacza, że się nie udało.
-    func perform(_ series: [Int], _ settings: BandSettings) async -> Bool {
+    /// Gra sygnał z podanymi ustawieniami i czeka do końca. Fałsz oznacza, że się nie udało.
+    func perform(_ beats: [BandBeat], _ settings: BandSettings) async -> Bool {
         guard state == .ready else { return false }
-        note("Pomiar, serie: \(series.map(String.init).joined(separator: ", "))")
-        run(series: series, settings)
+        note("Pomiar, sygnał: \(beats.map(\.code).joined(separator: ", "))")
+        run(beats, settings)
         await playing?.value
         return playingUntil == .distantPast && state == .ready
     }
@@ -182,78 +155,47 @@ final class BandLink: NSObject, ObservableObject {
         return await confirmed { $0.end(.call) } ? confirmedAt : nil
     }
 
-    private func run(series: [Int], _ settings: BandSettings = .current) {
+    private func run(_ beats: [BandBeat], _ settings: BandSettings) {
         playing?.cancel()
         playingUntil = .distantFuture
         starts = []
         playing = Task {
-            await wakeIfNeeded(settings.wake ?? .call)
-            if Task.isCancelled { return }
-            for buzzes in series {
-                guard buzzes > 0 else {
-                    try? await Task.sleep(for: .seconds(1))
-                    if Task.isCancelled { return }
-                    continue
-                }
-                let single = buzzes == 1 && settings.singleByCall == false
-                let method = single ? BandMethod.notification : .call
-                active = method
-                let length = single ? 1000 : settings.callLength(buzzes: buzzes)
-                // Czas biegnie od potwierdzenia, bo polecenia docierają z różnym opóźnieniem.
-                guard await confirmed({ $0.begin(method, time: Self.timestamp()) }) else { return }
-                starts.append(confirmedAt)
-                try? await Task.sleep(for: .milliseconds(length))
+            if Date().timeIntervalSince(lastActivity) > Self.restTime { await wake(settings.wake ?? .call) }
+            for beat in beats {
                 if Task.isCancelled { return }
-                guard await confirmed({ $0.end(method) }) else { return }
-                // Opaska zdarza się pominąć koniec i bzyka dalej, więc dostaje go dwa razy.
-                if method == .call { guard await confirmed({ $0.end(method) }) else { return } }
+                guard await play(beat, settings) else { return }
                 lastActivity = Date()
-                try? await Task.sleep(for: .milliseconds(settings.seriesPause))
-                if Task.isCancelled { return }
+                try? await Task.sleep(for: .milliseconds(settings.pause))
             }
-            playingUntil = .distantPast
+            if !Task.isCancelled { playingUntil = .distantPast }
         }
+    }
+
+    /// Czas biegnie od potwierdzenia, bo polecenia docierają z różnym opóźnieniem. Fałsz oznacza przerwanie.
+    private func play(_ beat: BandBeat, _ settings: BandSettings) async -> Bool {
+        let trigger = beat == .short ? BandTrigger.notification : .call
+        active = trigger
+        guard await confirmed({ $0.begin(trigger, time: Self.timestamp()) }) else { return false }
+        let began = confirmedAt
+        starts.append(began)
+        switch beat {
+        case .short: try? await Task.sleep(for: .milliseconds(900))
+        case .buzzes(let count): try? await Task.sleep(for: .milliseconds(settings.callLength(buzzes: count)))
+        case .long(let length):
+            // Nowe połączenie zaczyna bzyknięcie od początku, więc wznawiane od razu daje jedną długą wibrację.
+            let last = began + Double(length - settings.usedTiming.buzz - 30) / 1000
+            while ProcessInfo.processInfo.systemUptime < last {
+                guard await confirmed({ $0.begin(.call, time: Self.timestamp()) }) else { return false }
+            }
+        }
+        if Task.isCancelled { return false }
+        guard await confirmed({ $0.end(trigger) }) else { return false }
+        // Opaska zdarza się pominąć koniec i bzyka dalej, więc dostaje go dwa razy.
+        return trigger == .notification ? true : await confirmed { $0.end(.call) }
     }
 
     /// Po tylu sekundach ciszy opaska może już spać; po pięciu zdarzało się to w pomiarach.
     private static let restTime = 3.0
-
-    private func wakeIfNeeded(_ way: BandWake) async {
-        if Date().timeIntervalSince(lastActivity) > Self.restTime { await wake(way) }
-    }
-
-    /// Połączenie urwane po podanym czasie od potwierdzenia. Oddaje chwilę potwierdzenia.
-    func shortCall(_ length: Int) async -> Double? {
-        await wakeIfNeeded(.call)
-        guard let began = await beginCall() else { return nil }
-        try? await Task.sleep(for: .milliseconds(length))
-        _ = await endCall()
-        return await endCall() == nil ? nil : began
-    }
-
-    /// Połączenie zaczynane od nowa co `every` milisekund: może opaska połączy bzyknięcia w jedno dłuższe.
-    func renewedCall(times: Int, every: Int) async -> Double? {
-        await wakeIfNeeded(.call)
-        guard let began = await beginCall() else { return nil }
-        for number in 1..<times {
-            let left = began + Double(number * every) / 1000 - ProcessInfo.processInfo.systemUptime
-            try? await Task.sleep(for: .seconds(max(0, left)))
-            guard await beginCall() != nil else { return nil }
-        }
-        try? await Task.sleep(for: .milliseconds(max(50, every - 250)))
-        _ = await endCall()
-        return await endCall() == nil ? nil : began
-    }
-
-    func notification() async -> Double? {
-        await wakeIfNeeded(.call)
-        guard state == .ready, await confirmed({ $0.begin(.notification, time: Self.timestamp()) }) else { return nil }
-        let began = confirmedAt
-        try? await Task.sleep(for: .seconds(1))
-        _ = await confirmed { $0.end(.notification) }
-        lastActivity = Date()
-        return began
-    }
 
     private func wake(_ way: BandWake) async {
         switch way {
@@ -280,48 +222,6 @@ final class BandLink: NSObject, ObservableObject {
         return !Task.isCancelled
     }
 
-    /// Próba wybranym sposobem, bez zmiany ustawień.
-    func test(_ segments: [BandSegment], _ method: BandMethod) {
-        _ = play(segments, method)
-    }
-
-    func askDevice() {
-        if state == .ready { session?.ask() }
-    }
-
-    private func play(_ segments: [BandSegment], _ method: BandMethod) -> Bool {
-        playing?.cancel()
-        note("\(method.name): \(segments.map { "\($0.vibrate ? "+" : "-")\($0.ms)" }.joined(separator: " "))")
-        return order { [weak self] session in
-            guard let self else { return }
-            self.active = method
-            if method == .pattern {
-                self.playingUntil = Date().addingTimeInterval(Double(segments.map(\.ms).reduce(0, +)) / 1000)
-                session.vibrate(segments)
-            } else {
-                self.run(segments, method)
-            }
-        }
-    }
-
-    /// Włącza i wyłącza wibrację w odpowiednich chwilach. Opaska nie nadąża za bardzo krótkimi odcinkami.
-    private func run(_ segments: [BandSegment], _ method: BandMethod) {
-        playing?.cancel()
-        playingUntil = .distantFuture
-        playing = Task {
-            for segment in segments {
-                if segment.vibrate { session?.begin(method, time: Self.timestamp()) }
-                let shortest = method == .notification ? 1500 : Self.shortest
-                try? await Task.sleep(for: .milliseconds(max(shortest, segment.ms)))
-                if Task.isCancelled { return }
-                if segment.vibrate { session?.end(method) }
-            }
-            playingUntil = .distantPast
-        }
-    }
-
-    private static let shortest = 400
-
     private static func timestamp() -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -347,9 +247,6 @@ final class BandLink: NSObject, ObservableObject {
             playingUntil = .distantPast
             session.end(active)
         }
-        guard state == .ready, let peripheral, let alert else { return }
-        let type: CBCharacteristicWriteType = alert.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse
-        peripheral.writeValue(Data([0]), for: alert, type: type)
     }
 
     // MARK: Opaski z kluczem
@@ -481,7 +378,6 @@ final class BandLink: NSObject, ObservableObject {
             }
         case .unsupported(let what):
             note("Opaska nie wykonała polecenia \(what)")
-            if what.hasPrefix("2/59") { patternRefused = true }
             outcome = .unsupported
         case .refused(let name):
             note("Odrzucone: \(name)")
@@ -502,7 +398,6 @@ final class BandLink: NSObject, ObservableObject {
     }
 
     private func lost(_ new: State) {
-        alert = nil
         state = new
     }
 
@@ -620,7 +515,7 @@ extension BandLink: CBCentralManagerDelegate, CBPeripheralDelegate {
             guard peripheral == self.peripheral else { return }
             note("Usługi: \((peripheral.services ?? []).map(\.uuid.uuidString).joined(separator: ", "))")
             let services = peripheral.services ?? []
-            guard services.contains(where: { $0.uuid == Self.alertService || $0.uuid == Self.xiaomiService }) else {
+            guard services.contains(where: { $0.uuid == Self.xiaomiService }) else {
                 timeout?.cancel()
                 return lost(.noAlert)
             }
@@ -635,13 +530,7 @@ extension BandLink: CBCentralManagerDelegate, CBPeripheralDelegate {
             let found = service.characteristics ?? []
             note("Usługa \(service.uuid.uuidString): \(found.map { "\($0.uuid.uuidString) (\($0.properties.rawValue))" }.joined(separator: ", "))")
             if let error { note("Błąd: \(error.localizedDescription)") }
-            if service.uuid == Self.alertService, let level = found.first(where: { $0.uuid == Self.alertLevel }) {
-                timeout?.cancel()
-                alert = level
-                state = .ready
-            }
-            let simple = peripheral.services?.contains { $0.uuid == Self.alertService } == true
-            guard service.uuid == Self.xiaomiService, !simple else { return }
+            guard service.uuid == Self.xiaomiService else { return }
             timeout?.cancel()
             for channel in [BandSession.Channel.fromBand, .toBand] {
                 channels[channel] = found.first { $0.uuid == CBUUID(string: channel.rawValue) }

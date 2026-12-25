@@ -245,10 +245,13 @@ final class MassageSession: NSObject, ObservableObject {
             }
         }
 
+        // Znak na opasce, że zegar ruszył.
+        if bandPulses, free > 0 { await addPulse(id: "band-start", at: Date().addingTimeInterval(1.5), text: "Rozpoczęto") }
+
         save(session)
         ScreenAwake.set(.session, preset.keepScreenOn)
         watchForEnd()
-        startBand()
+        startBand(started: true)
     }
 
     private func cancelScheduled() {
@@ -322,13 +325,15 @@ final class MassageSession: NSObject, ObservableObject {
     }
 
     /// Tryb bezpośredni: aplikacja czuwa w tle i sama wysyła wibracje.
-    private func startBand() {
+    /// `started`: zegar właśnie ruszył, więc opaska daje krótki znak.
+    private func startBand(started: Bool = false) {
         bandTask?.cancel()
         bandTask = nil
         let settings = BandSettings.current
         guard settings.mode == .direct, !bandByNotifications, let session = running, let resumed = session.resumed else { return }
         KeepAlive.add(.band)
         BandLink.shared.connect()
+        if started { BandLink.shared.play([.buzzes(1)]) }
         let events = BandPlan.events(for: session.preset, settings).filter { $0.second > session.elapsed(at: Date()) + session.rate }
         bandTask = Task { [weak self] in
             for event in events {
@@ -336,10 +341,10 @@ final class MassageSession: NSObject, ObservableObject {
                 try? await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow - settings.wakeLead)))
                 guard !Task.isCancelled else { return }
                 // Po uśpieniu aplikacji spóźnione sygnały tylko by myliły.
-                if date.timeIntervalSinceNow > -5 { BandLink.shared.play(event.vibrations, series: event.series) }
+                if date.timeIntervalSinceNow > -5 { BandLink.shared.play(event.beats) }
             }
             // Ostatnie wibracje muszą zdążyć wyjść, zanim iOS uśpi aplikację.
-            let last = max(events.last?.vibrations.map(\.duration).reduce(0, +) ?? 0, BandPlan.duration(events.last?.series ?? [], settings))
+            let last = BandPlan.duration(events.last?.beats ?? [], settings)
             try? await Task.sleep(for: .milliseconds(last + 4000))
             guard !Task.isCancelled else { return }
             KeepAlive.remove(.band)

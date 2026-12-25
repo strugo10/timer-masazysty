@@ -222,10 +222,31 @@ struct SeriesReading: Equatable {
     var noisy = false
     /// O ile milisekund seria zaczęła się inaczej niż zwykle.
     var delay = 0
+    /// Zmierzona długość pojedynczej wibracji, w milisekundach.
+    var length = 0
 
     var good: Bool { counted == expected && !cut && !noisy }
     /// Dodatni, gdy wibracja trwała za długo, ujemny, gdy za krótko.
     var error: Int { noisy ? 0 : counted - expected + (cut && counted >= expected ? 1 : 0) }
+
+    /// Krótka albo długa wibracja: liczy się jej długość.
+    init(_ buzzes: [Buzz], start: Double, limit: Double, beat: BandBeat) {
+        expected = 1
+        var joined: [Buzz] = []
+        for buzz in buzzes where buzz.end > start - 0.1 && buzz.start < limit {
+            // Przy wznawianiu połączenia silnik na chwilę zwalnia.
+            if let last = joined.last, buzz.start - last.end < 0.13 { joined[joined.count - 1].end = buzz.end } else { joined.append(buzz) }
+        }
+        let allowed: ClosedRange<Double> = switch beat {
+        case .long(let length): Double(length) * 0.0007...Double(length) * 0.0016
+        default: 0.05...0.22
+        }
+        let longest = joined.max { $0.length < $1.length }
+        guard let found = joined.first(where: { allowed.contains($0.length) }) ?? longest else { return }
+        length = Int((found.length * 1000).rounded())
+        delay = Int(((found.start - start) * 1000).rounded())
+        counted = allowed.contains(found.length) ? 1 : 0
+    }
 
     /// `start` to potwierdzenie początku połączenia, `limit` początek następnej serii albo koniec nagrania.
     init(_ frames: [VibrationFrame], start: Double, limit: Double, expected: Int, timing: BandTiming, threshold: Double) {

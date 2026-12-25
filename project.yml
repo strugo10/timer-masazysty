@@ -14,14 +14,14 @@ targets:
       properties:
         CFBundleDisplayName: tiny timer
         CFBundleName: tiny timer
-        CFBundleShortVersionString: "2.9"
-        CFBundleVersion: "17"
+        CFBundleShortVersionString: "3.0"
+        CFBundleVersion: "18"
         CFBundleLocalizations: [pl]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSAlarmKitUsageDescription: Alarm poinformuje Cię o końcu sesji, także w trybie cichym.
         UIBackgroundModes: [audio, bluetooth-central]
-        NSBluetoothAlwaysUsageDescription: Aplikacja steruje wibracją opaski Mi Band.
+        NSBluetoothAlwaysUsageDescription: Aplikacja steruje wibracją opaski Xiaomi.
         NSMotionUsageDescription: Test i diagnostyka gestów mierzą ruchy telefonu, a pomiar opaski jej wibracje.
         NSMicrophoneUsageDescription: Pomiar opaski mierzy mikrofonem siłę jej wibracji. Dźwięk nie jest nagrywany.
     settings:

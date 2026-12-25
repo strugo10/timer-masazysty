@@ -5,37 +5,12 @@ import Foundation
 // Protokół opasek Xiaomi z usługą FE95 (np. Redmi Band Pro): logowanie kluczem, szyfrowanie i polecenie wibracji.
 // Bez Bluetooth, żeby dało się go sprawdzić w testach.
 
-/// Fragment wzoru: wibracja albo przerwa, w milisekundach.
-struct BandSegment: Equatable {
-    var vibrate: Bool
-    var ms: Int
-}
-
-/// Polecenie, które wywołuje wibrację. Nie każda opaska zna wszystkie.
-enum BandMethod: String, CaseIterable, Codable {
-    /// Jedno polecenie z całym wzorem.
-    case pattern
-    /// Włączane i wyłączane w wybranej chwili, więc długość wyznacza telefon.
-    case call, find
-    /// Jedna wibracja o długości ustalonej przez opaskę.
+/// Polecenie, które wywołuje wibrację.
+enum BandTrigger {
+    /// Opaska powtarza bzyknięcia aż do końca połączenia.
+    case call
+    /// Jedna bardzo krótka wibracja.
     case notification
-
-    var name: String {
-        switch self {
-        case .pattern: "Własny wzór"
-        case .call: "Serie bzyknięć"
-        case .find: "Jak szukanie opaski"
-        case .notification: "Jak powiadomienie"
-        }
-    }
-
-    /// Najlepszy z działających: najpierw te, które pozwalają ustawić długość. Podwójne trafienie wygrywa z pojedynczym.
-    static func best(_ working: [BandMethod]) -> BandMethod? {
-        if working.contains(.pattern) { return .pattern }
-        let timed = [BandMethod.call, .find].map { method in (method, working.filter { $0 == method }.count) }
-        if let full = timed.first(where: { $0.1 > 1 }) ?? timed.first(where: { $0.1 > 0 }) { return full.0 }
-        return working.first
-    }
 }
 
 enum BandCrypto {
@@ -248,17 +223,9 @@ final class BandSession {
         add("logowanie 1", Self.command(1, 26, 3, Proto.bytes(30, Proto.bytes(1, phone))), encrypted: false)
     }
 
-    /// Jedno polecenie z całym wzorem.
-    func vibrate(_ pattern: [BandSegment]) {
-        let segments = pattern.flatMap { Proto.bytes(1, Proto.number(1, $0.vibrate ? 1 : 0) + Proto.number(2, $0.ms)) }
-        add("wibracja", Self.command(2, 59, 4, Proto.bytes(41, segments)), encrypted: true)
-    }
-
-    /// Włącza wibrację sposobem, który trwa aż do `end`. Czas w postaci 20261224T231500.
-    func begin(_ method: BandMethod, time: String) {
-        switch method {
-        case .pattern: break
-        case .find: add("początek szukania", Self.command(2, 18, 4, Proto.number(5, 0)), encrypted: true)
+    /// Czas w postaci 20261224T231500.
+    func begin(_ trigger: BandTrigger, time: String) {
+        switch trigger {
         case .call: add("początek połączenia", Self.message(id: 0, package: "phone", name: "phone", body: "Sygnał", time: time, call: true), encrypted: true)
         case .notification:
             messageID += 1
@@ -266,10 +233,8 @@ final class BandSession {
         }
     }
 
-    func end(_ method: BandMethod) {
-        switch method {
-        case .pattern: vibrate([BandSegment(vibrate: false, ms: 10)])
-        case .find: add("koniec szukania", Self.command(2, 18, 4, Proto.number(5, 1)), encrypted: true)
+    func end(_ trigger: BandTrigger) {
+        switch trigger {
         case .call: dismiss("koniec połączenia", id: 0, package: "phone")
         case .notification: dismiss("koniec powiadomienia", id: messageID, package: "pl.strugo10.tinytimer")
         }
@@ -283,13 +248,6 @@ final class BandSession {
 
     func askBattery() {
         add("pytanie 2/1", Proto.number(1, 2) + Proto.number(2, 1), encrypted: true)
-    }
-
-    /// Model, oprogramowanie, bateria i wzory wibracji, do raportu.
-    func ask() {
-        for subtype in [2, 1, 46] {
-            add("pytanie 2/\(subtype)", Proto.number(1, 2) + Proto.number(2, subtype), encrypted: true)
-        }
     }
 
     private static func message(id: Int, package: String, name: String, body: String, time: String, call: Bool) -> [UInt8] {
@@ -424,7 +382,7 @@ final class BandSession {
             let info = command.bytes(4).flatMap(Proto.parse)?.bytes(3).flatMap(Proto.parse)
             let text = [4, 2].compactMap { info?.bytes($0) }.map { String(decoding: $0, as: UTF8.self) }
             report(.note("\(Self.modelNote)\(text.joined(separator: ", "))"))
-        } else if type == 2, [1, 18, 46, 59].contains(subtype) {
+        } else if type == 2, subtype == 1 {
             report(.note("Treść: \(plain.prefix(120).map { String(format: "%02x", $0) }.joined())"))
         }
     }

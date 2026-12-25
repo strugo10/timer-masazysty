@@ -30,40 +30,28 @@ struct BandMeasureView: View {
             }
             Section {
                 button("Szukaj najlepszego miejsca", .place)
-                button("Ustaw czułość", .sensitivity)
-                if let calibration = measure.calibration {
-                    LabeledContent("Ostatni odczyt", value: "\(calibration.quality), siła \(calibration.strength) na 100, \(calibration.channel.name)")
+                button("Zrób wszystkie pomiary, około \(12 + Int((Double(preset.minutes) / speed).rounded(.up))) min", .everything)
+            } header: {
+                Text("Pomiary")
+            } footer: {
+                Text("Przy szukaniu miejsca im wyższy ton, tym lepszy odczyt; podwójny ton to najlepsze miejsce do tej pory, a krótki niski dźwięk oznacza ruch telefonu. Wszystkie pomiary ustawiają czułość i rytm, sprawdzają trzy rodzaje wibracji, sygnały i cały timer wybrany na ekranie głównym. Najlepiej włączyć tryb samolotowy z włączonym Bluetoothem i zadbać o ciszę. Mikrofon mierzy tylko siłę drgań, dźwięk nie jest nagrywany.")
+            }
+            Section {
+                DisclosureGroup("Pojedyncze pomiary") {
+                    button("Ustaw czułość", .sensitivity)
+                    button("Zmierz rytm i ustaw wibracje", .all)
+                    button("Sprawdź trzy rodzaje wibracji", .lengths)
+                    button("Sprawdź sygnały: 27 minut, finisz, koniec", .signals)
+                    button("Zmierz timer \(durationText(preset.minutes))", .timer)
                 }
-                ChoiceRow(title: "Czujnik", options: BandMeasure.Sensor.allCases, selection: $measure.sensor) { $0.name }
-                ChoiceRow(title: "Czułość", options: BandMeasure.positions, selection: $measure.position) { Self.sensitivity($0) }
-            } header: {
-                Text("Krok 1. Miejsce i czułość")
+                DisclosureGroup("Ustawienia testów") {
+                    ChoiceRow(title: "Tempo timera w pomiarach", options: [1, 2, 3, 4, 5], selection: $speed) { speedText($0) }
+                    ChoiceRow(title: "Tempo zegara na ekranie głównym", options: [1, 2, 3, 4, 5], selection: $session.testSpeed) { speedText($0) }
+                    ChoiceRow(title: "Czujnik", options: BandMeasure.Sensor.allCases, selection: $measure.sensor) { $0.name }
+                    ChoiceRow(title: "Czułość", options: BandMeasure.positions, selection: $measure.position) { Self.sensitivity($0) }
+                }
             } footer: {
-                Text("Przy szukaniu miejsca opaska bzyka, a co półtorej sekundy słychać ton: im wyższy, tym lepszy odczyt. Podwójny ton to najlepsze miejsce do tej pory, a krótki niski dźwięk oznacza, że telefon się rusza. Przesuń, odłóż i posłuchaj. Szukanie trwa najwyżej 3 minuty. Mikrofon mierzy tylko siłę drgań, dźwięk nie jest nagrywany.")
-            }
-            Section {
-                button("Zrób wszystkie pomiary po kolei, około \(12 + Int((Double(preset.minutes) / speed).rounded(.up))) min", .everything)
-            } header: {
-                Text("Wszystko naraz")
-            } footer: {
-                Text("Ustawia czułość, mierzy rytm, długości wibracji, sygnały i cały timer w wybranym niżej tempie. Na końcu gra melodia. Najlepiej włączyć tryb samolotowy z włączonym Bluetoothem i zadbać o ciszę.")
-            }
-            Section {
-                button("Zmierz rytm i ustaw wibracje", .all)
-                button("Sprawdź krótsze i dłuższe wibracje", .lengths)
-                button("Sprawdź sygnały: 25 minut, finisz, koniec", .signals)
-            } header: {
-                Text("Krok 2. Pomiary")
-            } footer: {
-                Text("Pomiar rytmu trwa od 5 do 9 minut, bo sprawdza też, jak opaska rusza po dłuższej ciszy. Sam ustala, jak długo wibrować, żeby wyszła dokładna liczba bzyknięć, i jak krótka może być przerwa. Dobre wyniki od razu zapisuje w ustawieniach opaski.")
-            }
-            Section {
-                ChoiceRow(title: "Tempo próby", options: [1, 2, 3, 4, 5], selection: $speed) { speedText($0) }
-                button("Zmierz timer \(durationText(preset.minutes)), potrwa \(durationText(max(1, Int((Double(preset.minutes) / speed).rounded(.up)))))", .timer)
-            } header: {
-                Text("Krok 3. Cały timer")
-            } footer: {
-                Text("Wysyła wszystkie sygnały timera wybranego na ekranie głównym i liczy, ile wyszło dobrze. Przy gęstych interwałach i dużym tempie sygnały mogą na siebie zachodzić.")
+                Text("Przyspieszony zegar na ekranie głównym wyłącza się po zamknięciu aplikacji.")
             }
             if !measure.results.isEmpty {
                 Section("Wyniki, od najnowszego") {
@@ -72,7 +60,7 @@ struct BandMeasureView: View {
             }
             if !measure.lines.isEmpty, measure.kind == nil { sending }
         }
-        .navigationTitle("Pomiar wibracji")
+        .navigationTitle("Pomiary i testy")
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityAction(.magicTap) { start(last) }
         .onAppear { if BandSettings.current.mode == .direct { link.connect() } }
@@ -91,7 +79,9 @@ struct BandMeasureView: View {
             }
             Button("Kopiuj ostatnie wyniki") { measure.copyLast() }
             ShareLink("Udostępnij ostatnie wyniki", item: measure.lastLog)
-            Button("Kopiuj całą historię") { measure.copyLog() }
+            if !link.log.isEmpty {
+                Button("Kopiuj raport połączenia") { UIPasteboard.general.string = ([link.state.text] + link.log).joined(separator: "\n") }
+            }
             Button("Wyczyść wyniki", role: .destructive) { confirmClear = true }
                 .confirmationDialog("Usunąć wszystkie pomiary?", isPresented: $confirmClear, titleVisibility: .visible) {
                     Button("Usuń", role: .destructive) { measure.clear() }

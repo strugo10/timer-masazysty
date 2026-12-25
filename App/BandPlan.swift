@@ -7,17 +7,17 @@ struct BandSettings: Codable, Equatable {
     }
 
     var mode = Mode.notifications
-    /// Polecenie wibracji w trybie bezpośrednim. Nil oznacza, że nie było testu; opcjonalne, żeby odczytać starszy zapis.
-    var method: BandMethod?
-    /// Sposób „Serie bzyknięć”: ile bzyknięć ma dziesiątka i sygnał końca, co ile opaska bzyka i poprawka czasu, w milisekundach.
+    /// Tryb bezpośredni. Pola dodane później są opcjonalne, żeby odczytać starszy zapis.
+    var style: BandStyle?
+    /// Ile bzyknięć ma dziesiątka i sygnał końca oraz ile trwa długa wibracja, w milisekundach.
     var longBuzzes: Int?
     var endBuzzes: Int?
-    var rhythm: Int?
-    var trim: Int?
-    /// Rytm zmierzony iPhone'em; zastępuje `rhythm`.
+    var longLength: Int?
+    /// Przerwa między elementami sygnału, w milisekundach.
+    var pause = 500
+    /// Rytm zmierzony iPhone'em i poprawka czasu, w milisekundach.
     var timing: BandTiming?
-    /// Pojedyncze bzyknięcie krótkim połączeniem zamiast powiadomieniem.
-    var singleByCall: Bool?
+    var trim: Int?
     /// Jak obudzić opaskę po dłuższej ciszy. Bez tego pierwsza seria zaczyna się z opóźnieniem i jest za krótka.
     var wake: BandWake?
     /// Liczba wibracji przy interwale w trybie powiadomień. Zero oznacza tyle, ile elementów ma sygnał.
@@ -26,43 +26,23 @@ struct BandSettings: Codable, Equatable {
     var endCount = 3
     /// Odstęp między powiadomieniami, w sekundach.
     var gap = 3
-    /// Długości w trybie bezpośrednim, w milisekundach.
-    var short = 200
-    var long = 600
-    var pause = 300
-    /// Ile razy powtórzyć cały sygnał interwału w trybie bezpośrednim.
-    var repeats = 1
 
     static let signalCounts = [1, 2, 3, 4, 0]
     static let counts = Array(1...6)
     static let gaps = [2, 3, 4, 5]
-    static let shorts = [100, 150, 200, 250, 300, 400, 500]
-    static let longs = [400, 600, 800, 1000, 1200, 1500]
-    static let pauses = [100, 200, 300, 400, 500, 700, 1000]
-    static let repeatOptions = [1, 2, 3]
-
     static let buzzCounts = [2, 3, 4, 5, 6]
-    static let rhythms = [600, 650, 700, 750, 780, 800, 850, 900]
-    static let trims = Array(stride(from: -400, through: 400, by: 50))
-    static let seriesPauses = [300, 500, 700, 800, 1000, 1500, 2000]
+    static let longLengths = [700, 1000, 1400]
+    static let pauses = [300, 500, 700, 800, 1000, 1500, 2000]
 
     /// Jak długo ma trwać połączenie, żeby opaska bzyknęła dokładnie tyle razy. Koniec wypada w środku przerwy.
     func callLength(buzzes: Int) -> Int {
         max(100, usedTiming.length(buzzes: buzzes) + (trim ?? 0))
     }
 
-    var usedTiming: BandTiming {
-        if let timing { return timing }
-        var typical = BandTiming.typical
-        if let rhythm { typical.period = rhythm }
-        return typical
-    }
+    var usedTiming: BandTiming { timing ?? .typical }
 
     /// O ile sekund wcześniej zacząć, żeby po obudzeniu opaski sygnał przyszedł na czas.
-    var wakeLead: Double { method == .call && wake != BandWake.none ? 1.5 : 0 }
-
-    /// Przerwa, po której kolejna seria jest wyraźnie osobna.
-    var seriesPause: Int { max(timing == nil ? 800 : 300, pause) }
+    var wakeLead: Double { wake != BandWake.none ? 1.5 : 0 }
 
     private static let key = "band"
 
@@ -126,19 +106,42 @@ func vibrationsText(_ count: Int) -> String {
     return "\(count) \(form)"
 }
 
-/// Seria jednakowych wibracji opaski. Czasy w milisekundach.
-struct BandVibration: Equatable {
-    var on: Int
-    var off: Int
-    var count: Int
-    /// Dodatkowa przerwa przed następną serią.
-    var rest = 0
+/// Element sygnału na opasce w trybie bezpośrednim.
+enum BandBeat: Equatable {
+    /// Około 0,1 s.
+    case short
+    /// Równe bzyknięcia po 0,3 s, jedno po drugim.
+    case buzzes(Int)
+    /// Jedna długa wibracja, w milisekundach.
+    case long(Int)
 
-    var duration: Int { (on + off) * count + rest }
+    /// Zapis w logu: k, liczba bzyknięć albo d i długość.
+    var code: String {
+        switch self {
+        case .short: "k"
+        case .buzzes(let count): "\(count)"
+        case .long(let length): "d\(length)"
+        }
+    }
 
-    /// Polecenie dla opasek Mi Band 2-4: znacznik, długość i przerwa (od młodszego bajtu), liczba.
-    var bytes: [UInt8] {
-        [0xFF, UInt8(on & 255), UInt8(on >> 8 & 255), UInt8(off & 255), UInt8(off >> 8 & 255), UInt8(count)]
+    var name: String {
+        switch self {
+        case .short: "krótka"
+        case .buzzes(let count): "\(count)"
+        case .long: "długa"
+        }
+    }
+}
+
+/// Jak zapisać minuty wibracją.
+enum BandStyle: String, CaseIterable, Codable {
+    case series, lengths
+
+    var name: String {
+        switch self {
+        case .series: "Serie bzyknięć"
+        case .lengths: "Trzy długości"
+        }
     }
 }
 
@@ -147,83 +150,51 @@ enum BandPlan {
     struct Event: Equatable {
         /// Sekunda sesji.
         let second: Double
-        let vibrations: [BandVibration]
-        let series: [Int]
+        let beats: [BandBeat]
     }
 
-    static func signal(_ marks: [SignalMark], _ settings: BandSettings) -> [BandVibration] {
-        var once: [BandVibration] = []
-        for mark in marks {
-            let on = switch mark {
-            case .hour: settings.long * 2
-            case .ten: settings.long
-            case .five: settings.short
-            case .minute: max(50, settings.short / 2)
-            }
-            if once.last?.on == on { once[once.count - 1].count += 1 } else {
-                once.append(BandVibration(on: on, off: settings.pause, count: 1))
+    static func signal(_ marks: [SignalMark], _ settings: BandSettings) -> [BandBeat] {
+        let count = settings.longBuzzes ?? 3, length = settings.longLength ?? 1000
+        return marks.map { mark in
+            switch (settings.style ?? .series, mark) {
+            case (.series, .hour): .buzzes(count * 2)
+            case (.series, .ten): .buzzes(count)
+            case (.series, _), (.lengths, .five): .buzzes(1)
+            case (.lengths, .hour): .long(length * 2)
+            case (.lengths, .ten): .long(length)
+            case (.lengths, .minute): .short
             }
         }
-        if !once.isEmpty { once[once.count - 1].rest = 1000 }
-        return Array(repeating: once, count: settings.repeats).flatMap { $0 }
     }
 
-    /// Liczby bzyknięć w kolejnych seriach. Zero to dłuższa przerwa przed powtórzeniem.
-    static func signalSeries(_ marks: [SignalMark], _ settings: BandSettings) -> [Int] {
-        let long = settings.longBuzzes ?? 3
-        let once = marks.map { mark in
-            switch mark {
-            case .hour: long * 2
-            case .ten: long
-            case .five, .minute: 1
+    /// Pary, żeby nie pomylić finiszu z interwałem.
+    static func finish(_ settings: BandSettings) -> [BandBeat] {
+        Array(repeating: .buzzes(2), count: settings.finishCount)
+    }
+
+    static func end(_ settings: BandSettings) -> [BandBeat] {
+        Array(repeating: .buzzes(settings.endBuzzes ?? 4), count: settings.endCount)
+    }
+
+    /// Przybliżony czas odtwarzania w milisekundach, z zapasem na opóźnienia opaski.
+    static func duration(_ beats: [BandBeat], _ settings: BandSettings) -> Int {
+        beats.map { beat in
+            let length = switch beat {
+            case .short: 1000
+            case .buzzes(let count): settings.callLength(buzzes: count)
+            case .long(let length): length
             }
-        }
-        return Array(repeating: once, count: settings.repeats).joined(separator: [0]).map { $0 }
-    }
-
-    static func finishSeries(_ settings: BandSettings) -> [Int] {
-        Array(repeating: 2, count: settings.finishCount)
-    }
-
-    static func endSeries(_ settings: BandSettings) -> [Int] {
-        Array(repeating: settings.endBuzzes ?? 4, count: settings.endCount)
-    }
-
-    /// Przybliżony czas odtwarzania serii, z zapasem na opóźnienia opaski.
-    static func duration(_ series: [Int], _ settings: BandSettings) -> Int {
-        series.map { $0 > 0 ? settings.callLength(buzzes: $0) + settings.seriesPause + 700 : 1000 }.reduce(0, +)
-    }
-
-    /// Cały sygnał jako jeden wzór, na przemian wibracja i przerwa, bez ciszy na końcu.
-    static func segments(_ vibrations: [BandVibration]) -> [BandSegment] {
-        var output: [BandSegment] = []
-        for vibration in vibrations {
-            for _ in 0..<vibration.count {
-                output += [BandSegment(vibrate: true, ms: vibration.on), BandSegment(vibrate: false, ms: vibration.off)]
-            }
-            if !output.isEmpty { output[output.count - 1].ms += vibration.rest }
-        }
-        return Array(output.dropLast())
-    }
-
-    /// Finisz: szybkie pary, żeby nie pomylić go z interwałem.
-    static func finish(_ settings: BandSettings) -> [BandVibration] {
-        Array(repeating: BandVibration(on: settings.short, off: 100, count: 2, rest: 400), count: settings.finishCount)
-    }
-
-    static func end(_ settings: BandSettings) -> [BandVibration] {
-        [BandVibration(on: settings.long * 2, off: settings.pause, count: settings.endCount)]
+            return length + settings.pause + 700
+        }.reduce(0, +)
     }
 
     /// Wszystkie sygnały sesji po kolei; ostatni to koniec.
     static func events(for preset: TimerPreset, _ settings: BandSettings) -> [Event] {
-        var events = SignalPlan.signals(for: preset).map {
-            Event(second: Double($0.minute) * 60, vibrations: signal($0.marks, settings), series: signalSeries($0.marks, settings))
-        }
+        var events = SignalPlan.signals(for: preset).map { Event(second: Double($0.minute) * 60, beats: signal($0.marks, settings)) }
         if preset.finishPercent > 0 {
-            events.append(Event(second: preset.seconds - Double(preset.finishSeconds), vibrations: finish(settings), series: finishSeries(settings)))
+            events.append(Event(second: preset.seconds - Double(preset.finishSeconds), beats: finish(settings)))
         }
-        events.append(Event(second: preset.seconds, vibrations: end(settings), series: endSeries(settings)))
+        events.append(Event(second: preset.seconds, beats: end(settings)))
         return events.sorted { $0.second < $1.second }
     }
 }

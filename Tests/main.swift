@@ -217,13 +217,11 @@ check(copy == [preset, early], "zapis ustawień timerów")
 
 // Opaska.
 let band = BandSettings()
-check(BandVibration(on: 600, off: 300, count: 2).bytes == [255, 88, 2, 44, 1, 2], "polecenie wibracji")
-check(BandPlan.signal(SignalPlan.elapsed(25), band) == [BandVibration(on: 600, off: 300, count: 2), BandVibration(on: 200, off: 300, count: 1, rest: 1000)], "25 minut na opasce")
 let bandEvents = BandPlan.events(for: TimerPreset(minutes: 30), band)
-check(BandPlan.signalSeries(SignalPlan.elapsed(25), band) == [3, 3, 1] && BandPlan.endSeries(band) == [4, 4, 4], "serie bzyknięć")
-var twice = band
-twice.repeats = 2
-check(BandPlan.signalSeries(SignalPlan.elapsed(15), twice) == [3, 1, 0, 3, 1], "powtórzone serie")
+check(BandPlan.signal(SignalPlan.elapsed(25), band) == [.buzzes(3), .buzzes(3), .buzzes(1)] && BandPlan.end(band) == Array(repeating: .buzzes(4), count: 3), "serie bzyknięć")
+var three = band
+three.style = .lengths
+check(BandPlan.signal(SignalPlan.elapsed(27), three) == [.long(1000), .long(1000), .buzzes(1), .short, .short], "trzy długości wibracji")
 check([2, 3, 4].map(band.callLength) == [1075, 1855, 2635], "czas połączenia")
 check(bandEvents.map(\.second) == [600, 1200, 1710, 1800], "kolejność wibracji w sesji")
 check(BandSignal.allCases.map { band.count(for: $0) } == [1, 2, 3], "liczba wibracji w próbach")
@@ -254,11 +252,8 @@ let bandKeys = BandCrypto.sessionKeys(secret: secret, phone: phoneNonce, band: b
 check(hex(bandKeys.fromBand + bandKeys.toBand + bandKeys.fromBandNonce + bandKeys.toBandNonce) == "d738074e6570abb50d001db70f497a37923e295e02aecb7619a8e1b9f574c9888676d22523869a15", "klucze sesji")
 check(BandCrypto.key(from: "KEY: 0x000102030405060708090A0B0C0D0E0F\n") == secret, "klucz w tekście")
 check(BandCrypto.key(from: "0001020304") == nil, "za krótki klucz")
-let pattern = BandPlan.segments([BandVibration(on: 600, off: 300, count: 1), BandVibration(on: 200, off: 300, count: 1, rest: 1000)])
-check(pattern == [BandSegment(vibrate: true, ms: 600), BandSegment(vibrate: false, ms: 300), BandSegment(vibrate: true, ms: 200)], "wzór wibracji")
-
 /// Udaje opaskę: potwierdza pakiety, loguje i odszyfrowuje polecenia.
-func bandTalk(secret bandSecret: [UInt8], maxWrite: Int, status: Int? = nil, order: (BandSession) -> Void = { $0.vibrate(pattern) }) -> (events: [BandSession.Event], packet: [UInt8], command: [UInt8]) {
+func bandTalk(secret bandSecret: [UInt8], maxWrite: Int, status: Int? = nil, order: (BandSession) -> Void = { $0.begin(.call, time: "20261224T231500") }) -> (events: [BandSession.Event], packet: [UInt8], command: [UInt8]) {
     var events: [BandSession.Event] = [], outbox: [(BandSession.Channel, [UInt8])] = []
     let keys = BandCrypto.sessionKeys(secret: bandSecret, phone: phoneNonce, band: bandNonce)
     let session = BandSession(secret: secret, phone: phoneNonce, maxWrite: maxWrite,
@@ -303,18 +298,16 @@ func bandTalk(secret bandSecret: [UInt8], maxWrite: Int, status: Int? = nil, ord
     return (events, packet, command)
 }
 let talk = bandTalk(secret: secret, maxWrite: 182)
-check(talk.events.contains(.ready) && talk.events.last == .accepted("wibracja"), "logowanie i wibracja")
-check(hex(talk.packet) == "000002010100b8296513ddf3316d043a48d8072e54657daca0d568a27e5a930d2c35ea5607e35d9a", "zaszyfrowane polecenie wibracji")
-check(hex(talk.command) == "0802103b2218ca02150a05080110d8040a05080010ac020a05080110c801", "treść polecenia wibracji")
+check(talk.events.contains(.ready) && talk.events.last == .accepted("początek połączenia"), "logowanie i wibracja")
+check(hex(talk.packet) == "000002010100b82c6528b5abe1511b0c47d57656e30f12bbada5106112358c0f594c4c2ea5b3552e4d8eb7b2e37b8f84d6b11b21314714777b2f38cbd1f48eb9659eaf5d62ba251f5258a4d1fc30953a", "zaszyfrowane polecenie wibracji")
+check(hex(talk.command) == "080710004a401a3e0a3c0a0570686f6e65120570686f6e651a0a74696e792074696d657222002a075379676e61c582320f323032363132323454323331353030380040015800", "treść polecenia wibracji")
 let split = bandTalk(secret: secret, maxWrite: 20)
-check(split.events.last == .accepted("wibracja") && split.command == talk.command, "polecenie w częściach")
+check(split.events.last == .accepted("początek połączenia") && split.command == talk.command, "polecenie w częściach")
 check(bandTalk(secret: secret, maxWrite: 182, status: 1).events.contains(.unsupported("2/59, status 1")), "odmowa wzoru")
-let call = bandTalk(secret: secret, maxWrite: 182) { $0.begin(.call, time: "20261224T231500") }.command
+let call = talk.command
 let callText = Proto.parse(call)?.bytes(9).flatMap(Proto.parse)?.bytes(3).flatMap(Proto.parse)?.bytes(1).flatMap(Proto.parse)
 check(Proto.parse(call)?.number(1) == 7 && callText?.number(8) == 1 && callText?.bytes(1) == Array("phone".utf8), "początek połączenia")
 check(hex(bandTalk(secret: secret, maxWrite: 182) { $0.end(.call) }.command) == "080710014a0f220d0a0b0800120570686f6e652200", "koniec połączenia")
-check(hex(bandTalk(secret: secret, maxWrite: 182) { $0.begin(.find, time: "") }.command) == "0802101222022800", "szukanie opaski")
-check(BandMethod.best([.call, .find, .find, .notification]) == .find && BandMethod.best([.notification]) == .notification && BandMethod.best([]) == nil, "wybór sposobu")
 check(bandTalk(secret: phoneNonce, maxWrite: 182).events.last == .wrongKey, "zły klucz")
 
 // Klucz z plików Mi Fitness: jedna baza cała w -wal, druga z danymi w osobnym pliku.
@@ -377,6 +370,9 @@ let lateSeries = reading("780+320 1560+320", 3)
 check(!lateSeries.good && lateSeries.counted == 2 && lateSeries.error == -1, "spóźniona seria")
 check(reading("0+2500", 3).noisy, "zagłuszona seria")
 check(reading("", 2).counted == 0, "milcząca opaska")
+let renewed = SeriesReading([Buzz(start: 100.05, end: 100.36), Buzz(start: 100.45, end: 101.1)], start: 100, limit: 103, beat: .long(1000))
+check(renewed.good && renewed.length == 1050 && !SeriesReading([Buzz(start: 100.05, end: 100.36)], start: 100, limit: 103, beat: .long(1000)).good, "długa wibracja")
+check(SeriesReading([Buzz(start: 100.4, end: 100.51)], start: 100, limit: 103, beat: .short).good, "krótka wibracja")
 
 var meter = ToneMeter(rate: 48000), quietMeter = meter
 func tone(_ meter: inout ToneMeter, _ loudness: Double) -> [[Double]] {
