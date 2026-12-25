@@ -222,6 +222,7 @@ check(BandPlan.signal(SignalPlan.elapsed(25), band) == [.buzzes(3), .buzzes(3), 
 var three = band
 three.style = .lengths
 check(BandPlan.signal(SignalPlan.elapsed(27), three) == [.long(2000), .long(2000), .long(700), .short, .short], "trzy długości wibracji")
+check(BandPlan.end(three) == Array(repeating: .long(3000), count: 3) && BandPlan.finish(three) == [.long(700), .long(700), .long(700), .long(700)], "koniec i finisz trzema długościami")
 check([2, 3, 4].map(band.callLength) == [1260, 1980, 2700], "czas połączenia")
 check(bandEvents.map(\.second) == [600, 1200, 1710, 1800], "kolejność wibracji w sesji")
 check(BandSignal.allCases.map { band.count(for: $0) } == [1, 2, 3], "liczba wibracji w próbach")
@@ -370,6 +371,10 @@ let lateSeries = reading("780+320 1560+320", 3)
 check(!lateSeries.good && lateSeries.counted == 2 && lateSeries.error == -1, "spóźniona seria")
 check(reading("0+2500", 3).noisy, "zagłuszona seria")
 check(reading("", 2).counted == 0, "milcząca opaska")
+// Powiadomienie iPhone'a dokłada krótką wibrację po właściwej.
+let doubled = [Buzz(start: 100.05, end: 100.36), Buzz(start: 101.2, end: 101.31), Buzz(start: 98.5, end: 98.8)]
+let loudFrames = stride(from: 98.0, to: 103, by: 0.01).map { VibrationFrame(time: $0, value: $0 < 99 ? 0.1 : 1) }
+check(VibrationAnalysis.extras(doubled, frames: loudFrames, beats: [.buzzes(1)], starts: [100], timing: .typical, loudness: 0.5) == [doubled[1]], "dodatkowa wibracja")
 let renewed = SeriesReading([Buzz(start: 100.05, end: 100.36), Buzz(start: 100.45, end: 101.1)], start: 100, limit: 103, beat: .long(1000))
 check(renewed.good && renewed.length == 1050 && !SeriesReading([Buzz(start: 100.05, end: 100.36)], start: 100, limit: 103, beat: .long(1000)).good, "długa wibracja")
 check(SeriesReading([Buzz(start: 100.4, end: 100.51)], start: 100, limit: 103, beat: .short).good, "krótka wibracja")

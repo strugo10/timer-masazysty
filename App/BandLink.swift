@@ -71,6 +71,14 @@ final class BandLink: NSObject, ObservableObject {
     private var lastActivity = Date.distantPast
     /// Kiedy opaska potwierdziła początek kolejnych serii.
     private(set) var starts: [Double] = []
+    struct Play {
+        let beats: [BandBeat]
+        var starts: [Double]
+    }
+
+    /// Wszystko, co opaska miała zagrać, do porównania z tym, co zagrała.
+    private(set) var plays: [Play] = []
+    var isPlaying: Bool { playingUntil > Date() }
     /// Pomiar dopisuje do swojego logu zdarzenia z opaski.
     var listener: ((String) -> Void)?
     /// Model opaski, znany po pytaniu o urządzenie.
@@ -159,8 +167,10 @@ final class BandLink: NSObject, ObservableObject {
         playing?.cancel()
         playingUntil = .distantFuture
         starts = []
+        plays = plays.suffix(300) + [Play(beats: beats, starts: [])]
         playing = Task {
-            await wakeIfNeeded(settings.wake ?? .call)
+            // Powiadomienie budzi opaskę samo.
+            if beats.first != .short { await wakeIfNeeded(settings.wake ?? .call) }
             for beat in beats {
                 if Task.isCancelled { return }
                 guard await play(beat, settings) else { return }
@@ -178,6 +188,7 @@ final class BandLink: NSObject, ObservableObject {
         guard await confirmed({ $0.begin(trigger, time: Self.timestamp()) }) else { return false }
         let began = confirmedAt
         starts.append(began)
+        plays[plays.count - 1].starts.append(began)
         switch beat {
         case .short: try? await Task.sleep(for: .milliseconds(900))
         case .buzzes(let count): try? await Task.sleep(for: .milliseconds(settings.callLength(buzzes: count)))

@@ -50,6 +50,10 @@ final class MassageSession: NSObject, ObservableObject {
     private var previewTask: Task<Void, Never>?
     private var bandTask: Task<Void, Never>?
     private var bandByNotifications = false
+    /// Test nagrywa opaskę mikrofonem, więc iPhone nie gra wtedy sygnałów.
+    var isQuiet = false
+    /// Timer, którego test wybrano na ekranie głównym.
+    @Published var testRequest: Int?
 
     override init() {
         super.init()
@@ -166,6 +170,8 @@ final class MassageSession: NSObject, ObservableObject {
         // Niepołączona opaska dostaje sygnały zapasową drogą.
         bandByNotifications = band.mode == .notifications || band.mode == .direct && BandLink.shared.state != .ready
         let bandPulses = bandByNotifications
+        // Aplikacja sama steruje opaską i gra dźwięki, a powiadomienia są tylko w zapasie.
+        let direct = band.mode == .direct && !bandByNotifications
         center.removeAllDeliveredNotifications()
 
         func date(_ seconds: Double) -> Date? {
@@ -208,7 +214,7 @@ final class MassageSession: NSObject, ObservableObject {
             await add(content, id: "end", at: end)
             // Dźwięk końca jest ostatni, żeby kolejne wibracje go nie ucięły.
             let pulses = bandPulses && band.endCount > 1 ? band.endCount : SignalPlan.endPulses
-            for index in 1..<pulses where free > 0 {
+            for index in 1..<pulses where free > 0 && !direct {
                 free -= 1
                 await addPulse(index, of: "end", at: end, text: "Koniec sesji", band: bandPulses && band.endCount > 1 ? band : nil)
             }
@@ -226,13 +232,13 @@ final class MassageSession: NSObject, ObservableObject {
             content.userInfo = ["file": file]
             await add(content, id: "finish", at: time)
             let pulses = bandPulses && band.finishCount > 1 ? band.finishCount : SignalPlan.finishPulses
-            for index in 1..<pulses where free > 0 {
+            for index in 1..<pulses where free > 0 && !direct {
                 free -= 1
                 await addPulse(index, of: "finish", at: time, text: "Finisz", band: bandPulses && band.finishCount > 1 ? band : nil)
             }
         }
 
-        for signal in signals {
+        for signal in signals where !direct {
             let wanted = band.signalCount == 0 ? signal.lockedPulses : band.signalCount
             let toBand = bandPulses && wanted > 1
             let pulses = toBand ? wanted : signal.lockedPulses
@@ -338,10 +344,22 @@ final class MassageSession: NSObject, ObservableObject {
         bandTask = Task { [weak self] in
             for event in events {
                 let date = session.date(of: event.second, resumed: resumed)
-                try? await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow - settings.wakeLead)))
+                try? await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow - 3)))
+                guard !Task.isCancelled, let self else { return }
+                // Bez opaski zostaje powiadomienie. Po uśpieniu aplikacji spóźnione sygnały tylko by myliły.
+                guard BandLink.shared.state == .ready, date.timeIntervalSinceNow > 0 else {
+                    BandLink.shared.connect()
+                    continue
+                }
+                // Opaska wibruje też na powiadomienia iPhone'a, więc to o tej samej chwili znika.
+                self.center.removePendingNotificationRequests(withIdentifiers: [event.id])
+                let lead = event.beats.first == .short ? 0 : settings.wakeLead
+                try? await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow - lead)))
                 guard !Task.isCancelled else { return }
-                // Po uśpieniu aplikacji spóźnione sygnały tylko by myliły.
-                if date.timeIntervalSinceNow > -5 { BandLink.shared.play(event.beats) }
+                BandLink.shared.play(event.beats)
+                try? await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow)))
+                guard !Task.isCancelled else { return }
+                self.playInstead(of: event.id, session)
             }
             // Ostatnie wibracje muszą zdążyć wyjść, zanim iOS uśpi aplikację.
             let last = BandPlan.duration(events.last?.beats ?? [], settings)
@@ -349,6 +367,23 @@ final class MassageSession: NSObject, ObservableObject {
             guard !Task.isCancelled else { return }
             KeepAlive.remove(.band)
             self?.bandTask = nil
+        }
+    }
+
+    /// Dźwięk zamiast usuniętego powiadomienia. Wibracje iPhone'a działają tylko przy otwartej aplikacji.
+    private func playInstead(of id: String, _ session: RunningSession) {
+        guard !isQuiet else { return }
+        let preset = session.preset, isActive = UIApplication.shared.applicationState == .active
+        if id == "finish" {
+            sounds.play(file: preset.finishSound.prepare(repeats: 1))
+            if isActive { haptics.playFinish() }
+        } else if id == "end" {
+            guard !session.alarmScheduled else { return }
+            sounds.play(file: preset.endSound.prepare(repeats: preset.endRepeats))
+            if isActive { haptics.playEnd() }
+        } else if let signal = SignalPlan.signals(for: preset).first(where: { "signal-\($0.minute)" == id }) {
+            if let file = signal.sound.prepare(signal.marks) { sounds.play(file: file) }
+            if isActive { haptics.play(signal.marks) }
         }
     }
 
@@ -377,7 +412,8 @@ final class MassageSession: NSObject, ObservableObject {
     private func finish() {
         guard let session = running, let end = session.end else { return }
         let onTime = abs(Date().timeIntervalSince(end)) < 2
-        if onTime, UIApplication.shared.applicationState == .active, !session.alarmScheduled {
+        let direct = bandTask != nil && BandLink.shared.state == .ready
+        if onTime, !direct, UIApplication.shared.applicationState == .active, !session.alarmScheduled {
             sounds.play(file: session.preset.endSound.prepare(repeats: session.preset.endRepeats))
             haptics.playEnd()
         }

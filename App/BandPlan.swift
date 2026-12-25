@@ -152,6 +152,8 @@ enum BandPlan {
     struct Event: Equatable {
         /// Sekunda sesji.
         let second: Double
+        /// Powiadomienie iPhone'a o tej samej chwili.
+        let id: String
         let beats: [BandBeat]
     }
 
@@ -172,11 +174,15 @@ enum BandPlan {
 
     /// Pary, żeby nie pomylić finiszu z interwałem.
     static func finish(_ settings: BandSettings) -> [BandBeat] {
-        Array(repeating: .buzzes(2), count: settings.finishCount)
+        settings.style == .lengths
+            ? Array(repeating: .long(BandSettings.middleWave), count: settings.finishCount * 2)
+            : Array(repeating: .buzzes(2), count: settings.finishCount)
     }
 
     static func end(_ settings: BandSettings) -> [BandBeat] {
-        Array(repeating: .buzzes(settings.endBuzzes ?? 4), count: settings.endCount)
+        // Długie na koniec są o sekundę dłuższe, żeby nie pomylić ich z dziesiątkami.
+        Array(repeating: settings.style == .lengths ? .long((settings.longWave ?? 2000) + 1000) : .buzzes(settings.endBuzzes ?? 4),
+              count: settings.endCount)
     }
 
     /// Przybliżony czas odtwarzania w milisekundach, z zapasem na opóźnienia opaski.
@@ -193,11 +199,11 @@ enum BandPlan {
 
     /// Wszystkie sygnały sesji po kolei; ostatni to koniec.
     static func events(for preset: TimerPreset, _ settings: BandSettings) -> [Event] {
-        var events = SignalPlan.signals(for: preset).map { Event(second: Double($0.minute) * 60, beats: signal($0.marks, settings)) }
+        var events = SignalPlan.signals(for: preset).map { Event(second: Double($0.minute) * 60, id: "signal-\($0.minute)", beats: signal($0.marks, settings)) }
         if preset.finishPercent > 0 {
-            events.append(Event(second: preset.seconds - Double(preset.finishSeconds), beats: finish(settings)))
+            events.append(Event(second: preset.seconds - Double(preset.finishSeconds), id: "finish", beats: finish(settings)))
         }
-        events.append(Event(second: preset.seconds, beats: end(settings)))
+        events.append(Event(second: preset.seconds, id: "end", beats: end(settings)))
         return events.sorted { $0.second < $1.second }
     }
 }

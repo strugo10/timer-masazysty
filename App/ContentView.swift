@@ -60,6 +60,9 @@ struct ContentView: View {
             .navigationDestination(isPresented: $showingBand) { BandView() }
             .navigationDestination(isPresented: $showingAdvanced) { BandAdvancedView() }
             .navigationDestination(isPresented: $showingMeasure) { BandMeasureView() }
+            .navigationDestination(isPresented: Binding(get: { session.testRequest != nil }, set: { if !$0 { session.testRequest = nil } })) {
+                BandMeasureView(startsTest: true)
+            }
             .navigationDestination(isPresented: $testingGestures) { GestureTestView() }
             .onChange(of: page) { old, new in pageChanged(from: old, to: new) }
         }
@@ -218,6 +221,12 @@ struct TimerButton: View {
             Button("Zakończ", action: stop)
         } else {
             Button("Rozpocznij", action: start)
+            if session.running == nil, BandSettings.current.mode == .direct {
+                Button("Test") {
+                    select()
+                    session.testRequest = index
+                }
+            }
         }
         Button("Ustawienia timera", action: settings)
     }

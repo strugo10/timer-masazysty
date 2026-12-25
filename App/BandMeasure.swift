@@ -8,7 +8,7 @@ import SwiftUI
 final class BandMeasure: ObservableObject {
     enum Kind: String {
         case place = "Szukanie miejsca", sensitivity = "Czułość", all = "Pomiar rytmu", signals = "Próba sygnałów", timer = "Cały timer"
-        case lengths = "Długości wibracji", everything = "Wszystkie pomiary"
+        case lengths = "Długości wibracji", everything = "Wszystkie pomiary", session = "Test prawdziwej sesji"
     }
 
     enum Sensor: String, CaseIterable, Codable {
@@ -84,7 +84,7 @@ final class BandMeasure: ObservableObject {
 
     // MARK: Sterowanie
 
-    func start(_ kind: Kind, preset: TimerPreset? = nil, speed: Double = 1) {
+    func start(_ kind: Kind, preset: TimerPreset? = nil, speed: Double = 1, in session: MassageSession? = nil) {
         guard self.kind == nil, !ringing else { return stop() }
         guard link.state == .ready else {
             link.connect()
@@ -107,6 +107,7 @@ final class BandMeasure: ObservableObject {
                 case .signals: try await checkSignals(BandSettings.current)
                 case .timer: try await checkTimer(preset ?? TimerPreset(minutes: 30), speed: speed)
                 case .lengths: try await checkLengths()
+                case .session: try await checkSession(preset ?? TimerPreset(minutes: 30), speed: speed, session)
                 case .everything: try await measureEverything(preset ?? TimerPreset(minutes: 30), speed: speed)
                 }
             } catch let failure as Failure {
@@ -501,7 +502,7 @@ final class BandMeasure: ObservableObject {
 
         // Po dłuższej ciszy opaska zasypia i zaczyna z opóźnieniem. Wygrywa pierwszy sposób budzenia, który działa zawsze.
         var woken = (good: -1, way: BandWake.call)
-        for way in [BandWake.call, .ping, .none] {
+        for way in [BandWake.ping, .call, .none] {
             settings.wake = way
             var good = 0
             for number in 1...3 {
@@ -566,8 +567,8 @@ final class BandMeasure: ObservableObject {
         return result
     }
 
-    private func read(_ frames: [VibrationFrame], _ buzzes: [Buzz], end: Double, series: [BandBeat], _ settings: BandSettings) -> Outcome {
-        let starts = link.starts
+    private func read(_ frames: [VibrationFrame], _ buzzes: [Buzz], end: Double, series: [BandBeat], _ settings: BandSettings, starts: [Double]? = nil) -> Outcome {
+        let starts = starts ?? link.starts
         guard let calibration, starts.count == series.count else { return Outcome(readings: []) }
         let threshold = calibration.threshold(usedPosition)
         return Outcome(readings: series.indices.map { index in
@@ -639,6 +640,78 @@ final class BandMeasure: ObservableObject {
             await checkSilence(buzzes)
         }
         return "Timer \(durationText(preset.minutes)): dobrze \(good) z \(events.count) sygnałów" + (disturbed > 0 ? ", zakłócone ruchem \(disturbed)" : "") + (noisy > 0 ? ", zagłuszone \(noisy)" : "")
+    }
+
+    // MARK: Prawdziwa sesja
+
+    /// Uruchamia zwykłą sesję ze wszystkimi ustawieniami i zapisuje każdą wibrację opaski, także taką, której nie powinno być.
+    private func checkSession(_ original: TimerPreset, speed: Double, _ session: MassageSession?) async throws -> String {
+        guard let session else { throw Stopped() }
+        try await setSensitivity()
+        let settings = BandSettings.current, timing = settings.usedTiming
+        var preset = original
+        // Alarm systemowy zagłuszyłby ostatnie wibracje.
+        preset.endsWithAlarm = false
+        if let data = try? JSONEncoder().encode(preset) { log("Timer: \(String(decoding: data, as: UTF8.self))") }
+        if let data = try? JSONEncoder().encode(settings) { log("Opaska: \(String(decoding: data, as: UTF8.self))") }
+        log("Tempo: \(Int(speed)). Dźwięki iPhone'a wyłączone na czas testu")
+        try await waitForCalm()
+
+        let oldSpeed = session.testSpeed
+        session.isQuiet = true
+        session.testSpeed = speed
+        defer {
+            session.stop()
+            session.isQuiet = false
+            session.testSpeed = oldSpeed
+        }
+        let first = link.plays.count
+        var from = VibrationRecorder.now
+        await session.start(preset, index: 0)
+        guard let resumed = session.running?.resumed else { throw Failure(text: "Sesja nie ruszyła") }
+        let began = VibrationRecorder.now - Date().timeIntervalSince(resumed)
+        let events = BandPlan.events(for: preset, settings)
+        let names = ["start"] + events.map { $0.id == "finish" ? "finisz" : $0.id == "end" ? "koniec" : shortTime(Int($0.second)) }
+        let dates = [began] + events.map { began + $0.second / speed }
+
+        var good = 0, disturbed = 0, noisy = 0, added = 0, missing = 0
+        for index in names.indices {
+            status = "Test trwa"
+            // Sygnał może się spóźnić, gdy opaska musi się połączyć.
+            while link.plays.count <= first + index || link.isPlaying {
+                if link.plays.count <= first + index, VibrationRecorder.now > dates[index] + 4 { break }
+                try await pause(0.2)
+            }
+            guard link.plays.count > first + index else {
+                missing += 1
+                log("\(names[index]): SYGNAŁ NIE WYSZEDŁ")
+                continue
+            }
+            // Do następnego sygnału słychać też wszystko, co przyszło po drodze.
+            let next = index + 1 < dates.count ? dates[index + 1] - 2.2 : VibrationRecorder.now + 5
+            while VibrationRecorder.now < next + 0.4 { try await pause(0.1) }
+            let to = VibrationRecorder.now - 0.3, play = link.plays[first + index]
+            let disturbance = recorder.disturbance(from: from, to: to, rest: nil, tapLimit: tapLimit, moveLimit: moveLimit)
+            let recorded = recorder.frames(from: from, to: to)
+            let frames = calibration.flatMap { recorded[$0.channel] } ?? [], buzzes = found(in: recorded)
+            let result = read(frames, buzzes, end: min(to, (play.starts.last ?? to) + (play.beats.last?.end(timing) ?? 0) + 0.9), series: play.beats, settings, starts: play.starts)
+            let extras = VibrationAnalysis.extras(buzzes, frames: frames, beats: play.beats, starts: play.starts,
+                                                  timing: timing, loudness: (calibration?.signal ?? 0) * 0.5)
+            let zero = play.starts.first ?? from
+            if disturbance != nil { disturbed += 1 } else if result.noisy { noisy += 1 } else {
+                if result.good && extras.isEmpty { good += 1 }
+                added += extras.count
+            }
+            let list = extras.map { "\(ms($0.start - zero))+\(ms($0.length))" }.joined(separator: " ")
+            log("\(names[index]) [\(play.beats.map(\.code).joined(separator: ","))]; opóźnienie \(ms(zero - dates[index])); "
+                + "\(disturbance.map { "ZAKŁÓCONE \($0.rawValue)" } ?? describe(result))\(extras.isEmpty ? "" : "; DODATKOWE \(list)"); "
+                + "\(buzzes.map { "\(ms($0.start - zero))+\(ms($0.length))" }.joined(separator: " ")); od \(ms(from - zero)) \(trace(recorded))")
+            from = to
+        }
+        return "Test \(durationText(preset.minutes)): dobrze \(good) z \(names.count) sygnałów"
+            + (added > 0 ? ", dodatkowe wibracje \(added)" : ", bez dodatkowych wibracji")
+            + (missing > 0 ? ", nie wyszło \(missing)" : "") + (disturbed > 0 ? ", zakłócone ruchem \(disturbed)" : "")
+            + (noisy > 0 ? ", zagłuszone \(noisy)" : "")
     }
 
     // MARK: Dźwięk i mowa

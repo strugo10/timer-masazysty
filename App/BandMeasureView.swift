@@ -10,7 +10,9 @@ struct BandMeasureView: View {
     @State private var confirmClear = false
     /// Ostatnio uruchomiony pomiar, który powtarza magiczne stuknięcie.
     @State private var last = BandMeasure.Kind.place
-    @State private var speed = 5.0
+    @AppStorage("measureSpeed") private var speed = 5.0
+    /// Test wybrany na ekranie głównym rusza od razu.
+    var startsTest = false
 
     private var preset: TimerPreset { store.presets[store.selected] }
 
@@ -29,12 +31,13 @@ struct BandMeasureView: View {
                 Text("Zdejmij opaskę, połóż ją na miękkim, na przykład na złożonym ręczniku, i połóż na niej iPhone'a. Zamknij Mi Fitness i wstrzymaj muzykę. Po uruchomieniu niczego nie trzeba dotykać. Gdy weźmiesz iPhone'a do ręki, pomiar się wstrzyma, a po odłożeniu sam ruszy dalej i powtórzy przerwaną próbę. Po zakończeniu gra powtarzana melodia, rosnąca, gdy się udało, a opadająca, gdy nie. Milknie, gdy podniesiesz iPhone'a lub w niego stukniesz, i wtedy słychać wynik. Stuknięcie dwoma palcami dwa razy zatrzymuje lub powtarza ostatni pomiar.")
             }
             Section {
+                button("Test prawdziwej sesji \(durationText(preset.minutes)), \(speedText(speed).lowercased())", .session)
                 button("Szukaj najlepszego miejsca", .place)
                 button("Zrób wszystkie pomiary, około \(12 + Int((Double(preset.minutes) / speed).rounded(.up))) min", .everything)
             } header: {
                 Text("Pomiary")
             } footer: {
-                Text("Przy szukaniu miejsca im wyższy ton, tym lepszy odczyt; podwójny ton to najlepsze miejsce do tej pory, a krótki niski dźwięk oznacza ruch telefonu. Wszystkie pomiary ustawiają czułość i rytm, sprawdzają trzy rodzaje wibracji, sygnały i cały timer wybrany na ekranie głównym. Najlepiej włączyć tryb samolotowy z włączonym Bluetoothem i zadbać o ciszę. Mikrofon mierzy tylko siłę drgań, dźwięk nie jest nagrywany.")
+                Text("Test uruchamia zwykłą sesję ze wszystkimi ustawieniami timera wybranego na ekranie głównym i zapisuje każdą wibrację opaski, także zbędną. iPhone nie gra wtedy sygnałów, bo zagłuszyłby opaskę. Ekran można zablokować. Przy szukaniu miejsca im wyższy ton, tym lepszy odczyt; podwójny ton to najlepsze miejsce do tej pory, a krótki niski dźwięk oznacza ruch telefonu. Wszystkie pomiary ustawiają czułość i rytm, sprawdzają trzy rodzaje wibracji, sygnały i cały timer wybrany na ekranie głównym. Najlepiej włączyć tryb samolotowy z włączonym Bluetoothem i zadbać o ciszę. Mikrofon mierzy tylko siłę drgań, dźwięk nie jest nagrywany.")
             }
             Section {
                 DisclosureGroup("Pojedyncze pomiary") {
@@ -63,9 +66,14 @@ struct BandMeasureView: View {
         .navigationTitle("Pomiary i testy")
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityAction(.magicTap) { start(last) }
-        .onAppear { if BandSettings.current.mode == .direct { link.connect() } }
+        .task {
+            if BandSettings.current.mode == .direct { link.connect() }
+            guard startsTest, measure.kind == nil else { return }
+            for _ in 0..<40 where link.state != .ready { try? await Task.sleep(for: .milliseconds(250)) }
+            if !Task.isCancelled { start(.session) }
+        }
         .onDisappear { measure.stop() }
-        .onChange(of: scenePhase) { _, phase in if phase == .background { measure.stop() } }
+        .onChange(of: scenePhase) { _, phase in if phase == .background, measure.kind != .session { measure.stop() } }
     }
 
     @ViewBuilder private var sending: some View {
@@ -96,13 +104,14 @@ struct BandMeasureView: View {
 
     private func button(_ title: String, _ kind: BandMeasure.Kind) -> some View {
         Button(measure.kind == kind ? "Zatrzymaj: \(kind.rawValue)" : title) { start(kind) }
-            .disabled(measure.kind != nil && measure.kind != kind || session.running?.isPaused == false)
+            .disabled(measure.kind != nil && measure.kind != kind || measure.kind == nil && session.running != nil)
     }
 
     private func start(_ kind: BandMeasure.Kind) {
-        guard session.running?.isPaused != false else { return }
+        if measure.kind != nil || measure.ringing { return measure.stop() }
+        guard session.running == nil else { return }
         last = kind
-        measure.start(kind, preset: preset, speed: speed)
+        measure.start(kind, preset: preset, speed: speed, in: session)
     }
 
     private static func sensitivity(_ position: Double) -> String {

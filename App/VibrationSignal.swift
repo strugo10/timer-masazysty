@@ -298,7 +298,27 @@ struct SeriesReading: Equatable {
     }
 }
 
+extension BandBeat {
+    /// Do kiedy wibracja może trwać, w sekundach od potwierdzenia.
+    func end(_ timing: BandTiming) -> Double {
+        switch self {
+        case .short: 0.9
+        case .buzzes(let count): Double(timing.first + timing.period * (count - 1) + timing.buzz) / 1000 + 0.2
+        case .long(let length): Double(length) / 1000 + 0.6
+        }
+    }
+}
+
 enum VibrationAnalysis {
+    /// Wibracje, których opaska nie miała wykonać: poza oczekiwanym czasem i tak silne jak prawdziwe.
+    static func extras(_ buzzes: [Buzz], frames: [VibrationFrame], beats: [BandBeat], starts: [Double],
+                       timing: BandTiming, loudness: Double) -> [Buzz] {
+        buzzes.filter { buzz in
+            let middle = (buzz.start + buzz.end) / 2
+            if zip(beats, starts).contains(where: { middle > $1 - 0.1 && middle < $1 + $0.end(timing) }) { return false }
+            return percentile(frames.filter { $0.time >= buzz.start && $0.time <= buzz.end }.map(\.value), 0.5) >= loudness
+        }
+    }
     /// Co ile sekund powstaje odczyt.
     static let step = 0.01
 

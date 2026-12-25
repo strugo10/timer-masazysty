@@ -19,7 +19,7 @@ struct BandView: View {
                 }
             } footer: {
                 Text(settings.mode == .direct
-                     ? "Gdy opaska nie jest połączona przy rozpoczęciu sesji, sygnały idą przez powiadomienia."
+                     ? "Dźwięki sesji odtwarza sama aplikacja, także przy zablokowanym ekranie i w trybie cichym, a powiadomienia zostają w zapasie, bo opaska wibrowałaby na nie drugi raz. Nie zamykaj tiny timer w przełączniku aplikacji."
                      : "Działa z opaskami i zegarkami, które pokazują powiadomienia z iPhone'a. Każde powiadomienie to jedna wibracja, więc sygnały rozróżnia się po ich liczbie.")
             }
             if settings.mode == .notifications { notifications }
@@ -74,14 +74,16 @@ struct BandView: View {
                 ChoiceRow(title: "Bzyknięcia na dziesięć minut", options: BandSettings.buzzCounts, selection: value(\.longBuzzes, 3)) { "\($0)" }
             }
             ChoiceRow(title: "Pary na finisz", options: BandSettings.counts, selection: $settings.finishCount) { "\($0)" }
-            ChoiceRow(title: "Serie na koniec", options: BandSettings.counts, selection: $settings.endCount) { "\($0)" }
-            ChoiceRow(title: "Bzyknięcia w serii na koniec", options: BandSettings.buzzCounts, selection: value(\.endBuzzes, 4)) { "\($0)" }
+            ChoiceRow(title: settings.style == .lengths ? "Długie wibracje na koniec" : "Serie na koniec", options: BandSettings.counts, selection: $settings.endCount) { "\($0)" }
+            if settings.style != .lengths {
+                ChoiceRow(title: "Bzyknięcia w serii na koniec", options: BandSettings.buzzCounts, selection: value(\.endBuzzes, 4)) { "\($0)" }
+            }
             ChoiceRow(title: "Przerwa między elementami", options: BandSettings.pauses, selection: $settings.pause, text: Self.seconds)
         } header: {
             Text("Sygnały")
         } footer: {
             Text(settings.style == .lengths
-                 ? "Dziesięć minut to długa wibracja, pięć średnia (0,7 s), a minuta krótka jak stuknięcie (0,1 s). 27 minut to dwie długie, średnia i dwie krótkie."
+                 ? "Dziesięć minut to długa wibracja, pięć średnia (0,7 s), a minuta krótka jak stuknięcie (0,1 s). 27 minut to dwie długie, średnia i dwie krótkie. Finisz to pary średnich, a koniec wibracje o sekundę dłuższe od długiej."
                  : "Dziesięć minut to seria bzyknięć, a pięć minut i minuta to pojedyncze. 25 minut to dwie serie i jedno bzyknięcie.")
         }
         Section("Próby") {
