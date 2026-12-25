@@ -1,24 +1,14 @@
 {
-  "id": "2",
-  "title": "Stuknięcie i serie, chwila końca wibracji, budzenie",
+  "id": "3",
+  "title": "Liczby bzyknięć do wyboru w ustawieniach, nowy finisz i krótszy koniec",
   "waitMinutes": 0,
   "steps": [
     {"action": "sensitivity"},
-    {"action": "apply", "name": "Stuknięcie i serie", "settings": {"style": "mixed", "longBuzzes": 5, "endBuzzes": 6, "endCount": 3, "finishCount": 2, "wake": "call", "trim": 0, "pause": 700}},
-    {"action": "choose", "name": "Chwila końca wibracji",
-     "variants": [{"trim": 0}, {"trim": -90}, {"trim": 90}],
-     "steps": [
-       {"action": "beats", "beats": "2", "times": 3, "rest": 12},
-       {"action": "beats", "beats": "5", "times": 2, "rest": 12},
-       {"action": "beats", "beats": "5,2,k,k", "times": 2, "rest": 12}
-     ]},
-    {"action": "beats", "name": "Budzenie po 4 s", "beats": "2", "times": 2, "rest": 4},
-    {"action": "beats", "name": "Budzenie po 7 s", "beats": "2", "times": 2, "rest": 7},
-    {"action": "beats", "name": "Budzenie po 40 s", "beats": "2", "times": 1, "rest": 40},
-    {"action": "session", "speed": 3,
-     "timer": {"minutes": 6, "finishPercent": 15, "intervals": [{"minutes": 1, "sound": "none"}, {"minutes": 0, "sound": "none"}, {"minutes": 0, "sound": "none"}]}},
-    {"action": "session", "speed": 4,
-     "timer": {"minutes": 20, "finishPercent": 10, "intervals": [{"minutes": 5, "sound": "none"}, {"minutes": 0, "sound": "none"}, {"minutes": 0, "sound": "none"}]}},
+    {"action": "beats", "beats": "1", "times": 2, "rest": 8},
+    {"action": "beats", "beats": "3", "times": 2, "rest": 8},
+    {"action": "beats", "beats": "4", "times": 2, "rest": 8},
+    {"action": "beats", "beats": "7", "times": 2, "rest": 8},
+    {"action": "beats", "name": "Finisz", "beats": "k,2,2", "times": 3, "rest": 12},
     {"action": "session"}
   ]
 }
