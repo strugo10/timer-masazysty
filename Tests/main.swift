@@ -389,6 +389,17 @@ check(motor?.tone == 300, "ton silnika opaski")
 check(VibrationAnalysis.timing([callTrial(0)]) == nil, "za mało prób rytmu")
 check(Tone.wav([1000, 2000], length: 0.1).count == 44 + 4 * 4410, "ton potwierdzenia")
 
+// Plan testów opaski.
+let plan = try JSONDecoder().decode(TestPlan.self, from: FileManager.default.contents(atPath: "App/plan.json") ?? Data())
+func allSteps(_ steps: [TestPlan.Step]) -> [TestPlan.Step] { steps.flatMap { [$0] + allSteps($0.steps ?? []) } }
+check(allSteps(plan.steps).allSatisfy { step in
+    (step.beats == nil || TestPlan.beats(step.beats!) != nil) && JSONValue.merged(TimerPreset(minutes: 15), step.timer) != nil
+        && (step.variants ?? []).allSatisfy { JSONValue.merged(BandSettings(), $0) != nil }
+}, "plan testów")
+check(TestPlan.beats("k,d700,3") == [.short, .long(700), .buzzes(3)] && TestPlan.beats("d9") == nil, "sygnał z planu")
+check(JSONValue.merged(three, .object(["style": .empty, "pause": .number(700)])).map { $0.style == nil && $0.pause == 700 && $0.endCount == 3 } == true, "zmiana ustawień z planu")
+check(TestScore(good: 5, total: 6).isBetter(than: TestScore(good: 5, total: 6, extras: 2)), "porównanie wyników")
+
 // Diagnostyka mimowolnych gestów.
 var stats = GestureStats()
 stats.seconds = 7200

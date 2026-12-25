@@ -111,6 +111,8 @@ final class MassageSession: NSObject, ObservableObject {
     }
 
     func appBecameActive() {
+        // Wyniki testów, które czekały na internet.
+        Task { await GitHubReport.flush() }
         if let end = running?.end, end <= Date() { clear() } else { watchForEnd() }
         ScreenAwake.set(.session, running?.end != nil && running?.preset.keepScreenOn == true)
         // Połączenie musi być gotowe, zanim zacznie się sesja.

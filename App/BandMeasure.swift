@@ -8,7 +8,7 @@ import SwiftUI
 final class BandMeasure: ObservableObject {
     enum Kind: String {
         case place = "Szukanie miejsca", sensitivity = "Czułość", all = "Pomiar rytmu", signals = "Próba sygnałów", timer = "Cały timer"
-        case lengths = "Długości wibracji", everything = "Wszystkie pomiary", session = "Test prawdziwej sesji"
+        case lengths = "Długości wibracji", everything = "Wszystkie pomiary", session = "Test prawdziwej sesji", auto = "Test automatyczny"
     }
 
     enum Sensor: String, CaseIterable, Codable {
@@ -46,6 +46,8 @@ final class BandMeasure: ObservableObject {
     @Published private(set) var results: [String] = []
     @Published private(set) var lines: [String]
     @Published private(set) var issueURLs: [URL] = []
+    /// Zgłoszenie do otwarcia po teście, gdy aplikacja nie może wysłać wyników sama.
+    @Published var pendingURL: URL?
     @Published private(set) var calibration: VibrationCalibration?
     @Published var sensor: Sensor { didSet { UserDefaults.standard.set(sensor.rawValue, forKey: "measureSensor") } }
     /// Położenie progu między tłem a wibracją. Zero oznacza dobór automatyczny.
@@ -107,7 +109,8 @@ final class BandMeasure: ObservableObject {
                 case .signals: try await checkSignals(BandSettings.current)
                 case .timer: try await checkTimer(preset ?? TimerPreset(minutes: 30), speed: speed)
                 case .lengths: try await checkLengths()
-                case .session: try await checkSession(preset ?? TimerPreset(minutes: 30), speed: speed, session)
+                case .session: try await checkSession(preset ?? TimerPreset(minutes: 30), speed: speed, session).text
+                case .auto: try await runPlans(preset ?? TimerPreset(minutes: 30), session)
                 case .everything: try await measureEverything(preset ?? TimerPreset(minutes: 30), speed: speed)
                 }
             } catch let failure as Failure {
@@ -121,6 +124,10 @@ final class BandMeasure: ObservableObject {
             // Kto sam zatrzymał pomiar, ma telefon pod ręką.
             if end != .stopped, !Task.isCancelled { await ring(good: end == .good) }
             speaker.say(message)
+            guard kind == .auto, end != .stopped, GitHubReport.token == nil else { return }
+            // Najpierw wynik ma wybrzmieć.
+            try? await Task.sleep(for: .seconds(2 + Double(message.count) * 0.07))
+            pendingURL = issueURLs.first
         }
     }
 
@@ -645,9 +652,9 @@ final class BandMeasure: ObservableObject {
     // MARK: Prawdziwa sesja
 
     /// Uruchamia zwykłą sesję ze wszystkimi ustawieniami i zapisuje każdą wibrację opaski, także taką, której nie powinno być.
-    private func checkSession(_ original: TimerPreset, speed: Double, _ session: MassageSession?) async throws -> String {
+    private func checkSession(_ original: TimerPreset, speed: Double, _ session: MassageSession?) async throws -> TestScore {
         guard let session else { throw Stopped() }
-        try await setSensitivity()
+        if calibration == nil || noises.isEmpty || kind == .session { try await setSensitivity() }
         let settings = BandSettings.current, timing = settings.usedTiming
         var preset = original
         // Alarm systemowy zagłuszyłby ostatnie wibracje.
@@ -697,21 +704,150 @@ final class BandMeasure: ObservableObject {
             let result = read(frames, buzzes, end: min(to, (play.starts.last ?? to) + (play.beats.last?.end(timing) ?? 0) + 0.9), series: play.beats, settings, starts: play.starts)
             let extras = VibrationAnalysis.extras(buzzes, frames: frames, beats: play.beats, starts: play.starts,
                                                   timing: timing, loudness: (calibration?.signal ?? 0) * 0.5)
-            let zero = play.starts.first ?? from
+            let zero = play.starts.first ?? from, clean = disturbance == nil && result.good && extras.isEmpty
             if disturbance != nil { disturbed += 1 } else if result.noisy { noisy += 1 } else {
-                if result.good && extras.isEmpty { good += 1 }
+                if clean { good += 1 }
                 added += extras.count
             }
             let list = extras.map { "\(ms($0.start - zero))+\(ms($0.length))" }.joined(separator: " ")
             log("\(names[index]) [\(play.beats.map(\.code).joined(separator: ","))]; opóźnienie \(ms(zero - dates[index])); "
                 + "\(disturbance.map { "ZAKŁÓCONE \($0.rawValue)" } ?? describe(result))\(extras.isEmpty ? "" : "; DODATKOWE \(list)"); "
-                + "\(buzzes.map { "\(ms($0.start - zero))+\(ms($0.length))" }.joined(separator: " ")); od \(ms(from - zero)) \(trace(recorded))")
+                + "\(buzzes.map { "\(ms($0.start - zero))+\(ms($0.length))" }.joined(separator: " "))"
+                // Przebieg tylko wtedy, gdy jest co wyjaśniać.
+                + (clean ? "" : "; od \(ms(from - zero)) \(trace(recorded))"))
             from = to
         }
-        return "Test \(durationText(preset.minutes)): dobrze \(good) z \(names.count) sygnałów"
+        let text = "Test \(durationText(preset.minutes)): dobrze \(good) z \(names.count) sygnałów"
             + (added > 0 ? ", dodatkowe wibracje \(added)" : ", bez dodatkowych wibracji")
             + (missing > 0 ? ", nie wyszło \(missing)" : "") + (disturbed > 0 ? ", zakłócone ruchem \(disturbed)" : "")
             + (noisy > 0 ? ", zagłuszone \(noisy)" : "")
+        return TestScore(good: good, total: names.count, extras: added, disturbed: disturbed + noisy, text: text)
+    }
+
+    // MARK: Plan testów
+
+    /// Wykonuje plan z repozytorium, wysyła wyniki i czeka na następny, dopóki plan tego chce.
+    private func runPlans(_ preset: TimerPreset, _ session: MassageSession?) async throws -> String {
+        var plan = await GitHubReport.plan()
+        log(plan == nil ? "Plan z aplikacji, bez połączenia z GitHubem" : "Plan z GitHuba")
+        if plan == nil { plan = GitHubReport.bundledPlan() }
+        guard var current = plan else { throw Failure(text: "Brak planu testów") }
+        var message = ""
+        while true {
+            log("Plan \(current.id): \(current.title)")
+            var last = ""
+            for step in current.steps {
+                let score = try await run(step, preset, session)
+                if step.action == .session || last.isEmpty { last = score.text }
+            }
+            if !current.steps.isEmpty {
+                let settings = BandSettings.current
+                message = "Zapis minut: \((settings.style ?? .series).name.lowercased()). \(last)"
+                if let data = try? JSONEncoder().encode(settings) { log("Ustawienia po planie: \(String(decoding: data, as: UTF8.self))") }
+                log("Koniec planu \(current.id): \(message)")
+                if GitHubReport.token != nil {
+                    status = "Wysyłam wyniki"
+                    let sent = await GitHubReport.send(title: "Test automatyczny, plan \(current.id)", header: header, lines: lastRun)
+                    message += sent ? ". Wyniki wysłane" : ". Wyniki wyślę, gdy wróci internet"
+                }
+            }
+            guard GitHubReport.token != nil, let next = try await nextPlan(after: current) else { return message }
+            current = next
+            log("--- \(Kind.auto.rawValue), kolejny plan")
+        }
+    }
+
+    private func nextPlan(after current: TestPlan) async throws -> TestPlan? {
+        guard let minutes = current.waitMinutes, minutes > 0, !current.steps.isEmpty else { return nil }
+        status = "Czekam na następny plan testów"
+        let limit = VibrationRecorder.now + min(minutes, 60) * 60
+        while VibrationRecorder.now < limit {
+            // Opaska może się w tym czasie rozłączyć, więc liczy się tylko przerwanie.
+            try? await Task.sleep(for: .seconds(30))
+            if Task.isCancelled { throw Stopped() }
+            if let plan = await GitHubReport.plan(), plan.id != current.id { return plan }
+        }
+        return nil
+    }
+
+    /// Nieudany lub zakłócony krok jest powtarzany raz, w razie potrzeby po ponownym połączeniu.
+    private func run(_ step: TestPlan.Step, _ preset: TimerPreset, _ session: MassageSession?) async throws -> TestScore {
+        log("-- \(step.name ?? step.action.rawValue)")
+        var score = TestScore()
+        for attempt in 1...2 {
+            if link.state != .ready {
+                _ = await link.reconnect()
+                noises = [:]
+            }
+            do {
+                score = try await perform(step, preset, session)
+                if score.disturbed == 0 || score.isPerfect || step.action == .choose { break }
+            } catch let failure as Failure {
+                log("Krok nieudany: \(failure.text)")
+                score = TestScore(total: 1, text: failure.text)
+                if attempt == 2 { break }
+                try? await Task.sleep(for: .seconds(5))
+            }
+            if Task.isCancelled { throw Stopped() }
+        }
+        log("-- Wynik kroku: dobrze \(score.good) z \(score.total), dodatkowe \(score.extras), zakłócone \(score.disturbed)")
+        return score
+    }
+
+    private func perform(_ step: TestPlan.Step, _ preset: TimerPreset, _ session: MassageSession?) async throws -> TestScore {
+        let settings = BandSettings.current
+        switch step.action {
+        case .sensitivity:
+            try await setSensitivity()
+            return TestScore()
+        case .rhythm:
+            return TestScore(text: try await measureAll())
+        case .apply:
+            guard let new = JSONValue.merged(settings, step.settings) else { throw Failure(text: "Błędne ustawienia w planie") }
+            BandSettings.current = new
+            return TestScore()
+        case .beats:
+            guard let beats = step.beats.flatMap(TestPlan.beats) else { throw Failure(text: "Błędny sygnał w planie") }
+            return try await checkBeats(beats, times: min(10, max(1, step.times ?? 1)), rest: min(60, max(0, step.rest ?? 0)))
+        case .session:
+            let base = step.timer == nil ? preset : TimerPreset(minutes: 15)
+            guard let timer = JSONValue.merged(base, step.timer), (1...TimerPreset.longest).contains(timer.minutes) else { throw Failure(text: "Błędny timer w planie") }
+            return try await checkSession(timer, speed: min(5, max(1, step.speed ?? (timer.minutes > 20 ? 5 : 3))), session)
+        case .choose:
+            var best: (score: TestScore, settings: BandSettings)?
+            defer { BandSettings.current = best?.settings ?? settings }
+            for variant in step.variants ?? [] {
+                guard let changed = JSONValue.merged(settings, variant) else { throw Failure(text: "Błędne ustawienia w planie") }
+                BandSettings.current = changed
+                if let data = try? JSONEncoder().encode(variant) { log("Wariant \(String(decoding: data, as: UTF8.self))") }
+                var score = TestScore()
+                for inner in step.steps ?? [] { score = score + (try await run(inner, preset, session)) }
+                if best == nil || score.isBetter(than: best!.score) { best = (score, changed) }
+                if score.isPerfect { break }
+            }
+            return best?.score ?? TestScore()
+        }
+    }
+
+    /// Ten sam sygnał kilka razy po podanej ciszy, razem ze zbędnymi wibracjami.
+    private func checkBeats(_ beats: [BandBeat], times: Int, rest: Double) async throws -> TestScore {
+        if calibration == nil || noises.isEmpty { try await setSensitivity() }
+        let settings = BandSettings.current, code = beats.map(\.code).joined(separator: ",")
+        var score = TestScore(total: times)
+        for number in 1...times {
+            try await pause(rest)
+            let trial = try await trial("Sygnał [\(code)] po \(Int(rest)) s, \(number)") { await self.play(beats, settings) }
+            var result = read(trial.frames, trial.buzzes, end: trial.end, series: beats, settings)
+            result.disturbed = trial.disturbance != nil
+            let extras = VibrationAnalysis.extras(trial.buzzes, frames: trial.frames, beats: beats, starts: link.starts,
+                                                  timing: settings.usedTiming, loudness: (calibration?.signal ?? 0) * 0.5)
+            log("  \(describe(result))\(extras.isEmpty ? "" : ", DODATKOWE \(extras.count)")")
+            if result.disturbed || result.noisy { score.disturbed += 1 } else {
+                score.extras += extras.count
+                if result.good, extras.isEmpty { score.good += 1 }
+            }
+        }
+        return score
     }
 
     // MARK: Dźwięk i mowa
