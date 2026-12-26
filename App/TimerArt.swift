@@ -71,18 +71,18 @@ struct TimerArt: View {
             guard width > 10, height > 10 else { return }
             var inner = context
             inner.translateBy(x: margin, y: margin)
-            let scene = Scene(paint: Painter(context: inner), width: width, height: height, done: min(1, max(0, progress ?? 0)),
+            let art = Artwork(paint: Painter(context: inner), width: width, height: height, done: min(1, max(0, progress ?? 0)),
                               isOn: progress != nil, color: color.onBlack, tick: tick)
             switch style {
             case .block: break
-            case .ring: scene.planet()
-            case .hourglass: scene.hourglass()
-            case .candle: scene.candle()
-            case .disk: scene.eclipse()
-            case .moon: scene.moon()
-            case .sunset: scene.sunset()
-            case .tree: scene.tree()
-            case .water: scene.water()
+            case .ring: art.planet()
+            case .hourglass: art.hourglass()
+            case .candle: art.candle()
+            case .disk: art.eclipse()
+            case .moon: art.moon()
+            case .sunset: art.sunset()
+            case .tree: art.tree()
+            case .water: art.water()
             }
         }
         .accessibilityHidden(true)

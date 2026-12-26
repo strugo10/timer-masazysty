@@ -6,7 +6,7 @@ private func mix(_ a: RGB, _ b: RGB, _ part: Double) -> RGB { Painter.mix(a, b, 
 private let white = Painter.white, black = Painter.black
 
 /// Jeden rysunek: miejsce, postęp od 0 do 1 i kolor timera.
-struct Scene {
+struct Artwork {
     let paint: Painter
     let width: Double
     let height: Double
@@ -74,8 +74,10 @@ struct Scene {
             return at(x + radius * TileStyle.bulb(place) * scale, (upper ? glassTop : middle) + half * part)
         }
         let parts = (0...40).map { Double($0) / 40 }
-        let left = parts.map { edge(upper: true, $0, -1) } + parts.map { edge(upper: false, $0, -1) }
-        let glass = left + left.reversed().map { at(2 * x - $0.x, $0.y) }
+        var glass: [CGPoint] = parts.map { edge(upper: true, $0, -1) }
+        glass += parts.map { edge(upper: false, $0, -1) }
+        let opposite: [CGPoint] = glass.reversed().map { at(2 * x - $0.x, $0.y) }
+        glass += opposite
         let tint: RGB = [0.55, 0.75, 0.9]
         paint.fill(glass, paint.across(x - radius, x + radius, [(0, tint + [0.34]), (0.3, tint + [0.12]), (0.7, tint + [0.1]), (1, tint + [0.3])]))
         sand(paint.clipped(Painter.path(glass)), x, radius, glassTop, glassBottom, half)
@@ -88,8 +90,11 @@ struct Scene {
             paint.box(x - wide / 2, y, wide, cap, cap * 0.35, paint.down(y, y + cap, [(0, [0.78, 0.52, 0.28]), (0.35, [0.62, 0.38, 0.18]), (1, [0.34, 0.19, 0.08])]))
             for grain in 0..<3 {
                 let level = y + cap * (0.3 + 0.2 * Double(grain))
-                paint.line((0...12).map { at(x - wide * 0.46 + wide * 0.92 * Double($0) / 12, level + sin(Double($0) * 1.3 + Double(grain) * 2) * cap * 0.05) },
-                           [0.28, 0.15, 0.06, 0.45], 0.35 * u)
+                let points = (0...12).map { step -> CGPoint in
+                    let place = Double(step), wave: Double = sin(place * 1.3 + Double(grain) * 2)
+                    return at(x + wide * (0.92 * place / 12 - 0.46), level + wave * cap * 0.05)
+                }
+                paint.line(points, [0.28, 0.15, 0.06, 0.45], 0.35 * u)
             }
             paint.line([at(x - wide * 0.46, y + cap * 0.14), at(x + wide * 0.46, y + cap * 0.14)], [1, 0.85, 0.6, 0.6], 0.6 * u)
         }
@@ -104,22 +109,31 @@ struct Scene {
         if done < 1 {
             // Piasek zapada się pośrodku.
             let y = glassTop + half * upper, dip = half * 0.1 * min(1, (1 - upper) * 3) * (done > 0 ? 1 : 0.15)
-            let surface = sides.map { at(x + $0 * radius, y + dip * (exp(-pow($0 * 2.6, 2)) * 1.2 - 0.2)) }
-            inside.fill(surface + [at(x + radius, middle), at(x - radius, middle)], shading)
+            let surface = sides.map { side -> CGPoint in
+                let bell: Double = exp(-pow(side * 2.6, 2))
+                return at(x + side * radius, y + dip * (bell * 1.2 - 0.2))
+            }
+            let corners: [CGPoint] = [at(x + radius, middle), at(x - radius, middle)]
+            inside.fill(surface + corners, shading)
             inside.line(surface, light, 0.9 * u)
         }
         if done > 0 {
             // Na dole usypuje się stożek.
             let y = glassBottom - half * lower
-            let surface = sides.map { at(x + $0 * radius, y + pile * 0.35 - pile * exp(-pow($0 * 2, 2))) }
-            inside.fill(surface + [at(x + radius, glassBottom), at(x - radius, glassBottom)], shading)
+            let surface = sides.map { side -> CGPoint in
+                let bell: Double = exp(-pow(side * 2, 2))
+                return at(x + side * radius, y + pile * (0.35 - bell))
+            }
+            let corners: [CGPoint] = [at(x + radius, glassBottom), at(x - radius, glassBottom)]
+            inside.fill(surface + corners, shading)
             inside.line(surface, light, 0.9 * u)
             if isOn, done < 1 {
                 let tip = y - pile * 0.65
                 inside.box(x - 0.8 * u, middle - half * 0.02, 1.6 * u, tip - middle, 0.8 * u, inside.flat([0.98, 0.82, 0.52]))
                 for index in 0..<14 {
-                    let place = 0.35 + 0.65 * rnd(index + 520 + tick % 50 * 20)
-                    inside.dot(x + (rnd(index + 500 + tick % 50 * 20) - 0.5) * 4 * u, middle + (tip - middle) * place, 0.45 * u, [1, 0.88, 0.6])
+                    let seed = index + tick % 50 * 20
+                    let place: Double = 0.35 + 0.65 * rnd(seed + 520), side: Double = (rnd(seed + 500) - 0.5) * 4 * u
+                    inside.dot(x + side, middle + (tip - middle) * place, 0.45 * u, [1, 0.88, 0.6])
                 }
             }
         }
@@ -129,7 +143,8 @@ struct Scene {
             if y < middle {
                 isInSand = done < 1 && y > glassTop + half * upper + half * 0.1
             } else {
-                let surface = glassBottom - half * lower + 1.5 * u - pile * (exp(-pow(side * 2, 2)) - 0.35)
+                let bell: Double = exp(-pow(side * 2, 2))
+                let surface: Double = glassBottom - half * lower + 1.5 * u - pile * (bell - 0.35)
                 isInSand = done > 0 && y > surface
             }
             guard isInSand else { continue }
@@ -160,7 +175,9 @@ struct Scene {
             let angle = Double(step) / 12 * .pi
             return at(x - wide / 2 * cos(angle), base + round * sin(angle))
         }
-        let body = [at(x - wide / 2, top), at(x - wide / 2, base)] + bottom + [at(x + wide / 2, top)]
+        var body: [CGPoint] = [at(x - wide / 2, top), at(x - wide / 2, base)]
+        body += bottom
+        body.append(at(x + wide / 2, top))
         paint.fill(body, paint.across(x - wide / 2, x + wide / 2, [(0, mix(color, black, 0.25)), (0.28, light), (0.6, color), (1, mix(color, black, 0.5))]))
         if isLit, rest > height * 0.08 {
             paint.clipped(Painter.path(body)).oval(x, top, wide * 0.7, wide * 0.7, paint.radial(x, top, 0, wide * 0.7, [(0, [1, 0.8, 0.4, 0.75]), (1, [1, 0.6, 0.2, 0])]))
@@ -184,11 +201,13 @@ struct Scene {
             func edge(_ side: Double) -> [CGPoint] {
                 (0...24).map { step in
                     let part = Double(step) / 24
-                    let wide = size * pow(sin(.pi * part), 0.9) * pow(1 - part, 0.35) * 1.35
+                    let round: Double = pow(sin(Double.pi * part), 0.9), narrow: Double = pow(1 - part, 0.35)
+                    let wide: Double = size * round * narrow * 1.35
                     return at(x + side * wide + part * part * sway, from - (from - to) * part)
                 }
             }
-            return edge(-1) + edge(1).reversed()
+            let right: [CGPoint] = edge(1).reversed()
+            return edge(-1) + right
         }
         let low = top - flame * 0.06, high = top - flame * 0.95, core = low - flame * 0.62
         paint.fill(fire(flame * 0.21, low, high), paint.down(low, high, [(0, [0.35, 0.5, 1, 0.85]), (0.18, [1, 0.62, 0.12]), (0.55, [1, 0.78, 0.2]), (1, [1, 0.45, 0.05])]))
@@ -204,8 +223,9 @@ struct Scene {
         paint.oval(x, y, radius * 1.55, radius * 1.55, paint.radial(x, y, radius * 0.85, radius * 1.55, [(0, [1, 0.8, 0.35, 0.95]), (0.35, [1, 0.55, 0.12, 0.45]), (1, [1, 0.35, 0, 0])]))
         for ray in 0..<28 {
             let angle = Double(ray) / 28 * 2 * .pi + rnd(ray) * 0.15, length = radius * (1.12 + 0.4 * rnd(ray + 50)), root = radius * 0.98
-            paint.fill([at(x + root * cos(angle - 0.06), y + root * sin(angle - 0.06)), at(x + length * cos(angle), y + length * sin(angle)),
-                        at(x + root * cos(angle + 0.06), y + root * sin(angle + 0.06))], paint.flat([1, 0.78, 0.3, 0.28]))
+            func point(_ away: Double, _ turn: Double) -> CGPoint { at(x + away * cos(turn), y + away * sin(turn)) }
+            let shape: [CGPoint] = [point(root, angle - 0.06), point(length, angle), point(root, angle + 0.06)]
+            paint.fill(shape, paint.flat([1, 0.78, 0.3, 0.28]))
         }
         paint.oval(x, y, radius, radius, paint.radial(x, y, 0, radius, [(0, [1, 1, 0.88]), (0.55, [1, 0.9, 0.45]), (0.85, [1, 0.72, 0.15]), (1, [1, 0.55, 0.08])]))
         earth(x + distance * radius, y, radius * 1.03)
@@ -224,8 +244,10 @@ struct Scene {
             let seed = Double(index)
             let coast = (0..<40).map { step -> CGPoint in
                 let angle = Double(step) / 40 * 2 * .pi
-                let rough = 0.9 + 0.16 * sin(3 * angle + seed * 2) + 0.1 * sin(5 * angle + seed * 5) + 0.06 * sin(9 * angle + seed)
-                return at(x + radius * (land[0] + land[2] * cos(angle) * rough), y + radius * (land[1] + land[3] * sin(angle) * rough))
+                let big: Double = 0.16 * sin(3 * angle + seed * 2), small: Double = 0.1 * sin(5 * angle + seed * 5)
+                let rough: Double = 0.9 + big + small + 0.06 * sin(9 * angle + seed)
+                let px: Double = land[0] + land[2] * cos(angle) * rough, py: Double = land[1] + land[3] * sin(angle) * rough
+                return at(x + radius * px, y + radius * py)
             }
             inside.fill(coast, ground)
         }
@@ -250,8 +272,8 @@ struct Scene {
         if lit > 0 {
             let bend = 1 - 2 * lit
             let angles = (0...30).map { (Double($0) / 30 - 0.5) * .pi }
-            let edge = angles.map { at(x - radius * cos($0), y + radius * sin($0)) }
-            let shadow = angles.reversed().map { at(x - bend * radius * cos($0), y + radius * sin($0)) }
+            let edge: [CGPoint] = angles.map { at(x - radius * cos($0), y + radius * sin($0)) }
+            let shadow: [CGPoint] = angles.reversed().map { at(x - bend * radius * cos($0), y + radius * sin($0)) }
             moonFace(paint.clipped(Painter.path(edge + shadow)), x, y, radius, [[1, 1, 0.94], [0.93, 0.92, 0.84], [0.72, 0.71, 0.66]], 0.55)
         }
         paint.outline(x, y, radius, radius, [0.75, 0.77, 0.85, 0.8], 0.8 * u)
@@ -298,8 +320,9 @@ struct Scene {
         for cloud in [[0.2, 0.24, 1], [0.8, 0.36, 0.8], [0.68, 0.13, 0.6]] {
             for puff in 0..<5 {
                 let place = Double(puff - 2), lift = 2 - abs(place)
-                sky.oval((cloud[0] + place * 0.035 * cloud[2]) * width, (cloud[1] - 0.012 * lift) * height, 0.045 * width * cloud[2],
-                         (0.028 + 0.012 * lift) * height * cloud[2], sky.flat(cloudColor))
+                let size = cloud[2], cx: Double = (cloud[0] + place * 0.035 * size) * width, cy: Double = (cloud[1] - 0.012 * lift) * height
+                let rx: Double = 0.045 * width * size, ry: Double = (0.028 + 0.012 * lift) * height * size
+                sky.oval(cx, cy, rx, ry, sky.flat(cloudColor))
             }
         }
         let sea = mix(mix([0.1, 0.42, 0.62], [0.55, 0.28, 0.3], min(1, done * 1.5)), [0.04, 0.06, 0.18], max(0, done * 2 - 1))
@@ -307,7 +330,8 @@ struct Scene {
         frame.box(0, horizon, width, deep, 0, frame.down(horizon, height, [(0, mix(sea, low, 0.35)), (1, mix(sea, black, 0.45))]))
         if done < 1 {
             for glint in 0..<14 {
-                let part = Double(glint) / 13, wide = radius * (0.95 - 0.35 * part + 0.5 * rnd(glint + 70 + tick % 3 * 14)) * (1 - 0.55 * done)
+                let part = Double(glint) / 13, seed = glint + 70 + tick % 3 * 14
+                let wide: Double = radius * (0.95 - 0.35 * part + 0.5 * rnd(seed)) * (1 - 0.55 * done)
                 frame.oval(x + (rnd(glint + 20) - 0.5) * radius * 0.3, horizon + deep * (part * 0.95 + 0.03), wide, (0.7 + 0.9 * part) * u,
                            frame.flat(mix(sun, white, 0.3) + [0.75 * (1 - 0.55 * done)]))
             }
@@ -338,23 +362,27 @@ struct Scene {
             let tint = mix(colors[index % 5], rnd(index + 77) > 0.5 ? white : black, 0.12)
             if gone.contains(index) {
                 let spread = min(width * 0.42, size * 0.52)
-                self.leaf(x + (rnd(index + 600) * 2 - 1) * spread, ground + height * (0.01 + 0.035 * rnd(index + 650)), rnd(index + 700) * 6, leaf * 0.8, mix(tint, black, 0.12))
+                let lx: Double = x + (rnd(index + 600) * 2 - 1) * spread, ly: Double = ground + height * (0.01 + 0.035 * rnd(index + 650))
+                self.leaf(lx, ly, rnd(index + 700) * 6, leaf * 0.8, mix(tint, black, 0.12))
             } else {
                 let tip = tips[index * 2 / 3]
-                self.leaf(tip.x + (rnd(index + 800) - 0.5) * leaf * 3.4, tip.y + (rnd(index + 850) - 0.5) * leaf * 3.4, rnd(index + 900) * 6, leaf, tint)
+                let dx: Double = (rnd(index + 800) - 0.5) * leaf * 3.4, dy: Double = (rnd(index + 850) - 0.5) * leaf * 3.4
+                self.leaf(tip.x + dx, tip.y + dy, rnd(index + 900) * 6, leaf, tint)
             }
         }
         guard isOn, done < 1 else { return }
         // Trzy liście w locie, z każdą sekundą niżej.
         for index in 0..<3 {
             let turn = tick + index * 3, step = Double(turn % 9) / 9, seed = turn / 9 % 40 * 3 + index
-            self.leaf(x + (rnd(seed + 31) - 0.5) * size * 0.8 + sin(step * 8) * size * 0.03, ground - size * 0.5 * (1 - step), Double(turn) * 0.9, leaf, colors[index + 1])
+            let lx: Double = x + (rnd(seed + 31) - 0.5) * size * 0.8 + sin(step * 8) * size * 0.03
+            self.leaf(lx, ground - size * 0.5 * (1 - step), Double(turn) * 0.9, leaf, colors[index + 1])
         }
     }
 
     private func branch(_ from: CGPoint, _ angle: Double, _ length: Double, _ thick: Double, _ depth: Int, _ seed: Int, _ tips: inout [CGPoint]) {
         let to = at(from.x + cos(angle) * length, from.y + sin(angle) * length)
-        let bend = at((from.x + to.x) / 2 + sin(angle) * length * 0.16 * (rnd(seed) - 0.5), (from.y + to.y) / 2)
+        let middle: Double = (from.x + to.x) / 2, off: Double = sin(angle) * length * 0.16 * (rnd(seed) - 0.5)
+        let bend = at(middle + off, (from.y + to.y) / 2)
         paint.line([from, bend, to], depth % 2 == 1 ? [0.5, 0.33, 0.18] : [0.44, 0.28, 0.15], thick)
         if depth <= 2 { tips += [to, bend] }
         guard depth > 0 else { return }
@@ -393,10 +421,13 @@ struct Scene {
         let floor = bottom - tall * 0.07, full = top + tall * 0.13, level = full + (floor - full) * done
         let rim = top + round * 0.9, foot = curve(bottom - round * 0.2, half(bottom), round * 0.9)
         let tint: RGB = [0.7, 0.85, 0.95]
-        paint.fill([at(x - half(top), rim)] + foot + [at(x + half(top), rim)],
+        let glass: [CGPoint] = [[at(x - half(top), rim)], foot, [at(x + half(top), rim)]].flatMap { $0 }
+        paint.fill(glass,
                    paint.across(x - wide / 2, x + wide / 2, [(0, tint + [0.3]), (0.25, tint + [0.08]), (0.8, tint + [0.08]), (1, tint + [0.28])]))
         if done < 1 {
-            let body = [at(x - half(level), level)] + curve(floor, half(floor), round * 0.8) + [at(x + half(level), level)]
+            var body: [CGPoint] = curve(floor, half(floor), round * 0.8)
+            body.insert(at(x - half(level), level), at: 0)
+            body.append(at(x + half(level), level))
             paint.fill(body, paint.down(level, floor + round, [(0, [0.38, 0.78, 0.98]), (0.5, [0.12, 0.52, 0.88]), (1, [0.04, 0.28, 0.62])]))
             paint.fill(body, paint.across(x - wide / 2, x + wide / 2, [(0, [0, 0.1, 0.35, 0.45]), (0.25, [1, 1, 1, 0.12]), (0.55, [1, 1, 1, 0]), (1, [0, 0.1, 0.35, 0.5])]))
             for bubble in 0..<22 {
@@ -411,7 +442,7 @@ struct Scene {
                        [1, 1, 1, 0.7], 0.7 * u)
         }
         let line: RGB = [0.92, 0.98, 1, 0.95]
-        paint.line([at(x - half(top), rim)] + foot + [at(x + half(top), rim)], line, 1.5 * u)
+        paint.line(glass, line, 1.5 * u)
         paint.outline(x, rim, half(top), round * 0.85, line, 1.2 * u)
         let a = top + tall * 0.2, b = top + tall * 0.75, c = top + tall * 0.25, d = top + tall * 0.5
         paint.line([at(x - half(a) * 0.82, a), at(x - half(b) * 0.8, b)], [1, 1, 1, 0.5], 2.4 * u)
