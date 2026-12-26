@@ -16,7 +16,10 @@ enum TileStyle: String, CaseIterable, Codable {
     }
 
     /// Na ekranie głównym trzy różne, dalej prostokąty.
-    static func standard(_ index: Int) -> TileStyle { [.ring, .hourglass, .candle].indices.contains(index) ? [.ring, .hourglass, .candle][index] : .block }
+    static func standard(_ index: Int) -> TileStyle {
+        let first: [TileStyle] = [.ring, .hourglass, .candle]
+        return first.indices.contains(index) ? first[index] : .block
+    }
 
     /// Poziom piasku w górnej i dolnej części klepsydry, od 0 do 1. Naczynia zwężają się, więc nie jest to sam czas.
     static func sand(_ progress: Double) -> (top: Double, bottom: Double) {

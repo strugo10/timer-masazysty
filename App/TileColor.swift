@@ -56,6 +56,13 @@ enum TileColor: String, CaseIterable, Codable {
 
     var inverse: [Double] { rgb.map { 1 - $0 } }
 
+    /// Ten sam kolor na czarnym tle, w razie potrzeby rozjaśniony, aż będzie wyraźny.
+    var onBlack: [Double] {
+        var result = rgb
+        while Self.contrast(result, [0, 0, 0]) < 3 { result = result.map { $0 + (1 - $0) * 0.05 } }
+        return result
+    }
+
     /// Kolejno: trzy ekrany timerów i timer dyktowany.
     static let timers: [TileColor] = [.yellow, .blue, .maroon, .orange, .purple, .turquoise, .lime, .brown, .pink, .green]
     static let stopwatches: [TileColor] = [.black, .sky, .red]

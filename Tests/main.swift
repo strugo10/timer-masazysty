@@ -477,6 +477,7 @@ check(TimerPreset.all.count == TimerPreset.dictated + 1, "timery na wszystkich e
 for color in TileColor.allCases {
     let text = [color.rgb, color.inverse].map { max(TileColor.contrast($0, [0, 0, 0]), TileColor.contrast($0, [1, 1, 1])) }
     check(text.min()! >= 4.5 && TileColor.contrast(color.rgb, color.inverse) >= 3, "kontrast: \(color.name)")
+    check(TileColor.contrast(color.onBlack, [0, 0, 0]) >= 3 && TileColor.contrast(color.onBlack, color.inverse) >= 1.5, "na czarnym tle: \(color.name)")
 }
 let standard = TileColor.timers + TileColor.stopwatches
 check(Set(standard).count == standard.count && TileColor.timers.count == TimerPreset.all.count, "różne kolory na start")

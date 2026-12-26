@@ -21,7 +21,7 @@ struct TimerFace<Content: View>: View {
                         // Kwadrat wpisany we wnętrze pierścienia.
                         let side = min(area.size.width, area.size.height) * 0.6
                         content()
-                            .foregroundStyle(Color.text(on: color.rgb))
+                            .foregroundStyle(Color.text(on: color.onBlack))
                             .frame(width: side, height: side)
                             .position(x: area.size.width / 2, y: area.size.height / 2)
                     }
@@ -30,7 +30,7 @@ struct TimerFace<Content: View>: View {
         default:
             VStack(spacing: 4) {
                 TimerArt(style: style, color: color, progress: progress)
-                content().foregroundStyle(Color.primary).fixedSize(horizontal: false, vertical: true)
+                content().foregroundStyle(Color.white).fixedSize(horizontal: false, vertical: true)
             }
             .modifier(Frame(isSelected: isSelected && progress == nil))
         }
@@ -41,15 +41,20 @@ struct TimerFace<Content: View>: View {
 
         func body(content: Content) -> some View {
             content
-                .padding(6)
+                .padding(10)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay { if isSelected { RoundedRectangle(cornerRadius: 20).strokeBorder(Color.primary, lineWidth: 4) } }
+                .background(Color.black, in: RoundedRectangle(cornerRadius: 20))
+                .overlay {
+                    // Na ciemnym ekranie czarne pole odcina od tła cienka ramka.
+                    RoundedRectangle(cornerRadius: 20).strokeBorder(Color.primary.opacity(0.5), lineWidth: 1)
+                    if isSelected { RoundedRectangle(cornerRadius: 20).inset(by: 3).strokeBorder(Color.white, lineWidth: 4) }
+                }
                 .contentShape(RoundedRectangle(cornerRadius: 20))
         }
     }
 }
 
-/// Rysunki o grubych konturach. Kontur ma kolor tekstu ekranu, więc widać je w jasnym i ciemnym trybie.
+/// Rysunki na czarnym tle, z grubymi białymi konturami.
 struct TimerArt: View {
     let style: TileStyle
     let color: TileColor
@@ -73,9 +78,9 @@ struct TimerArt: View {
         .accessibilityHidden(true)
     }
 
-    private var main: GraphicsContext.Shading { .color(Color(color.rgb)) }
+    private var main: GraphicsContext.Shading { .color(Color(color.onBlack)) }
     private var inverse: GraphicsContext.Shading { .color(Color(color.inverse)) }
-    private var outline: GraphicsContext.Shading { .color(.primary) }
+    private var outline: GraphicsContext.Shading { .color(.white) }
 
     private func square(_ area: CGRect) -> CGRect {
         let side = min(area.width, area.height)
@@ -93,7 +98,7 @@ struct TimerArt: View {
             return path
         }
         if done > 0 { context.stroke(arc(0, done), with: inverse, lineWidth: width) }
-        if done < 1 { context.stroke(arc(done, 1), with: .color(Color.text(on: color.rgb)), lineWidth: width) }
+        if done < 1 { context.stroke(arc(done, 1), with: .color(Color.text(on: color.onBlack)), lineWidth: width) }
         context.stroke(Path(ellipseIn: circle), with: outline, lineWidth: line)
     }
 

@@ -106,6 +106,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Świeca: pali się i skraca.
             - Znikająca tarcza: kolorowy wycinek koła maleje do zera.
             - Naczynie z wodą: wody ubywa.
+            Rysunki są na czarnym tle, z białym konturem i tekstem.
             # Interwały
             Interwał to sygnał powtarzany w trakcie sesji, na przykład co 5 minut. Możesz ustawić trzy, każdy z innym dźwiękiem. Na liście są tylko wartości pasujące do czasu sesji i do pozostałych interwałów.
             # Znaczenie sygnałów
