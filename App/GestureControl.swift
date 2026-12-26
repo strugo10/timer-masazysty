@@ -64,7 +64,7 @@ final class GestureControl: ObservableObject {
         }
     }
 
-    private static let key = "gestureTargets", scopeKey = "gestureScope", panelKey = "panelGestureSet"
+    private static let key = "gestureTargets", scopeKey = "gestureScope", panelKey = "panelGestureSaved"
     private static let pause = 1.0
     /// Po tylu sekundach bez dotyku panel sam się zamyka.
     private static let panelTime = 60.0
@@ -105,7 +105,11 @@ final class GestureControl: ObservableObject {
         if !defaults.bool(forKey: Self.panelKey) {
             defaults.set(true, forKey: Self.panelKey)
             let back = Gesture(fingers: 0, motion: .tilt(.back)).id
-            if saved[back] == nil { saved[back] = GestureTarget(item: .panel, action: .toggle) }
+            if saved[back] == nil, !saved.values.contains(where: { $0.item == .panel }) {
+                saved[back] = GestureTarget(item: .panel, action: .toggle)
+                // W inicjalizatorze didSet nie działa, więc zapis jest osobno.
+                if let data = try? JSONEncoder().encode(saved) { defaults.set(data, forKey: Self.key) }
+            }
         }
         targets = saved
         // W wersji 4.0 był tylko przełącznik działania na zablokowanym ekranie.
