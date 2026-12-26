@@ -79,6 +79,7 @@ final class GestureMonitor: ObservableObject {
 
     func suspend() {
         suspended = true
+        GestureControl.shared.isSuspended = true
         guard isOn else { return }
         save()
         motion.stopDeviceMotionUpdates()
@@ -87,6 +88,7 @@ final class GestureMonitor: ObservableObject {
 
     func unsuspend() {
         suspended = false
+        GestureControl.shared.isSuspended = false
         restart()
     }
 
@@ -159,6 +161,7 @@ extension MotionSample {
 struct GestureMonitorView: View {
     @ObservedObject private var monitor = GestureMonitor.shared
     @ObservedObject private var disabled = DisabledGestures.shared
+    @ObservedObject private var control = GestureControl.shared
     @Environment(\.openURL) private var openURL
     @State private var confirmClear = false
 
@@ -171,6 +174,22 @@ struct GestureMonitorView: View {
 
     var body: some View {
         List {
+            Section {
+                if control.list.isEmpty { Text("Brak. Gesty przypisuje się w ustawieniach timera, stopera, zegara i dyktowania.") }
+                ForEach(control.list, id: \.id) { entry in
+                    VStack(alignment: .leading) {
+                        Text(entry.gesture).font(.headline)
+                        Text(entry.action).foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                if !control.list.isEmpty {
+                    Toggle("Gesty także na zablokowanym ekranie", isOn: $control.worksInBackground)
+                    Button("Usuń wszystkie przypisania", role: .destructive) { control.clear() }
+                }
+            } header: {
+                Text("Przypisane gesty")
+            }
             Section {
                 Toggle("Diagnostyka mimowolnych gestów", isOn: Binding(
                     get: { monitor.isOn }, set: { $0 ? monitor.start() : monitor.stop() }))

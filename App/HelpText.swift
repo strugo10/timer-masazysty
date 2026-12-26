@@ -2,7 +2,7 @@ import Foundation
 
 /// Pomoc do ekranów, pisana jak w Markdownie: „# ” to nagłówek, „- ” punkt, „> ” link, a reszta to akapity.
 enum HelpPage: String, CaseIterable, Identifiable {
-    case main, timer, clock, band, bluetooth, measure, gestures, gestureTest, signing
+    case main, timer, stopwatch, clock, band, bluetooth, measure, gestures, gestureTest, signing
 
     enum Block: Equatable {
         case heading(String), item(String), paragraph(String), link(String, URL)
@@ -14,6 +14,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
         switch self {
         case .main: "Pomoc: ekran główny"
         case .timer: "Pomoc: ustawienia timera"
+        case .stopwatch: "Pomoc: stopery"
         case .clock: "Pomoc: gadający zegar"
         case .signing: "Podpisywanie na iPhonie"
         case .band: "Pomoc: opaska"
@@ -38,30 +39,63 @@ enum HelpPage: String, CaseIterable, Identifiable {
     private var text: String {
         switch self {
         case .main: """
-            # Do czego służy ten ekran
-            Są tu trzy timery. Każdy ma własny czas, interwały i dźwięki.
-            # Jak zacząć sesję
+            # Cztery ekrany
+            Przechodzi się między nimi przesunięciem w lewo lub w prawo, z VoiceOverem trzema palcami. Potarcie dwoma palcami wraca na pierwszy.
+            - Pierwszy: trzy timery, zegar i dyktowanie.
+            - Drugi i trzeci: po trzy timery, na przykład do pracy i do kuchni.
+            - Czwarty: trzy stopery.
+            Nazwa ekranu jest na samej górze. Podwójne stuknięcie pozwala ją zmienić.
+            # Jak uruchomić timer
             - Z VoiceOverem machnij na timerze do czynności Rozpocznij i stuknij dwukrotnie.
-            - Możesz też wybrać timer i stuknąć ekran dwa razy dwoma palcami. Ten sam gest wstrzymuje i wznawia sesję.
+            - Możesz też wybrać timer i stuknąć ekran dwa razy dwoma palcami. Ten sam gest wstrzymuje i wznawia.
             - Bez VoiceOvera przytrzymaj timer i wybierz Rozpocznij.
-            # Czynności timera
-            Machnij na timerze w górę lub w dół, żeby wybrać czynność, i stuknij dwukrotnie.
-            - Rozpocznij: wybiera timer i od razu zaczyna sesję.
-            - Ustawienia timera: czas, interwały, finisz i dźwięki.
-            - Test: automatyczne sprawdzenie wibracji opaski. Jest dostępny przy sterowaniu przez Bluetooth.
-            - Wstrzymaj i Zakończ: podczas sesji.
-            # Dół ekranu
-            - Gadający zegar: podaje pełne godziny i kwadranse. Jedno stuknięcie włącza go lub wyłącza. W czynnościach są też Podaj godzinę i Ustawienia zegara.
-            - Podczas sesji są tam przyciski Wstrzymaj i Zakończ.
+            Naraz działa jeden timer. Stopery działają niezależnie od niego.
+            # Czynności trwającego timera
+            - Wstrzymaj lub Wznów.
+            - Zatrzymaj bez potwierdzania: kończy od razu.
+            - Zakończ: najpierw pyta.
+            - Dodaj minutę.
+            - Ustawienia timera.
+            Trwający timer ma ramkę i klepsydrę, a jego kolory zmieniają się na odwrotne od góry do dołu.
+            # Dyktowanie
+            Stuknij Podyktuj timer i mów po sygnale. Koniec wypowiedzi aplikacja rozpozna sama.
+            - Ustaw timer na 1 godzinę i 35 minut.
+            - Półtorej godziny. Kwadrans. 90 sekund.
+            - Alarm o 15:30: na koniec dzwoni alarm systemowy.
+            - Dodaj 5 minut, wstrzymaj, wznów, zatrzymaj, ile zostało, która godzina.
+            Dźwięk końca i gesty podyktowanego timera zmienia się czynnością Ustawienia dyktowanego timera. Rozpoznawanie mowy zapewnia Apple. Jeśli iPhone nie ma polskiego na urządzeniu, nagranie trafia na serwery Apple i potrzebny jest internet.
+            # Zegar
+            Stuknięcie włącza lub wyłącza zapowiedzi godzin. W czynnościach są Podaj godzinę, Zmień tarczę i Ustawienia zegara.
             # Przyciski na górze
             - Opaska: wibracje na opasce lub zegarku.
-            - Gesty: diagnostyka gestów wykonywanych telefonem.
+            - Gesty: lista przypisanych gestów i ich diagnostyka.
+            """
+        case .stopwatch: """
+            # Do czego służą stopery
+            Trzy stopery działają niezależnie od siebie, od timera i także po zamknięciu aplikacji.
+            # Jak używać
+            - Stuknięcie uruchamia lub zatrzymuje stoper.
+            - Stuknięcie ekranu dwa razy dwoma palcami robi to samo z ostatnio używanym stoperem.
+            # Czynności
+            - Międzyczas: zapisuje czas i go odczytuje, a stoper biegnie dalej.
+            - Podaj czas.
+            - Wyzeruj, a po pomyłce Cofnij wyzerowanie.
+            - Ustawienia i międzyczasy.
+            # Ustawienia
+            - Nazwa stopera.
+            - Podawaj czas głosem: na przykład co minutę, także na zablokowanym ekranie. Zużywa to więcej baterii.
+            - Wibracja opaski: przy pełnych minutach taka sama jak w timerze, a poza nimi krótkie stuknięcie.
+            - Gesty telefonu dla najważniejszych czynności.
+            # Międzyczasy
+            Lista podaje długość każdego odcinka i czas łączny. Można ją skopiować lub udostępnić.
             """
         case .timer: """
             # Jak zmieniać ustawienia
             Machnij na pozycji w górę lub w dół. Bez VoiceOvera stuknij ją i wybierz z listy. Zmiany zapisują się same.
             # Czas
-            Machnięcie zmienia czas o 5 minut. Podwójne stuknięcie otwiera pokrętła z dokładnością do minuty.
+            Machnięcie zmienia czas o 5 minut. Podwójne stuknięcie otwiera pokrętła z godzinami, minutami i sekundami.
+            # Nazwa
+            Nazwa jest nieobowiązkowa. VoiceOver czyta ją przed czasem.
             # Interwały
             Interwał to sygnał powtarzany w trakcie sesji, na przykład co 5 minut. Możesz ustawić trzy, każdy z innym dźwiękiem. Na liście są tylko wartości pasujące do czasu sesji i do pozostałych interwałów.
             # Znaczenie sygnałów
@@ -74,6 +108,8 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Alarm systemowy dzwoni, dopóki go nie wyłączysz.
             # Nie wygaszaj ekranu
             Ekran zostaje włączony przez całą sesję. Zużywa to więcej baterii.
+            # Gesty telefonu
+            Do każdej czynności można przypisać jeden ruch telefonu, bez dotykania ekranu. Na liście są tylko gesty, których nie używa nic innego. Całość widać na ekranie Gesty.
             """
         case .clock: """
             # Do czego służy zegar
@@ -224,7 +260,11 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Wybierz Generate token, skopiuj go, wróć tutaj i wybierz Wklej token ze schowka.
             """
         case .gestures: """
-            # Do czego służy ten ekran
+            # Przypisane gesty
+            Gesty przypisuje się w ustawieniach timera, stopera, zegara i dyktowania. Tu jest ich lista.
+            - Gesty także na zablokowanym ekranie: aplikacja czuwa stale, co zużywa baterię. Bez tego gesty działają tylko przy otwartej aplikacji.
+            - Dyktowanie zawsze wymaga otwartej aplikacji.
+            # Diagnostyka
             Sprawdza, które gesty wykonywane telefonem zdarzają się same podczas zwykłego używania.
             # Jak używać
             - Włącz diagnostykę na kilka godzin i używaj telefonu jak zwykle.

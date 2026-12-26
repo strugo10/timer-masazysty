@@ -1,11 +1,10 @@
 import SwiftUI
 
-/// Ustawienia jednego timera. Bez nagłówków: nazwa każdej pozycji mówi sama za siebie.
+/// Ustawienia jednego timera.
 struct SettingsPage: View {
     @EnvironmentObject private var store: TimerStore
     @EnvironmentObject private var session: MassageSession
     let index: Int
-    var focus: AccessibilityFocusState<Int?>.Binding
     @State private var choosingTime = false
 
     private static let names = ["pierwszy", "drugi", "trzeci"]
@@ -19,6 +18,9 @@ struct SettingsPage: View {
     var body: some View {
         Form {
             Section {
+                if index != TimerPreset.dictated {
+                    NameField(title: "Nazwa", placeholder: "Bez nazwy", name: binding(\.name))
+                }
                 time
                 ForEach(0..<3) { interval($0) }
                 ChoiceRow(title: "Znaczenie sygnałów", options: SignalSystem.allCases, selection: binding(\.system),
@@ -53,9 +55,14 @@ struct SettingsPage: View {
                 }
                 Toggle("Nie wygaszaj ekranu", isOn: binding(\.keepScreenOn))
             }
+            GestureRows(item: .timer(index))
+            if index == TimerPreset.dictated { GestureRows(item: .dictation) }
         }
+        .navigationTitle(store.title(index))
+        .navigationBarTitleDisplayMode(.inline)
+        .contextHelp(.timer)
         .sheet(isPresented: $choosingTime) {
-            TimePickerView(total: preset.minutes) { store.presets[index].minutes = $0 }
+            TimePickerView(total: preset.totalSeconds) { store.presets[index].setTime($0) }
         }
     }
 
@@ -67,23 +74,22 @@ struct SettingsPage: View {
             HStack {
                 Text("Czas").foregroundStyle(Color.primary)
                 Spacer()
-                Text(durationText(preset.minutes)).foregroundStyle(.secondary)
+                Text(preset.text).foregroundStyle(.secondary)
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Czas")
-        .accessibilityValue(spokenDuration(preset.minutes))
-        .accessibilityHint("Stuknij dwukrotnie, aby ustawić co do minuty")
+        .accessibilityValue(preset.spoken)
+        .accessibilityHint("Stuknij dwukrotnie, aby ustawić godziny, minuty i sekundy")
         .accessibilityAction { choosingTime = true }
         .accessibilityAdjustableAction { direction in
             let minutes = preset.minutes
             switch direction {
-            case .increment: store.presets[index].minutes = min(235, (minutes / 5 + 1) * 5)
-            case .decrement: store.presets[index].minutes = max(5, (minutes - 1) / 5 * 5)
+            case .increment: store.presets[index].setTime(min(TimerPreset.longest / 5 * 5, (minutes / 5 + 1) * 5) * 60)
+            case .decrement: store.presets[index].setTime(max(5, (minutes - 1) / 5 * 5) * 60)
             @unknown default: break
             }
         }
-        .accessibilityFocused(focus, equals: index)
     }
 
     @ViewBuilder private func interval(_ slot: Int) -> some View {

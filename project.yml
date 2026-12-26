@@ -14,8 +14,8 @@ targets:
       properties:
         CFBundleDisplayName: tiny timer
         CFBundleName: tiny timer
-        CFBundleShortVersionString: "3.7"
-        CFBundleVersion: "25"
+        CFBundleShortVersionString: "4.0"
+        CFBundleVersion: "26"
         CFBundleLocalizations: [pl]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
@@ -23,7 +23,8 @@ targets:
         UIBackgroundModes: [audio, bluetooth-central]
         NSBluetoothAlwaysUsageDescription: Aplikacja steruje wibracją opaski Xiaomi.
         NSMotionUsageDescription: Test i diagnostyka gestów mierzą ruchy telefonu, a pomiar opaski jej wibracje.
-        NSMicrophoneUsageDescription: Pomiar opaski mierzy mikrofonem siłę jej wibracji. Dźwięk nie jest nagrywany.
+        NSMicrophoneUsageDescription: Mikrofon słucha dyktowanego polecenia, a pomiar opaski mierzy siłę jej wibracji.
+        NSSpeechRecognitionUsageDescription: Aplikacja rozpoznaje polecenia, na przykład ustaw timer na 10 minut.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: pl.strugo10.timermasazysty

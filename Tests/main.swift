@@ -449,6 +449,45 @@ for sound in ClockSound.allCases {
 }
 check(JSONValue.merged(ClockSettings(), .object(["rate": .number(50)])).map { $0.rate == 50 && $0.from == 7 } == true, "zapis zegara")
 
+// Polecenia głosowe.
+for (text, seconds) in [("Ustaw timer na 1 godzinę i 35 minut", 5700), ("ustaw timer na godzinę", 3600), ("półtorej godziny", 5400),
+                        ("trzydzieści pięć minut", 2100), ("kwadrans", 900), ("trzy kwadranse", 2700), ("pół godziny", 1800),
+                        ("godzinę i pół", 5400), ("dwie i pół minuty", 150), ("Nastaw minutnik na 90 sekund.", 90), ("1,5 godziny", 5400),
+                        ("timer 10", 600), ("1 godzinę 35", 5700), ("3 minuty 30", 210), ("5min", 300), ("na 3 minuty i 20 sekund", 200)] {
+    check(VoiceCommand.parse(text) == .timer(seconds: seconds), "polecenie: \(text)")
+}
+for (text, hour, minute) in [("ustaw alarm na 15:30", 15, 30), ("alarm o 7", 7, 0), ("obudź mnie o siódmej trzydzieści", 7, 30),
+                             ("alarm na dwudziestą pierwszą piętnaście", 21, 15), ("o wpół do ósmej", 7, 30), ("o 8 wieczorem", 20, 0), ("alarm o 7.45", 7, 45)] {
+    check(VoiceCommand.parse(text) == .alarm(hour: hour, minute: minute), "alarm: \(text)")
+}
+check(VoiceCommand.parse("Dodaj 5 minut") == .extend(seconds: 300) && VoiceCommand.parse("przedłuż o minutę") == .extend(seconds: 60)
+      && VoiceCommand.parse("Zatrzymaj timer") == .stop && VoiceCommand.parse("ile zostało") == .left && VoiceCommand.parse("która godzina") == .clock
+      && VoiceCommand.parse("dzień dobry") == nil, "pozostałe polecenia")
+check(VoiceCommand.seconds(until: 22, 0, from: evening, calendar: warsaw) == 900 && VoiceCommand.seconds(until: 21, 0, from: evening, calendar: warsaw) == 83700, "ile do godziny")
+
+// Czas timera z sekundami i nowe ekrany.
+var egg = TimerPreset.plain(4)
+egg.setTime(275)
+check(egg.text == "4 min 35 s" && egg.spoken == "4 minuty 35 sekund" && egg.seconds == 275 && SignalPlan.signals(for: egg).isEmpty, "timer z sekundami")
+egg.setTime(45)
+check(egg.text == "45 s" && egg.intervalOptions(0) == [0] && BandPlan.events(for: egg, band).map(\.second) == [45], "timer krótszy niż minuta")
+check(TimerPreset.all.count == TimerPreset.dictated + 1, "timery na wszystkich ekranach")
+
+// Stoper.
+var stopwatch = Stopwatch()
+stopwatch.start(at: evening)
+check(stopwatch.lap(at: evening.addingTimeInterval(65.5)) == 65.5 && stopwatch.lap(at: evening.addingTimeInterval(100)) == 34.5, "międzyczasy")
+stopwatch.stop(at: evening.addingTimeInterval(120))
+stopwatch.start(at: evening.addingTimeInterval(500))
+check(stopwatch.time(at: evening.addingTimeInterval(510)) == 130 && stopwatch.lapLengths == [65.5, 34.5], "wznowienie stopera")
+stopwatch.every = 60
+check(stopwatch.nextCall(after: 0) == 60 && stopwatch.nextCall(after: 60) == 120 && stopwatch.nextCall(after: 59.99) == 120, "kiedy podać czas")
+stopwatch.reset(at: evening.addingTimeInterval(510))
+check(stopwatch.isEmpty && stopwatch.laps.isEmpty, "wyzerowanie")
+stopwatch.undoReset()
+check(stopwatch.elapsed == 130 && stopwatch.laps.count == 2 && !stopwatch.isRunning, "cofnięcie wyzerowania")
+check(Stopwatch.text(65.5) == "1:05,5" && Stopwatch.text(3725) == "1:02:05,0" && Stopwatch.spoken(125.25) == "2 minuty 5,2 sekundy" && spokenTime(3602) == "60 minut 2 sekundy", "zapis stopera")
+
 // Pomoc.
 check(HelpPage.allCases.allSatisfy { page in
     guard case .heading? = page.blocks.first, page.blocks.count > 4 else { return false }

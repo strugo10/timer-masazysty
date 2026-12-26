@@ -1,6 +1,6 @@
 import Foundation
 
-/// Trzy timery i wybór jednego z nich, zapamiętane w telefonie.
+/// Timery ze wszystkich ekranów, nazwy ekranów i wybór, zapamiętane w telefonie.
 @MainActor
 final class TimerStore: ObservableObject {
     @Published var presets: [TimerPreset] {
@@ -8,23 +8,60 @@ final class TimerStore: ObservableObject {
             if let data = try? JSONEncoder().encode(presets) { defaults.set(data, forKey: "presets") }
         }
     }
-    @Published var selected: Int {
-        didSet { defaults.set(selected, forKey: "selectedPreset") }
+    /// Wybrany timer na każdym ekranie.
+    @Published private var selections: [Int] {
+        didSet { defaults.set(selections, forKey: "selections") }
+    }
+    /// Ekran timerów, który jest otwarty.
+    @Published var page = 0
+    @Published private(set) var pageNames: [String]
+    /// Czy podyktowano już jakiś timer.
+    @Published var hasDictated: Bool {
+        didSet { defaults.set(hasDictated, forKey: "hasDictated") }
+    }
+
+    static let stopwatchPage = TimerPreset.pages
+    private static let names = ["tiny timer", "Praca", "Kuchnia", "Stopery"]
+
+    var selected: Int {
+        get { selections[page] }
+        set {
+            guard newValue < TimerPreset.dictated else { return }
+            selections[newValue / TimerPreset.count] = newValue
+        }
+    }
+
+    func isSelected(_ index: Int) -> Bool { selections.contains(index) }
+
+    func title(_ index: Int) -> String {
+        presets[index].name ?? (index == TimerPreset.dictated ? "Podyktowany timer" : "Timer \(presets[index].text)")
+    }
+
+    /// Pusta nazwa przywraca domyślną.
+    func rename(_ page: Int, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        pageNames[page] = name.isEmpty ? Self.names[page] : String(name.prefix(30))
+        defaults.set(pageNames, forKey: "pageNames")
     }
 
     private let defaults = UserDefaults.standard
 
     init() {
         let defaults = UserDefaults.standard
-        if let data = defaults.data(forKey: "presets"),
-           let saved = try? JSONDecoder().decode([TimerPreset].self, from: data), saved.count == TimerPreset.count {
-            presets = saved
-            selected = min(max(0, defaults.integer(forKey: "selectedPreset")), TimerPreset.count - 1)
+        let saved = defaults.data(forKey: "presets").flatMap { try? JSONDecoder().decode([TimerPreset].self, from: $0) }
+        let first = saved ?? Self.migrated(defaults)
+        // Do wersji 3.7 były tylko trzy timery z ekranu głównego.
+        presets = Array((first + TimerPreset.all.dropFirst(first.count)).prefix(TimerPreset.all.count))
+        let starts = (0..<TimerPreset.pages).map { $0 * TimerPreset.count }
+        if let old = defaults.array(forKey: "selections") as? [Int], old.count == starts.count {
+            selections = old
         } else {
-            let old = Self.migrated(defaults)
-            presets = old
-            selected = old.firstIndex { $0.minutes == defaults.integer(forKey: "total") } ?? 1
+            let main = saved == nil ? 1 : defaults.integer(forKey: "selectedPreset")
+            selections = [min(max(0, main), TimerPreset.count - 1)] + starts.dropFirst()
         }
+        let names = defaults.stringArray(forKey: "pageNames") ?? []
+        pageNames = names.count == Self.names.count ? names : Self.names
+        hasDictated = defaults.bool(forKey: "hasDictated")
     }
 
     /// Wersja 1 miała jedne ustawienia dla wszystkich czasów, więc przejmuje je każdy timer.

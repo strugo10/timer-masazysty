@@ -99,6 +99,16 @@ final class MassageSession: NSObject, ObservableObject {
         speaker.say("Wznowiono")
     }
 
+    /// Wydłuża trwający lub wstrzymany timer.
+    func extend(by seconds: Int) async {
+        guard !isBusy, let session = running else { return }
+        var preset = session.preset
+        preset.setTime(min(preset.totalSeconds + seconds, VoiceCommand.longest))
+        var longer = RunningSession(index: session.index, preset: preset)
+        longer.elapsed = session.elapsed(at: Date())
+        if session.isPaused { save(longer) } else { await run(longer) }
+    }
+
     func stop() {
         cancelScheduled()
         stopBand()
@@ -117,6 +127,7 @@ final class MassageSession: NSObject, ObservableObject {
         if let end = running?.end, end <= Date() { clear() } else { watchForEnd() }
         ScreenAwake.set(.session, running?.end != nil && running?.preset.keepScreenOn == true)
         ClockEngine.shared.restart()
+        GestureControl.shared.restart()
         // Połączenie musi być gotowe, zanim zacznie się sesja.
         if BandSettings.current.mode == .direct { BandLink.shared.connect() }
         // Po ponownym uruchomieniu aplikacji w trakcie sesji.
@@ -187,7 +198,7 @@ final class MassageSession: NSObject, ObservableObject {
             guard let time = date(Double(signal.minute) * 60) else { continue }
             let content = UNMutableNotificationContent()
             content.title = "Minęło \(signal.minute) min"
-            content.body = "Do końca sesji: \(preset.minutes - signal.minute) min"
+            content.body = "Do końca sesji: \(shortTime(preset.totalSeconds - signal.minute * 60))"
             let file = signal.sound.prepare(signal.marks)
             content.sound = file.map { UNNotificationSound(named: UNNotificationSoundName($0)) } ?? Self.vibrationOnly
             content.userInfo = ["marks": signal.marks.map(\.rawValue), "file": file ?? ""]
@@ -211,7 +222,7 @@ final class MassageSession: NSObject, ObservableObject {
         } else {
             let content = UNMutableNotificationContent()
             content.title = "Koniec sesji"
-            content.body = "Minęło \(preset.minutes) min."
+            content.body = "Minęło: \(preset.text)."
             let file = preset.endSound.prepare(repeats: preset.endRepeats)
             content.sound = UNNotificationSound(named: UNNotificationSoundName(file))
             content.userInfo = ["file": file]

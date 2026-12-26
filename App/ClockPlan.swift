@@ -38,6 +38,21 @@ struct ClockSettings: Codable, Equatable {
         }
     }
 
+    /// Zegar na ekranie głównym.
+    enum Face: String, CaseIterable, Codable {
+        case analog, digital, digitalWithAnalog, analogWithDigital
+
+        var name: String {
+            switch self {
+            case .analog: "wskazówkowa"
+            case .digital: "cyfrowa"
+            case .digitalWithAnalog: "duża cyfrowa z małą wskazówkową"
+            case .analogWithDigital: "duża wskazówkowa z małą cyfrową"
+            }
+        }
+    }
+
+    var face: Face?
     var isOn = false
     var hours = true
     var quarters = Quarters.all

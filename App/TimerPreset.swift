@@ -22,7 +22,7 @@ enum SignalSystem: String, CaseIterable, Codable {
     }
 }
 
-/// Jeden z trzech timerów ze wszystkimi ustawieniami.
+/// Timer ze wszystkimi ustawieniami.
 struct TimerPreset: Codable, Equatable {
     struct Interval: Codable, Equatable {
         /// Zero oznacza brak.
@@ -31,6 +31,9 @@ struct TimerPreset: Codable, Equatable {
     }
 
     var minutes: Int
+    /// Sekundy ponad pełne minuty i nazwa; pola dodane później są opcjonalne, żeby odczytać starszy zapis.
+    var extraSeconds: Int?
+    var name: String?
     var intervals = [Interval(minutes: 10), Interval(), Interval()]
     var system = SignalSystem.elapsed
     /// Zero oznacza brak finiszu.
@@ -41,12 +44,42 @@ struct TimerPreset: Codable, Equatable {
     var endRepeats = 1
     var keepScreenOn = false
 
+    /// Timery na jednym ekranie i ekrany z timerami.
     static let count = 3
+    static let pages = 3
+    /// Miejsce timera podyktowanego głosem, po wszystkich pozostałych.
+    static let dictated = count * pages
     static let defaults = [15, 30, 60].map { TimerPreset(minutes: $0) }
-    static let longest = 239
+    static let longest = 24 * 60 - 1
+
+    /// Timer bez interwałów i finiszu, np. do kuchni.
+    static func plain(_ minutes: Int) -> TimerPreset {
+        var preset = TimerPreset(minutes: minutes)
+        preset.intervals = [Interval(), Interval(), Interval()]
+        preset.finishPercent = 0
+        preset.endRepeats = 3
+        return preset
+    }
+
+    /// Ekran główny, praca, kuchnia i timer dyktowany.
+    static let all = defaults + [20, 45, 90].map { TimerPreset(minutes: $0) } + [3, 5, 10].map(plain) + [plain(5)]
+
     static let finishPercents = [0, 5, 10, 15, 20, 25]
 
-    var seconds: Double { Double(minutes) * 60 }
+    var totalSeconds: Int { minutes * 60 + (extraSeconds ?? 0) }
+    var seconds: Double { Double(totalSeconds) }
+
+    mutating func setTime(_ seconds: Int) {
+        minutes = seconds / 60
+        extraSeconds = seconds % 60 == 0 ? nil : seconds % 60
+    }
+
+    var text: String {
+        guard let extraSeconds else { return durationText(minutes) }
+        return minutes == 0 ? "\(extraSeconds) s" : "\(durationText(minutes)) \(extraSeconds) s"
+    }
+
+    var spoken: String { spokenTime(totalSeconds) }
 
     /// Ile sekund przed końcem przychodzi finisz.
     func finishSeconds(percent: Int) -> Int { Int((seconds * Double(percent) / 100).rounded()) }
@@ -83,15 +116,30 @@ func shortTime(_ seconds: Int) -> String {
     return rest == 30 ? "\(minutes),5 min" : "\(minutes) min \(rest) s"
 }
 
+/// Krótka forma na ekran, np. 1 godz. 32 min.
+func durationText(_ total: Int) -> String {
+    let hours = total / 60, minutes = total % 60
+    if hours == 0 || total == 60 { return "\(total) min" }
+    return minutes == 0 ? "\(hours) godz." : "\(hours) godz. \(minutes) min"
+}
+
+private func plural(_ count: Int, _ one: String, _ few: String, _ many: String) -> String {
+    if count == 1 { return "1 \(one)" }
+    let isFew = (2...4).contains(count % 10) && !(12...14).contains(count % 100)
+    return "\(count) \(isFew ? few : many)"
+}
+
 /// Pełna forma dla VoiceOvera, np. 1 godzina 32 minuty.
 func spokenDuration(_ total: Int) -> String {
-    func form(_ count: Int, _ one: String, _ few: String, _ many: String) -> String {
-        if count == 1 { return "1 \(one)" }
-        let isFew = (2...4).contains(count % 10) && !(12...14).contains(count % 100)
-        return "\(count) \(isFew ? few : many)"
-    }
-    let minutes = form(total % 60, "minuta", "minuty", "minut")
-    if total <= 60 { return form(total, "minuta", "minuty", "minut") }
-    let hours = form(total / 60, "godzina", "godziny", "godzin")
+    let minutes = plural(total % 60, "minuta", "minuty", "minut")
+    if total <= 60 { return plural(total, "minuta", "minuty", "minut") }
+    let hours = plural(total / 60, "godzina", "godziny", "godzin")
     return total % 60 == 0 ? hours : "\(hours) \(minutes)"
+}
+
+/// Czas w sekundach, np. 2 minuty 5 sekund.
+func spokenTime(_ seconds: Int) -> String {
+    let rest = plural(seconds % 60, "sekunda", "sekundy", "sekund")
+    if seconds < 60 { return rest }
+    return seconds % 60 == 0 ? spokenDuration(seconds / 60) : "\(spokenDuration(seconds / 60)) \(rest)"
 }

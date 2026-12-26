@@ -2,15 +2,17 @@
 
 Timer na iPhone'a dla masażysty, projektowany pod VoiceOver. Wymaga iOS 26.1 lub nowszego.
 
-- Trzy duże, kolorowe przyciski z własnymi ustawieniami. Stuknięcie wybiera timer, a przytrzymanie lub czynności VoiceOvera pozwalają go rozpocząć, wstrzymać, wznowić, zakończyć i ustawić.
+- Cztery ekrany z własnymi nazwami: główny (trzy timery, zegar, dyktowanie), dwa kolejne zestawy timerów i trzy stopery.
+- Czynności timera (rozpocznij, wstrzymaj, zatrzymaj, ustaw) są w czynnościach VoiceOvera i pod przytrzymaniem. Trwający timer ma ramkę, klepsydrę i kolory odwracające się od góry do dołu.
+- Dyktowanie po polsku, np. „ustaw timer na 1 godzinę i 35 minut” albo „alarm o 15:30”.
+- Do najważniejszych czynności timera, stopera, zegara i dyktowania można przypisać ruch telefonu.
 - Do trzech interwałów, każdy z własnym dźwiękiem. Sygnały mówią, ile minut minęło: długi to 10 minut, krótki 5, lekkie stuknięcie 1.
 - Finisz przed końcem, liczony jako procent czasu.
 - Działa przy zablokowanym ekranie. Wtedy wszystkie wibracje są jednakowe, bo tak działają powiadomienia iOS, a pełny sygnał przekazuje dźwięk.
-- Przesunięcie trzema palcami w prawo otwiera ustawienia kolejnych timerów, a potarcie dwoma palcami wraca na ekran główny.
 
 ## Gadający zegar
 
-Przycisk na dole ekranu głównego. Podaje pełne godziny i kwadranse głosem, jednym z pięciu zestawów dźwięków albo wibracją opaski, w wybranej porze dnia. Dźwięki powstały dla tej aplikacji, a kuranty grają tradycyjną melodię z XVIII wieku. Zapis godzin na opasce jest własny: piątki i jedynki, jak minuty w timerze, a kwadrans zaczyna się od stuknięcia.
+Tarcza na ekranie głównym, wskazówkowa lub cyfrowa. Podaje pełne godziny i kwadranse głosem, jednym z pięciu zestawów dźwięków albo wibracją opaski, w wybranej porze dnia. Dźwięki powstały dla tej aplikacji, a kuranty grają tradycyjną melodię z XVIII wieku. Zapis godzin na opasce jest własny: piątki i jedynki, jak minuty w timerze, a kwadrans zaczyna się od stuknięcia.
 
 ## Opaska lub zegarek
 

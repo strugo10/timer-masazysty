@@ -9,12 +9,13 @@ final class Speaker {
     private var pending: Task<Void, Never>?
 
     /// Przerwa pozwala wybrzmieć dźwiękowi, zanim odezwie się mowa.
-    func say(_ message: String, after delay: Double = 0.2) {
+    /// `always`: bez VoiceOvera mówi synteza, np. po geście.
+    func say(_ message: String, after delay: Double = 0.2, always: Bool = false) {
         pending?.cancel()
         pending = Task {
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled else { return }
-            if UIApplication.shared.applicationState == .active {
+            if UIApplication.shared.applicationState == .active, UIAccessibility.isVoiceOverRunning || !always {
                 var text = AttributedString(message)
                 text.accessibilitySpeechAnnouncementPriority = .high
                 AccessibilityNotification.Announcement(text).post()

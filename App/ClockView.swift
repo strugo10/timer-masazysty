@@ -15,8 +15,10 @@ struct ClockView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Gadający zegar", isOn: Binding(get: { clock.settings.isOn }, set: { clock.setOn($0) }))
+                Toggle("Zapowiedzi godzin", isOn: Binding(get: { clock.settings.isOn }, set: { clock.setOn($0) }))
                 Button("Podaj godzinę") { clock.tellNow() }
+                ChoiceRow(title: "Tarcza na ekranie głównym", options: ClockSettings.Face.allCases,
+                          selection: Binding(get: { clock.settings.face ?? .analog }, set: { clock.settings.face = $0 })) { $0.name }
             } footer: {
                 if clock.settings.isOn { Text(clock.nextText) }
             }
@@ -64,6 +66,7 @@ struct ClockView: View {
                 case .direct: Text("Godzina: piątki, potem jedynki. Kwadrans: stuknięcie i od jednego do trzech bzyknięć.")
                 }
             }
+            GestureRows(item: .clock)
         }
         .navigationTitle("Gadający zegar")
         .navigationBarTitleDisplayMode(.inline)
@@ -97,40 +100,5 @@ struct ClockView: View {
     private func vibrate(hour: Int, minute: Int) {
         guard link.play(ClockPlan.beats(hour: hour, minute: minute, .current)) else { return speaker.say(link.state.text) }
         Task { speaker.say(await link.result()) }
-    }
-}
-
-/// Dół ekranu głównego, gdy nie trwa sesja.
-struct ClockBar: View {
-    @ObservedObject private var clock = ClockEngine.shared
-    @State private var speaker = Speaker()
-    let settings: () -> Void
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Button(action: toggle) {
-                Text(clock.settings.isOn ? "Zegar włączony" : "Włącz zegar").font(.title2.bold()).frame(maxWidth: .infinity, minHeight: 64)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(clock.settings.isOn ? Color(red: 0, green: 0.42, blue: 0.45) : Color(red: 0.3, green: 0.3, blue: 0.33))
-            .accessibilityLabel("Gadający zegar")
-            .accessibilityValue(clock.settings.isOn ? "Włączony" : "Wyłączony")
-            .accessibilityHint(clock.settings.isOn ? "Stuknij dwukrotnie, aby wyłączyć" : "Stuknij dwukrotnie, aby włączyć")
-            .accessibilityActions {
-                Button("Podaj godzinę") { clock.tellNow() }
-                Button("Ustawienia zegara", action: settings)
-            }
-            Button(action: settings) {
-                Image(systemName: "gearshape.fill").font(.title2).frame(minWidth: 44, minHeight: 64)
-            }
-            .buttonStyle(.bordered)
-            .accessibilityLabel("Ustawienia zegara")
-        }
-    }
-
-    private func toggle() {
-        let on = !clock.settings.isOn
-        clock.setOn(on)
-        speaker.say(on ? "Zegar włączony. \(clock.nextText)" : "Zegar wyłączony", after: 0.5)
     }
 }

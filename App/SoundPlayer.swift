@@ -5,7 +5,7 @@ import UIKit
 /// Trwa, póki choć jedna funkcja jej potrzebuje.
 @MainActor
 enum KeepAlive {
-    enum Reason { case test, diagnostics, band, clock }
+    enum Reason { case test, diagnostics, band, clock, stopwatch, gestures }
 
     /// Pomiar wibracji używa mikrofonu, więc nie wolno mu zmienić ustawień dźwięku.
     static var recording = false

@@ -44,7 +44,7 @@ struct BandMeasureView: View {
             Section {
                 DisclosureGroup("Więcej pomiarów") {
                     button("Szukaj najlepszego miejsca", .place)
-                    button("Test sesji \(durationText(preset.minutes)), \(speedText(speed).lowercased())", .session)
+                    button("Test sesji \(preset.text), \(speedText(speed).lowercased())", .session)
                     button("Zmierz rytm opaski", .all)
                 }
                 DisclosureGroup("Ustawienia pomiarów") {
