@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Testy gestów, interwałów i dźwięków
         run: |
-          swiftc App/Gesture.swift App/GestureRecognizer.swift App/GestureLog.swift App/GestureStats.swift App/TimerPreset.swift App/SignalPlan.swift App/BandPlan.swift App/BandProtocol.swift App/BandKeyFile.swift App/VibrationSignal.swift App/TestPlan.swift App/ClockPlan.swift App/VoiceCommand.swift App/Stopwatch.swift App/HelpText.swift App/SignalSound.swift App/EndSound.swift Tests/main.swift -o "$RUNNER_TEMP/testy"
+          swiftc App/Gesture.swift App/GestureRecognizer.swift App/GestureLog.swift App/GestureStats.swift App/TimerPreset.swift App/SignalPlan.swift App/BandPlan.swift App/BandProtocol.swift App/BandKeyFile.swift App/VibrationSignal.swift App/TestPlan.swift App/ClockPlan.swift App/VoiceCommand.swift App/TileColor.swift App/Stopwatch.swift App/HelpText.swift App/SignalSound.swift App/EndSound.swift Tests/main.swift -o "$RUNNER_TEMP/testy"
           "$RUNNER_TEMP/testy"
       - name: Projekt Xcode
         run: |
@@ -66,7 +66,7 @@ jobs:
           ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if 'iPhone' in x['name']][-1])")
           xcrun simctl bootstatus "$ID" -b
           xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/TinyTimer.app
-          for EKRAN in start kuchnia stopery ustawienia stoperUstawienia opaska pomoc zegar zaawansowane pomiar diagnostyka testGestow; do
+          for EKRAN in start kuchnia stopery panel ustawienia stoperUstawienia opaska pomoc zegar zaawansowane pomiar diagnostyka testGestow; do
             xcrun simctl launch "$ID" pl.strugo10.timermasazysty "-$EKRAN"
             sleep 30
             xcrun simctl io "$ID" screenshot "ekran-$EKRAN.png"
@@ -74,10 +74,11 @@ jobs:
             xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
           done
           # Wstrzymany timer z zapisu, żeby zobaczyć kolory postępu.
-          xcrun simctl launch "$ID" pl.strugo10.timermasazysty -runningSession '<7b22696e646578223a302c22707265736574223a7b226d696e75746573223a31352c22696e74657276616c73223a5b7b226d696e75746573223a31302c22736f756e64223a226e6f6e65227d2c7b226d696e75746573223a302c22736f756e64223a226e6f6e65227d2c7b226d696e75746573223a302c22736f756e64223a226e6f6e65227d5d2c2273797374656d223a22656c6170736564222c2266696e69736850657263656e74223a352c2266696e697368536f756e64223a227769627261666f6e222c22656e647357697468416c61726d223a66616c73652c22656e64536f756e64223a22676f6e67222c22656e6452657065617473223a312c226b65657053637265656e4f6e223a66616c73657d2c22656c6170736564223a3430302c22616c61726d5363686564756c6564223a66616c73657d>'
+          xcrun simctl launch "$ID" pl.strugo10.timermasazysty -progressDirection right -runningSession '<7b22696e646578223a302c22707265736574223a7b226d696e75746573223a31352c22696e74657276616c73223a5b7b226d696e75746573223a31302c22736f756e64223a226e6f6e65227d2c7b226d696e75746573223a302c22736f756e64223a226e6f6e65227d2c7b226d696e75746573223a302c22736f756e64223a226e6f6e65227d5d2c2273797374656d223a22656c6170736564222c2266696e69736850657263656e74223a352c2266696e697368536f756e64223a227769627261666f6e222c22656e647357697468416c61726d223a66616c73652c22656e64536f756e64223a22676f6e67222c22656e6452657065617473223a312c226b65657053637265656e4f6e223a66616c73657d2c22656c6170736564223a3430302c22616c61726d5363686564756c6564223a66616c73657d>'
           sleep 30
           xcrun simctl io "$ID" screenshot ekran-trwa.png
-          for EKRAN in start trwa kuchnia stopery zegar; do
+          xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
+          for EKRAN in start trwa kuchnia stopery panel ustawienia diagnostyka; do
             sips -Z 700 -s format jpeg -s formatOptions 45 "ekran-$EKRAN.png" --out "maly-$EKRAN.jpg" >/dev/null
             echo "OBRAZ $EKRAN $(base64 -i "maly-$EKRAN.jpg" | tr -d '\n')"
           done

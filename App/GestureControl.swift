@@ -5,6 +5,8 @@ import SwiftUI
 struct GestureTarget: Codable, Hashable {
     enum Item: Codable, Hashable {
         case timer(Int), stopwatch(Int), dictation, clock
+        /// Element, na którym ostatnio był fokus VoiceOvera, oraz panel do gestów z palcami.
+        case focused, panel
 
         var actions: [Action] {
             switch self {
@@ -12,6 +14,8 @@ struct GestureTarget: Codable, Hashable {
             case .stopwatch: [.toggle, .lap, .tell, .reset]
             case .dictation: [.dictate]
             case .clock: [.tell, .toggle]
+            case .focused: [.toggle, .stop, .tell, .lap]
+            case .panel: [.toggle]
             }
         }
     }
@@ -27,6 +31,9 @@ struct GestureTarget: Codable, Hashable {
         switch (item, action) {
         case (.clock, .toggle): "Włącz lub wyłącz zapowiedzi"
         case (.clock, _): "Podaj godzinę"
+        case (.panel, _): "Otwórz lub zamknij panel palców"
+        case (.focused, .toggle): "Uruchom, wstrzymaj lub wznów"
+        case (.focused, .lap): "Międzyczas stopera"
         case (.stopwatch, .toggle): "Uruchom lub zatrzymaj"
         case (_, .toggle): "Rozpocznij, wstrzymaj lub wznów"
         case (_, .stop): "Zatrzymaj bez potwierdzania"
@@ -39,11 +46,28 @@ struct GestureTarget: Codable, Hashable {
     }
 }
 
-/// Gesty telefonu przypisane do czynności. Działają bez palców na ekranie, bo te zajmuje VoiceOver.
+/// Gesty telefonu przypisane do czynności. Gesty z palcami wykonuje się na panelu, bo resztę ekranu obsługuje VoiceOver.
 @MainActor
 final class GestureControl: ObservableObject {
     static let shared = GestureControl()
-    private static let key = "gestureTargets", backgroundKey = "gesturesWork", pause = 1.0
+
+    /// Kiedy gesty bez palców działają poza otwartą aplikacją.
+    enum Scope: String, CaseIterable {
+        case open, afterLock, always
+
+        var name: String {
+            switch self {
+            case .open: "Tylko przy otwartej aplikacji"
+            case .afterLock: "Także po zablokowaniu, jeśli tiny timer był na wierzchu"
+            case .always: "Zawsze, także w innych aplikacjach"
+            }
+        }
+    }
+
+    private static let key = "gestureTargets", scopeKey = "gestureScope", panelKey = "panelGestureSet"
+    private static let pause = 1.0
+    /// Po tylu sekundach bez dotyku panel sam się zamyka.
+    private static let panelTime = 60.0
 
     @Published private(set) var targets: [String: GestureTarget] {
         didSet {
@@ -51,36 +75,57 @@ final class GestureControl: ObservableObject {
             restart()
         }
     }
-    @Published var worksInBackground = UserDefaults.standard.bool(forKey: GestureControl.backgroundKey) {
+    @Published var scope: Scope {
         didSet {
-            UserDefaults.standard.set(worksInBackground, forKey: Self.backgroundKey)
+            UserDefaults.standard.set(scope.rawValue, forKey: Self.scopeKey)
             restart()
         }
     }
+    @Published private(set) var isPanelOpen = false
+    @Published private(set) var fingers = 0
     /// Test gestów i pomiar opaski wyłączają sterowanie.
     var isSuspended = false { didSet { restart() } }
     var perform: ((GestureTarget) -> Void)?
     var title: ((GestureTarget.Item) -> String)?
 
     private let motion = CMMotionManager()
+    private let sounds = SoundPlayer()
+    private let haptics = Haptics()
+    private let speaker = Speaker()
     private var recognizer = GestureRecognizer()
     private var lastTimestamp: TimeInterval?
     private var lastDone = Date.distantPast
+    private var inBackground = false
+    private var lockWatch: Task<Void, Never>?
+    private var panelTimeout: Task<Void, Never>?
 
     private init() {
-        targets = UserDefaults.standard.data(forKey: Self.key)
-            .flatMap { try? JSONDecoder().decode([String: GestureTarget].self, from: $0) } ?? [:]
+        let defaults = UserDefaults.standard
+        var saved = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([String: GestureTarget].self, from: $0) } ?? [:]
+        if !defaults.bool(forKey: Self.panelKey) {
+            defaults.set(true, forKey: Self.panelKey)
+            let back = Gesture(fingers: 0, motion: .tilt(.back)).id
+            if saved[back] == nil { saved[back] = GestureTarget(item: .panel, action: .toggle) }
+        }
+        targets = saved
+        // W wersji 4.0 był tylko przełącznik działania na zablokowanym ekranie.
+        scope = defaults.string(forKey: Self.scopeKey).flatMap { Scope(rawValue: $0) }
+            ?? (defaults.bool(forKey: "gesturesWork") ? .always : .afterLock)
     }
 
     // MARK: Przypisania
 
-    private static let gestures = Gesture.all.filter { $0.fingers == 0 }
+    /// Od gestów bez palców, bo są najprostsze.
+    private static let gestures = (0...3).flatMap { count in Gesture.all.filter { $0.fingers == count } }
+
+    private static func gesture(_ id: String) -> Gesture? { gestures.first { $0.id == id } }
 
     func gesture(for target: GestureTarget) -> String? { targets.first { $0.value == target }?.key }
 
     /// Tylko wolne gesty, żeby przeglądanie listy nie odebrało gestu innej czynności.
     func options(for target: GestureTarget) -> [String?] {
-        let free = Self.gestures.map(\.id).filter { id in
+        // Panel służy do gestów z palcami, więc sam otwiera się bez nich.
+        let free = Self.gestures.filter { target.item != .panel || $0.fingers == 0 }.map(\.id).filter { id in
             targets[id] == target || targets[id] == nil && !DisabledGestures.shared.ids.contains(id)
         }
         return [nil] + free.map { Optional($0) }
@@ -92,33 +137,126 @@ final class GestureControl: ObservableObject {
         targets = new
     }
 
-    func clear() { targets = [:] }
+    /// Gest otwierający panel zostaje.
+    func clear() { targets = targets.filter { $0.value.item == .panel } }
 
-    static func name(_ id: String?) -> String { gestures.first { $0.id == id }?.reportName ?? "Brak" }
+    static func name(_ id: String?) -> String {
+        guard let gesture = id.flatMap(gesture) else { return "Brak" }
+        return gesture.reportName + (gesture.fingers > 0 ? ", \(Gesture.fingersName(gesture.fingers))" : "")
+    }
 
-    /// Przypisane gesty w stałej kolejności.
+    var panelGesture: String { Self.name(gesture(for: GestureTarget(item: .panel, action: .toggle))) }
+
+    /// Przypisane gesty w stałej kolejności, bez otwierania panelu.
     var list: [(id: String, gesture: String, action: String)] {
         Self.gestures.compactMap { gesture in
-            targets[gesture.id].map { (gesture.id, gesture.reportName, "\(title?($0.item) ?? ""): \($0.name)") }
+            guard let target = targets[gesture.id], target.item != .panel else { return nil }
+            return (gesture.id, Self.name(gesture.id), "\(title?(target.item) ?? ""): \(target.name)")
+        }
+    }
+
+    /// Panel otwiera się gestem tylko wtedy, gdy jest po co.
+    private var active: [String: GestureTarget] {
+        let needsPanel = isPanelOpen || targets.contains { (Self.gesture($0.key)?.fingers ?? 0) > 0 }
+        return needsPanel ? targets : targets.filter { $0.value.item != .panel }
+    }
+
+    /// W tle nie ma dotyku, więc liczą się tylko gesty bez palców.
+    private var worksInBackground: Bool {
+        scope != .open && targets.contains { $0.value.item != .panel && Self.gesture($0.key)?.fingers == 0 }
+    }
+
+    // MARK: Panel palców
+
+    func togglePanel() { if isPanelOpen { closePanel() } else { openPanel() } }
+
+    func openPanel() {
+        guard !isPanelOpen, !inBackground else { return }
+        isPanelOpen = true
+        fingers = 0
+        sounds.play("panelWlaczony")
+        speaker.say("Panel palców. Połóż palce i wykonaj gest. Zamyka go potarcie dwoma palcami", after: 0.8, always: true)
+        restart()
+        waitForTouch()
+    }
+
+    func closePanel() {
+        guard isPanelOpen else { return }
+        isPanelOpen = false
+        fingers = 0
+        panelTimeout?.cancel()
+        speaker.stop()
+        sounds.play("panelWylaczony")
+        restart()
+    }
+
+    func touched(_ count: Int) {
+        guard isPanelOpen, count != fingers else { return }
+        fingers = count
+        speaker.stop()
+        sounds.play(count == 0 ? "palceBrak" : "palce\(min(count, 4))")
+        haptics.playFingers(count)
+        waitForTouch()
+    }
+
+    private func waitForTouch() {
+        panelTimeout?.cancel()
+        panelTimeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.panelTime))
+            guard !Task.isCancelled else { return }
+            self?.closePanel()
+            self?.speaker.say("Panel palców zamknięty", always: true)
         }
     }
 
     // MARK: Nasłuch
 
-    /// Wołać także przy przejściu do tła i z powrotem, bo odczyty potrafią się wtedy urwać.
-    func restart() {
-        motion.stopDeviceMotionUpdates()
-        lastTimestamp = nil
-        let isWanted = !targets.isEmpty && !isSuspended
+    func becameActive() {
+        inBackground = false
+        restart()
+    }
+
+    func enteredBackground() {
+        inBackground = true
+        closePanel()
+        restart()
+    }
+
+    /// Odczyty potrafią się urwać przy przejściu do tła i z powrotem, więc zawsze zaczynają się od nowa.
+    private func restart() {
+        lockWatch?.cancel()
+        stopMotion()
+        let isWanted = !active.isEmpty && !isSuspended
+        // Czuwanie trzeba zacząć przy otwartej aplikacji, bo w tle iOS na to nie pozwala.
         if isWanted, worksInBackground { KeepAlive.add(.gestures) } else { KeepAlive.remove(.gestures) }
-        let isVisible = UIApplication.shared.applicationState != .background
-        guard isWanted, worksInBackground || isVisible, motion.isDeviceMotionAvailable else { return }
+        guard isWanted, worksInBackground || !inBackground, motion.isDeviceMotionAvailable else { return }
         recognizer = GestureRecognizer()
-        motion.deviceMotionUpdateInterval = 0.01
+        motion.deviceMotionUpdateInterval = inBackground ? 0.02 : 0.01
         motion.startDeviceMotionUpdates(to: .main) { [weak self] data, _ in
             guard let data else { return }
             let sample = MotionSample(data), timestamp = data.timestamp
             MainActor.assumeIsolated { self?.handle(sample, timestamp) }
+        }
+        if inBackground, scope == .afterLock { watchLock() }
+    }
+
+    private func stopMotion() {
+        motion.stopDeviceMotionUpdates()
+        lastTimestamp = nil
+    }
+
+    /// iOS nie mówi wprost, czy ekran zablokowano, czy otwarto inną aplikację. Zablokowany telefon po kilku
+    /// sekundach zabezpiecza pliki, a samo spojrzenie Face ID odblokowuje je tylko na chwilę.
+    private func watchLock() {
+        lockWatch = Task { [weak self] in
+            var unlocked = 0, limit = 16
+            while unlocked < limit {
+                try? await Task.sleep(for: .seconds(2))
+                if Task.isCancelled { return }
+                if UIApplication.shared.isProtectedDataAvailable { unlocked += 2 } else { unlocked = 0; limit = 30 }
+            }
+            self?.stopMotion()
+            KeepAlive.remove(.gestures)
         }
     }
 
@@ -127,11 +265,20 @@ final class GestureControl: ObservableObject {
         guard let lastTimestamp else { return }
         var sample = reading
         sample.dt = timestamp - lastTimestamp
+        sample.fingers = isPanelOpen ? fingers : 0
         for case .finished(let attempt) in recognizer.add(sample) {
-            guard case .recognized(let gesture) = attempt.outcome, let target = targets[gesture.id],
-                  !KeepAlive.recording, Date().timeIntervalSince(lastDone) > Self.pause else { continue }
-            lastDone = Date()
-            perform?(target)
+            guard case .recognized(let gesture) = attempt.outcome, !KeepAlive.recording,
+                  Date().timeIntervalSince(lastDone) > Self.pause else { continue }
+            if let target = active[gesture.id] {
+                lastDone = Date()
+                sounds.play("etap2")
+                if !inBackground { haptics.playReturn() }
+                perform?(target)
+            } else if isPanelOpen, gesture.fingers > 0 {
+                lastDone = Date()
+                speaker.say("Gest bez przypisania: \(Self.name(gesture.id))", always: true)
+            }
+            if isPanelOpen { waitForTouch() }
         }
     }
 }
@@ -140,6 +287,7 @@ final class GestureControl: ObservableObject {
 struct GestureRows: View {
     @ObservedObject private var control = GestureControl.shared
     let item: GestureTarget.Item
+    var title = "Gesty telefonu"
 
     var body: some View {
         Section {
@@ -151,9 +299,13 @@ struct GestureRows: View {
                 }
             }
         } header: {
-            Text("Gesty telefonu")
+            Text(title)
         } footer: {
-            Text("Na liście są tylko wolne gesty.")
+            switch item {
+            case .focused: Text("Dotyczą timera, który trwa, a gdy żaden nie trwa, tego, na którym ostatnio był fokus. Jeśli ostatnio był to stoper, dotyczą stopera.")
+            case .panel: Text("Na panelu wykonuje się gesty z jednym palcem lub kilkoma.")
+            default: Text("Na liście są tylko wolne gesty. Gesty z palcami wykonuje się na panelu palców, który otwiera: \(control.panelGesture).")
+            }
         }
     }
 }

@@ -37,6 +37,12 @@ final class TimerStore: ObservableObject {
         presets[index].name ?? (index == TimerPreset.dictated ? "Podyktowany timer" : "Timer \(presets[index].text)")
     }
 
+    func color(_ index: Int) -> TileColor { presets[index].color ?? TileColor.timers[index] }
+    var colors: [TileColor] { presets.indices.map(color) }
+
+    /// Pierwszy timer o takim czasie, od ekranu głównego.
+    func index(ofSeconds seconds: Int) -> Int? { presets.prefix(TimerPreset.dictated).firstIndex { $0.totalSeconds == seconds } }
+
     /// Pusta nazwa przywraca domyślną.
     func rename(_ page: Int, to name: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -8,6 +8,7 @@ struct Stopwatch: Codable, Equatable {
     }
 
     var name: String?
+    var color: TileColor?
     /// Czas sprzed ostatniego wznowienia, w sekundach.
     var elapsed = 0.0
     var started: Date?

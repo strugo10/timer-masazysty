@@ -47,7 +47,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             Nazwa ekranu jest na samej górze. Podwójne stuknięcie pozwala ją zmienić.
             # Jak uruchomić timer
             - Z VoiceOverem machnij na timerze do czynności Rozpocznij i stuknij dwukrotnie.
-            - Możesz też wybrać timer i stuknąć ekran dwa razy dwoma palcami. Ten sam gest wstrzymuje i wznawia.
+            - Na drugim i trzecim ekranie możesz ustawić fokus na timerze i stuknąć ekran dwa razy dwoma palcami. Ten sam gest wstrzymuje i wznawia.
             - Bez VoiceOvera przytrzymaj timer i wybierz Rozpocznij.
             Naraz działa jeden timer. Stopery działają niezależnie od niego.
             # Czynności trwającego timera
@@ -56,9 +56,10 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Zakończ: najpierw pyta.
             - Dodaj minutę.
             - Ustawienia timera.
-            Trwający timer ma ramkę i klepsydrę, a jego kolory zmieniają się na odwrotne od góry do dołu.
+            Trwający timer ma ramkę i klepsydrę, a jego kolory zmieniają się na odwrotne w miarę upływu czasu. Kierunek wybiera się w ustawieniach timera.
             # Dyktowanie
-            Stuknij Podyktuj timer i mów po sygnale. Koniec wypowiedzi aplikacja rozpozna sama.
+            Stuknij Podyktuj timer albo na pierwszym ekranie stuknij gdziekolwiek dwa razy dwoma palcami. Mów po sygnale. Koniec wypowiedzi aplikacja rozpozna sama.
+            Jeśli gotowy timer ma taki sam czas, uruchomi się on, razem ze swoimi ustawieniami.
             - Ustaw timer na 1 godzinę i 35 minut.
             - Półtorej godziny. Kwadrans. 90 sekund.
             - Alarm o 15:30: na koniec dzwoni alarm systemowy.
@@ -75,14 +76,14 @@ enum HelpPage: String, CaseIterable, Identifiable {
             Trzy stopery działają niezależnie od siebie, od timera i także po zamknięciu aplikacji.
             # Jak używać
             - Stuknięcie uruchamia lub zatrzymuje stoper.
-            - Stuknięcie ekranu dwa razy dwoma palcami robi to samo z ostatnio używanym stoperem.
+            - Stuknięcie ekranu dwa razy dwoma palcami robi to samo ze stoperem, na którym jest fokus.
             # Czynności
             - Międzyczas: zapisuje czas i go odczytuje, a stoper biegnie dalej.
             - Podaj czas.
             - Wyzeruj, a po pomyłce Cofnij wyzerowanie.
             - Ustawienia i międzyczasy.
             # Ustawienia
-            - Nazwa stopera.
+            - Nazwa i kolor stopera.
             - Podawaj czas głosem: na przykład co minutę, także na zablokowanym ekranie. Zużywa to więcej baterii.
             - Wibracja opaski: przy pełnych minutach taka sama jak w timerze, a poza nimi krótkie stuknięcie.
             - Gesty telefonu dla najważniejszych czynności.
@@ -96,6 +97,9 @@ enum HelpPage: String, CaseIterable, Identifiable {
             Machnięcie zmienia czas o 5 minut. Podwójne stuknięcie otwiera pokrętła z godzinami, minutami i sekundami.
             # Nazwa
             Nazwa jest nieobowiązkowa. VoiceOver czyta ją przed czasem.
+            # Kolor
+            Każdy timer i stoper ma inny kolor. Kolory zajęte przez inne przyciski wypadają z listy.
+            Gdy timer trwa, kolor zmienia się na odwrotny, na przykład biały na czarny, a czerwony na turkusowy. Postęp koloru idzie od góry do dołu albo od lewej do prawej, we wszystkich timerach tak samo.
             # Interwały
             Interwał to sygnał powtarzany w trakcie sesji, na przykład co 5 minut. Możesz ustawić trzy, każdy z innym dźwiękiem. Na liście są tylko wartości pasujące do czasu sesji i do pozostałych interwałów.
             # Znaczenie sygnałów
@@ -109,7 +113,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             # Nie wygaszaj ekranu
             Ekran zostaje włączony przez całą sesję. Zużywa to więcej baterii.
             # Gesty telefonu
-            Do każdej czynności można przypisać jeden ruch telefonu, bez dotykania ekranu. Na liście są tylko gesty, których nie używa nic innego. Całość widać na ekranie Gesty.
+            Do każdej czynności można przypisać jeden ruch telefonu, bez palców albo z palcami na panelu. Na liście są tylko gesty, których nie używa nic innego. Całość widać na ekranie Gesty.
             """
         case .clock: """
             # Do czego służy zegar
@@ -262,8 +266,18 @@ enum HelpPage: String, CaseIterable, Identifiable {
         case .gestures: """
             # Przypisane gesty
             Gesty przypisuje się w ustawieniach timera, stopera, zegara i dyktowania. Tu jest ich lista.
-            - Gesty także na zablokowanym ekranie: aplikacja czuwa stale, co zużywa baterię. Bez tego gesty działają tylko przy otwartej aplikacji.
-            - Dyktowanie zawsze wymaga otwartej aplikacji.
+            # Kiedy działają gesty bez palców
+            - Tylko przy otwartej aplikacji: najmniejsze zużycie baterii.
+            - Także po zablokowaniu: działają, jeśli w chwili zablokowania tiny timer był na wierzchu. Po przejściu do innej aplikacji wyłączają się po kilkunastu sekundach. Wymaga kodu blokady iPhone'a.
+            - Zawsze: działają także w innych aplikacjach.
+            Dyktowanie i gesty z palcami zawsze wymagają otwartej aplikacji. Nie zamykaj jej w przełączniku aplikacji.
+            # Gesty uniwersalne
+            Jeden gest dla wszystkich timerów i stoperów. Najpierw dotyczy timera, który trwa. Gdy żaden nie trwa, dotyczy tego, na którym ostatnio był fokus VoiceOvera, także po zablokowaniu. Jeśli ostatnio był to stoper, dotyczy stopera.
+            # Panel palców
+            Gesty z jednym palcem lub kilkoma wykonuje się na panelu, bo resztę ekranu obsługuje VoiceOver.
+            - Odchyl telefon w tył i wróć do pionu. Panel się otworzy, jeśli do jakiejś czynności jest przypisany gest z palcami.
+            - Połóż palce i wykonaj gest. Dźwięk mówi, ile palców widzi aplikacja.
+            - Panel zostaje otwarty do następnych gestów. Zamyka go potarcie dwoma palcami, przycisk Zamknij, ten sam ruch w tył albo minuta bez dotyku.
             # Diagnostyka
             Sprawdza, które gesty wykonywane telefonem zdarzają się same podczas zwykłego używania.
             # Jak używać

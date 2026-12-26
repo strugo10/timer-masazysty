@@ -473,6 +473,15 @@ egg.setTime(45)
 check(egg.text == "45 s" && egg.intervalOptions(0) == [0] && BandPlan.events(for: egg, band).map(\.second) == [45], "timer krótszy niż minuta")
 check(TimerPreset.all.count == TimerPreset.dictated + 1, "timery na wszystkich ekranach")
 
+// Kolory.
+for color in TileColor.allCases {
+    let text = [color.rgb, color.inverse].map { max(TileColor.contrast($0, [0, 0, 0]), TileColor.contrast($0, [1, 1, 1])) }
+    check(text.min()! >= 4.5 && TileColor.contrast(color.rgb, color.inverse) >= 3, "kontrast: \(color.name)")
+}
+let standard = TileColor.timers + TileColor.stopwatches
+check(Set(standard).count == standard.count && TileColor.timers.count == TimerPreset.all.count, "różne kolory na start")
+check(TileColor.free(own: .yellow, used: standard) == [.yellow, .white, .navy, .gray, .beige, .mint, .olive], "zajęte kolory wypadają z listy")
+
 // Stoper.
 var stopwatch = Stopwatch()
 stopwatch.start(at: evening)

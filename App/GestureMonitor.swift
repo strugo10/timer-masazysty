@@ -183,13 +183,16 @@ struct GestureMonitorView: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
+                ChoiceRow(title: "Kiedy działają gesty bez palców", options: GestureControl.Scope.allCases, selection: $control.scope) { $0.name }
                 if !control.list.isEmpty {
-                    Toggle("Gesty także na zablokowanym ekranie", isOn: $control.worksInBackground)
                     Button("Usuń wszystkie przypisania", role: .destructive) { control.clear() }
                 }
             } header: {
                 Text("Przypisane gesty")
             }
+            GestureRows(item: .focused, title: "Gesty uniwersalne")
+            GestureRows(item: .panel, title: "Panel palców")
+            Section { Button("Otwórz panel palców") { control.openPanel() } }
             Section {
                 Toggle("Diagnostyka mimowolnych gestów", isOn: Binding(
                     get: { monitor.isOn }, set: { $0 ? monitor.start() : monitor.stop() }))

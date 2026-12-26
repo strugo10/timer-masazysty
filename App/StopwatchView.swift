@@ -18,6 +18,8 @@ struct StopwatchPage: View {
 /// Stuknięcie uruchamia i zatrzymuje, a reszta jest w czynnościach albo pod przytrzymaniem.
 private struct StopwatchButton: View {
     @EnvironmentObject private var store: StopwatchStore
+    @EnvironmentObject private var commands: Commands
+    @AccessibilityFocusState private var isFocused: Bool
     let index: Int
     let settings: () -> Void
 
@@ -25,24 +27,18 @@ private struct StopwatchButton: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: watch.isRunning ? 0.1 : 3600)) { context in
-            let time = watch.time(at: max(context.date, .now)), colors = TileColors.all[index]
+            let time = watch.time(at: max(context.date, .now))
             Button { store.toggle(index) } label: {
-                VStack(spacing: 4) {
-                    Text(store.title(index)).font(.title3.bold()).lineLimit(1)
+                TimerTile(color: store.color(index), progress: nil, isActive: watch.isRunning) { VStack(spacing: 4) {
+                    Label(store.title(index), systemImage: "stopwatch").font(.title3.bold()).lineLimit(1)
                     Text(Stopwatch.text(time)).font(.system(size: 54, weight: .bold, design: .rounded)).monospacedDigit()
                         .minimumScaleFactor(0.4).lineLimit(1)
                     HStack {
-                        if watch.isRunning { Image(systemName: "stopwatch.fill") }
                         Text(watch.isRunning ? "Biegnie" : watch.isEmpty ? "Start" : "Zatrzymany")
                         if !watch.laps.isEmpty { Text("Międzyczasy: \(watch.laps.count)") }
                     }
                     .font(.title3.bold())
-                }
-                .foregroundStyle(colors.text)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(colors.background, in: RoundedRectangle(cornerRadius: 20))
-                .overlay { if watch.isRunning { ActiveBorder(color: colors.text) } }
-                .contentShape(RoundedRectangle(cornerRadius: 20))
+                } }
             }
             .buttonStyle(.plain)
             .contextMenu { actions }
@@ -53,6 +49,8 @@ private struct StopwatchButton: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { store.toggle(index) }
             .accessibilityActions { actions }
+            .accessibilityFocused($isFocused)
+            .onChange(of: isFocused) { if isFocused { commands.focused = .stopwatch(index) } }
         }
     }
 
@@ -83,6 +81,7 @@ struct StopwatchSettings: View {
         Form {
             Section {
                 NameField(title: "Nazwa", placeholder: "Stoper \(index + 1)", name: store.binding(index, \.name))
+                ColorRow(color: Binding(get: { store.color(index) }, set: { store.binding(index, \.color).wrappedValue = $0 }))
                 ChoiceRow(title: "Podawaj czas głosem", options: Stopwatch.everyOptions, selection: store.binding(index, \.every)) {
                     $0 == 0 ? "Nie" : $0 < 60 ? "Co \($0) sekund" : $0 == 60 ? "Co minutę" : "Co \($0 / 60) \($0 == 120 ? "minuty" : "minut")"
                 }

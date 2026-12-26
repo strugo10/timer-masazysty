@@ -12,6 +12,8 @@ final class Commands: ObservableObject {
     /// Timer, który ma zastąpić trwającą sesję.
     @Published var replacement: Pending?
     @Published var confirmsStop = false
+    /// Timer, stoper lub dyktowanie, na którym ostatnio był fokus VoiceOvera. Dotyczą go gesty uniwersalne.
+    var focused: GestureTarget.Item?
 
     let dictation = Dictation()
     private let store: TimerStore
@@ -38,7 +40,9 @@ final class Commands: ObservableObject {
         store.selected = pending.index
         Task {
             await session.start(pending.preset, index: pending.index)
-            if session.running != nil { say("Rozpoczęto, \(pending.preset.spoken)", after: 0.6) }
+            if session.running != nil {
+                say("Rozpoczęto, \(pending.preset.name.map { $0 + ", " } ?? "")\(pending.preset.spoken)", after: 0.6)
+            }
         }
     }
 
@@ -99,6 +103,8 @@ final class Commands: ObservableObject {
     }
 
     private func dictated(_ seconds: Int, isAlarm: Bool) {
+        // Gdy taki czas ma już gotowy timer, rusza on, razem ze swoimi ustawieniami.
+        if !isAlarm, let same = store.index(ofSeconds: seconds) { return start(same) }
         let index = TimerPreset.dictated
         store.presets[index].setTime(seconds)
         store.hasDictated = true
@@ -120,9 +126,36 @@ final class Commands: ObservableObject {
         case (.stopwatch(let index), .tell): stopwatches.tell(index)
         case (.stopwatch(let index), .reset): stopwatches.reset(index)
         case (.dictation, _): dictate()
+        case (.focused, let action): performFocused(action)
+        case (.panel, _): GestureControl.shared.togglePanel()
         case (.clock, .toggle): toggleClock()
         case (.clock, _): ClockEngine.shared.tellNow()
         default: break
+        }
+    }
+
+    /// Trwający timer ma pierwszeństwo, bo jest tylko jeden. Stoper tylko wtedy, gdy ostatnio był wskazany.
+    private func performFocused(_ action: GestureTarget.Action) {
+        if case .stopwatch(let index)? = focused {
+            switch action {
+            case .toggle: stopwatches.toggle(index)
+            case .stop: if stopwatches.watches[index].isRunning { stopwatches.toggle(index) } else { stopwatches.tell(index) }
+            case .lap: stopwatches.lap(index)
+            default: stopwatches.tell(index)
+            }
+            return
+        }
+        switch action {
+        case .toggle:
+            if let running = session.running { return toggle(running.index) }
+            switch focused {
+            case .timer(let index): start(index)
+            case .dictation: dictate()
+            default: start(store.selected)
+            }
+        case .stop: stop()
+        case .lap: stopwatches.lap(stopwatches.selected)
+        default: tellLeft()
         }
     }
 
@@ -138,6 +171,8 @@ final class Commands: ObservableObject {
         case .stopwatch(let index): stopwatches.title(index)
         case .dictation: "Dyktowanie"
         case .clock: "Zegar"
+        case .focused: "Wskazany timer lub stoper"
+        case .panel: "Panel palców"
         }
     }
 

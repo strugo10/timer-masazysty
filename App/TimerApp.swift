@@ -31,7 +31,7 @@ struct TimerApp: App {
                     if phase == .background {
                         gestureTest.enteredBackground()
                         GestureMonitor.shared.restart()
-                        GestureControl.shared.restart()
+                        GestureControl.shared.enteredBackground()
                     }
                     if phase == .active, old != .active {
                         session.appBecameActive()

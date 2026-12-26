@@ -127,7 +127,7 @@ final class MassageSession: NSObject, ObservableObject {
         if let end = running?.end, end <= Date() { clear() } else { watchForEnd() }
         ScreenAwake.set(.session, running?.end != nil && running?.preset.keepScreenOn == true)
         ClockEngine.shared.restart()
-        GestureControl.shared.restart()
+        GestureControl.shared.becameActive()
         // Połączenie musi być gotowe, zanim zacznie się sesja.
         if BandSettings.current.mode == .direct { BandLink.shared.connect() }
         // Po ponownym uruchomieniu aplikacji w trakcie sesji.

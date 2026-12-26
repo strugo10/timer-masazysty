@@ -19,6 +19,9 @@ final class StopwatchStore: ObservableObject {
 
     func title(_ index: Int) -> String { watches[index].name ?? "Stoper \(index + 1)" }
 
+    func color(_ index: Int) -> TileColor { watches[index].color ?? TileColor.stopwatches[index] }
+    var colors: [TileColor] { watches.indices.map(color) }
+
     func binding<Value>(_ index: Int, _ path: WritableKeyPath<Stopwatch, Value>) -> Binding<Value> {
         Binding(get: { self.watches[index][keyPath: path] }, set: { value in self.change(index) { $0[keyPath: path] = value } })
     }

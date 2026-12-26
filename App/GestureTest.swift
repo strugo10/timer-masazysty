@@ -330,7 +330,7 @@ struct GestureTestView: View {
             VStack(spacing: 0) {
                 list
                 if test.panelVisible {
-                    TouchPad { test.touched($0, nearTop: $1) }
+                    TouchPad(onChange: { test.touched($0, nearTop: $1) })
                         .frame(height: geometry.size.height / 2)
                         .background(Color(.tertiarySystemFill))
                         .overlay {
@@ -419,6 +419,8 @@ struct GestureTestView: View {
 /// Pole, które liczy palce. Przy włączonym VoiceOverze dotyk trafia prosto do aplikacji.
 struct TouchPad: UIViewRepresentable {
     let onChange: (_ fingers: Int, _ nearTop: Bool) -> Void
+    /// Potarcie dwoma palcami, którego VoiceOver na tym polu nie odbiera.
+    var onScrub: (() -> Void)?
 
     func makeUIView(context: Context) -> PadView {
         let view = PadView()
@@ -429,11 +431,13 @@ struct TouchPad: UIViewRepresentable {
         view.accessibilityTraits = .allowsDirectInteraction
         view.accessibilityDirectTouchOptions = .silentOnTouch
         view.onChange = onChange
+        view.onScrub = onScrub
         return view
     }
 
     func updateUIView(_ view: PadView, context: Context) {
         view.onChange = onChange
+        view.onScrub = onScrub
     }
 
     final class PadView: UIView {
@@ -441,7 +445,35 @@ struct TouchPad: UIViewRepresentable {
         private static let margin = 40.0
 
         var onChange: ((Int, Bool) -> Void)?
+        var onScrub: (() -> Void)?
         private var active: Set<UITouch> = []
+        /// Zmiany kierunku ruchu w poziomie; dwie oznaczają potarcie.
+        private static let scrubLength = 40.0
+        private var turns = 0, edge: Double?, isRight: Bool?
+
+        private func resetScrub() {
+            turns = 0
+            edge = nil
+            isRight = nil
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+            guard onScrub != nil, active.count == 2 else { return }
+            let x = active.map { $0.location(in: self).x }.reduce(0, +) / 2
+            guard let from = edge else { return edge = x }
+            if let right = isRight, right ? x > from : x < from {
+                // Dalej w tę samą stronę.
+                edge = x
+            } else if abs(x - from) >= Self.scrubLength {
+                if isRight != nil { turns += 1 }
+                isRight = x > from
+                edge = x
+                if turns >= 2 {
+                    resetScrub()
+                    onScrub?()
+                }
+            }
+        }
 
         private func report() {
             onChange?(active.count, active.contains { $0.location(in: self).y < Self.margin })
@@ -449,6 +481,7 @@ struct TouchPad: UIViewRepresentable {
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
             active.formUnion(touches)
+            resetScrub()
             report()
         }
 

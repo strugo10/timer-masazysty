@@ -1,0 +1,77 @@
+import Foundation
+
+/// Kolory przycisków. Każdy ma dużą różnicę jasności z tekstem i ze swoją inwersją, co sprawdzają testy.
+enum TileColor: String, CaseIterable, Codable {
+    case yellow, blue, maroon, orange, purple, turquoise, lime, brown, pink, green
+    case black, sky, red, white, navy, gray, beige, mint, olive
+
+    var name: String {
+        switch self {
+        case .yellow: "Żółty"
+        case .blue: "Niebieski"
+        case .maroon: "Bordowy"
+        case .orange: "Pomarańczowy"
+        case .purple: "Fioletowy"
+        case .turquoise: "Turkusowy"
+        case .lime: "Limonkowy"
+        case .brown: "Brązowy"
+        case .pink: "Różowy"
+        case .green: "Ciemnozielony"
+        case .black: "Czarny"
+        case .sky: "Błękitny"
+        case .red: "Czerwony"
+        case .white: "Biały"
+        case .navy: "Granatowy"
+        case .gray: "Ciemnoszary"
+        case .beige: "Beżowy"
+        case .mint: "Miętowy"
+        case .olive: "Oliwkowy"
+        }
+    }
+
+    /// Czerwony, zielony i niebieski od 0 do 1.
+    var rgb: [Double] {
+        switch self {
+        case .yellow: [1, 0.83, 0]
+        case .blue: [0.04, 0.31, 0.7]
+        case .maroon: [0.5, 0, 0.16]
+        case .orange: [1, 0.65, 0.2]
+        case .purple: [0.36, 0.1, 0.6]
+        case .turquoise: [0.2, 0.95, 0.95]
+        case .lime: [0.7, 1, 0.1]
+        case .brown: [0.36, 0.2, 0.07]
+        case .pink: [1, 0.6, 0.8]
+        case .green: [0, 0.36, 0.2]
+        case .black: [0, 0, 0]
+        case .sky: [0.6, 0.85, 1]
+        case .red: [0.8, 0, 0]
+        case .white: [1, 1, 1]
+        case .navy: [0, 0.05, 0.3]
+        case .gray: [0.25, 0.25, 0.25]
+        case .beige: [0.95, 0.87, 0.7]
+        case .mint: [0.6, 1, 0.75]
+        case .olive: [0.3, 0.33, 0]
+        }
+    }
+
+    var inverse: [Double] { rgb.map { 1 - $0 } }
+
+    /// Kolejno: trzy ekrany timerów i timer dyktowany.
+    static let timers: [TileColor] = [.yellow, .blue, .maroon, .orange, .purple, .turquoise, .lime, .brown, .pink, .green]
+    static let stopwatches: [TileColor] = [.black, .sky, .red]
+
+    /// Kolory do wyboru: własny i te, których nie ma żaden inny przycisk.
+    static func free(own: TileColor, used: [TileColor]) -> [TileColor] { allCases.filter { $0 == own || !used.contains($0) } }
+
+    static func luminance(_ rgb: [Double]) -> Double {
+        zip([0.2126, 0.7152, 0.0722], rgb).map { $0 * ($1 <= 0.04045 ? $1 / 12.92 : pow(($1 + 0.055) / 1.055, 2.4)) }.reduce(0, +)
+    }
+
+    static func contrast(_ a: [Double], _ b: [Double]) -> Double {
+        let first = luminance(a), second = luminance(b)
+        return (max(first, second) + 0.05) / (min(first, second) + 0.05)
+    }
+
+    /// Czy na tym tle lepiej widać czarny tekst niż biały.
+    static func needsBlackText(on rgb: [Double]) -> Bool { contrast(rgb, [0, 0, 0]) >= contrast(rgb, [1, 1, 1]) }
+}

@@ -34,6 +34,7 @@ struct TimerPreset: Codable, Equatable {
     /// Sekundy ponad pełne minuty i nazwa; pola dodane później są opcjonalne, żeby odczytać starszy zapis.
     var extraSeconds: Int?
     var name: String?
+    var color: TileColor?
     var intervals = [Interval(minutes: 10), Interval(), Interval()]
     var system = SignalSystem.elapsed
     /// Zero oznacza brak finiszu.

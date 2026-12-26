@@ -12,6 +12,7 @@ struct ContentView: View {
     @State private var route: Route?
     @State private var newName: String?
     @State private var speaker = Speaker()
+    @ObservedObject private var gestures = GestureControl.shared
 
     enum Route: Hashable {
         case timer(Int), stopwatch(Int), clock, band, advanced, measure, gestures, gestureTest
@@ -60,6 +61,8 @@ struct ContentView: View {
         }
         .accessibilityAction(.magicTap) { magicTap() }
         .accessibilityAction(.escape) { page = 0 }
+        .fullScreenCover(isPresented: Binding(get: { gestures.isPanelOpen }, set: { if !$0 { gestures.closePanel() } })) { FingerPanel() }
+        .task { if ProcessInfo.processInfo.arguments.contains("-panel") { gestures.openPanel() } }
         .alert("Nazwa ekranu", isPresented: Binding(get: { newName != nil }, set: { if !$0 { newName = nil } })) {
             TextField("Nazwa", text: Binding(get: { newName ?? "" }, set: { newName = $0 }))
             Button("Zapisz") { store.rename(page, to: newName ?? "") }
@@ -91,10 +94,17 @@ struct ContentView: View {
         }
     }
 
-    /// Trwający timer ma pierwszeństwo na ekranach timerów, a na ekranie stoperów ostatnio używany stoper.
+    /// Na ekranie głównym zawsze dyktowanie, a dalej wskazany timer lub stoper.
     private func magicTap() {
-        if page == TimerStore.stopwatchPage { return stopwatches.toggle(stopwatches.selected) }
-        commands.toggle(session.running?.index ?? store.selected)
+        switch page {
+        case 0: commands.dictate()
+        case TimerStore.stopwatchPage:
+            if case .stopwatch(let index)? = commands.focused { stopwatches.toggle(index) } else { stopwatches.toggle(stopwatches.selected) }
+        default:
+            if let running = session.running { return commands.toggle(running.index) }
+            if case .timer(let index)? = commands.focused, index / TimerPreset.count == page { return commands.start(index) }
+            commands.start(store.selected)
+        }
     }
 
     private func pageChanged(_ page: Int) {
@@ -147,67 +157,6 @@ private struct TimerNotices: View {
     }
 }
 
-/// Kolory różnią się też jasnością, więc odróżni je osoba niewidząca barw.
-struct TileColors {
-    let background: Color
-    let text: Color
-
-    static let all = [
-        TileColors(background: Color(red: 1, green: 0.83, blue: 0), text: .black),
-        TileColors(background: Color(red: 0.04, green: 0.31, blue: 0.7), text: .white),
-        TileColors(background: Color(red: 0.62, green: 0, blue: 0.2), text: .white)
-    ]
-    static let dictation = TileColors(background: Color(red: 0, green: 0.36, blue: 0.2), text: .white)
-}
-
-struct ActiveBorder: View {
-    let color: Color
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 20).strokeBorder(Color.primary, lineWidth: 4)
-            RoundedRectangle(cornerRadius: 16).inset(by: 4).strokeBorder(color, lineWidth: 3)
-        }
-    }
-}
-
-/// Kafelek, który z upływem czasu od góry do dołu zmienia kolory na odwrotne.
-struct TimerTile<Content: View>: View {
-    let colors: TileColors
-    /// Jaka część czasu minęła. Brak oznacza, że timer nie trwa.
-    let progress: Double?
-    var isSelected = false
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        ZStack {
-            layer(colors.background, colors.text)
-            if let progress {
-                layer(colors.text, colors.background)
-                    .mask(alignment: .top) {
-                        GeometryReader { area in Rectangle().frame(height: area.size.height * min(1, max(0, progress))) }
-                    }
-            }
-        }
-        .overlay {
-            if progress != nil {
-                ActiveBorder(color: colors.background)
-            } else if isSelected {
-                RoundedRectangle(cornerRadius: 20).inset(by: 5).strokeBorder(colors.text, lineWidth: 5)
-            }
-        }
-        .contentShape(RoundedRectangle(cornerRadius: 20))
-    }
-
-    private func layer(_ background: Color, _ text: Color) -> some View {
-        content()
-            .padding(8)
-            .foregroundStyle(text)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(background, in: RoundedRectangle(cornerRadius: 20))
-    }
-}
-
 /// Przycisk timera. Stuknięcie wybiera, a przytrzymanie lub czynności VoiceOvera dają resztę.
 struct TimerButton: View {
     @EnvironmentObject private var store: TimerStore
@@ -217,6 +166,7 @@ struct TimerButton: View {
     /// Trzy w rzędzie na ekranie głównym.
     let isSmall: Bool
     let open: (ContentView.Route) -> Void
+    @AccessibilityFocusState private var isFocused: Bool
 
     private var preset: TimerPreset { store.presets[index] }
     private var isSelected: Bool { store.isSelected(index) }
@@ -226,7 +176,7 @@ struct TimerButton: View {
         TimelineView(.periodic(from: .now, by: running?.isPaused == false ? 1 : 3600)) { context in
             let now = max(context.date, .now), left = running?.left(at: now)
             Button(action: select) {
-                TimerTile(colors: TileColors.all[index % TimerPreset.count], progress: running?.progress(at: now), isSelected: isSelected) {
+                TimerTile(color: store.color(index), progress: running?.progress(at: now), isSelected: isSelected) {
                     VStack(spacing: 4) {
                         if let name = preset.name { Text(name).font(isSmall ? .headline : .title3.bold()).lineLimit(isSmall ? 2 : 1) }
                         Text(left.map(countdown) ?? preset.text)
@@ -251,6 +201,8 @@ struct TimerButton: View {
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { select() }
             .accessibilityActions { actions }
+            .accessibilityFocused($isFocused)
+            .onChange(of: isFocused) { if isFocused { commands.focused = .timer(index) } }
         }
     }
 
@@ -269,7 +221,10 @@ struct TimerButton: View {
         Button("Ustawienia timera") { open(.timer(index)) }
     }
 
-    private func select() { store.selected = index }
+    private func select() {
+        store.selected = index
+        commands.focused = .timer(index)
+    }
 }
 
 /// Czynności trwającego timera.
@@ -334,6 +289,7 @@ private struct DictationButton: View {
     @EnvironmentObject private var commands: Commands
     @EnvironmentObject private var dictation: Dictation
     let open: (ContentView.Route) -> Void
+    @AccessibilityFocusState private var isFocused: Bool
 
     private var preset: TimerPreset { store.presets[TimerPreset.dictated] }
     private var running: RunningSession? { session.running?.index == TimerPreset.dictated ? session.running : nil }
@@ -342,7 +298,7 @@ private struct DictationButton: View {
         TimelineView(.periodic(from: .now, by: running?.isPaused == false ? 1 : 3600)) { context in
             let now = max(context.date, .now)
             Button(action: tap) {
-                TimerTile(colors: TileColors.dictation, progress: running?.progress(at: now)) {
+                TimerTile(color: store.color(TimerPreset.dictated), progress: running?.progress(at: now)) {
                     VStack(spacing: 4) {
                         if dictation.isListening {
                             Label("Słucham", systemImage: "waveform").font(.title2.bold())
@@ -366,6 +322,8 @@ private struct DictationButton: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { tap() }
             .accessibilityActions { actions }
+            .accessibilityFocused($isFocused)
+            .onChange(of: isFocused) { if isFocused { commands.focused = .dictation } }
         }
     }
 

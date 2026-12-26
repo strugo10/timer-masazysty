@@ -6,6 +6,7 @@ struct SettingsPage: View {
     @EnvironmentObject private var session: MassageSession
     let index: Int
     @State private var choosingTime = false
+    @AppStorage(ProgressDirection.key) private var direction = ProgressDirection.down
 
     private static let names = ["pierwszy", "drugi", "trzeci"]
     private static let namesOf = ["pierwszego", "drugiego", "trzeciego"]
@@ -22,6 +23,8 @@ struct SettingsPage: View {
                     NameField(title: "Nazwa", placeholder: "Bez nazwy", name: binding(\.name))
                 }
                 time
+                ColorRow(color: Binding(get: { store.color(index) }, set: { store.presets[index].color = $0 }))
+                ChoiceRow(title: "Postęp koloru we wszystkich timerach", options: ProgressDirection.allCases, selection: $direction) { $0.name }
                 ForEach(0..<3) { interval($0) }
                 ChoiceRow(title: "Znaczenie sygnałów", options: SignalSystem.allCases, selection: binding(\.system),
                           hint: preset.system.explanation) { $0.name }
