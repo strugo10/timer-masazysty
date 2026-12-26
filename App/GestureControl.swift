@@ -98,6 +98,9 @@ final class GestureControl: ObservableObject {
     private var inBackground = false
     private var lockWatch: Task<Void, Never>?
     private var panelTimeout: Task<Void, Never>?
+    /// Osobne okno, żeby panel otwierał się nad każdym ekranem, także nad pomocą i oknami wyboru.
+    private var panelWindow: UIWindow?
+    private weak var previousWindow: UIWindow?
 
     private init() {
         let defaults = UserDefaults.standard
@@ -159,12 +162,6 @@ final class GestureControl: ObservableObject {
         }
     }
 
-    /// Panel otwiera się gestem tylko wtedy, gdy jest po co.
-    private var active: [String: GestureTarget] {
-        let needsPanel = isPanelOpen || targets.contains { (Self.gesture($0.key)?.fingers ?? 0) > 0 }
-        return needsPanel ? targets : targets.filter { $0.value.item != .panel }
-    }
-
     /// W tle nie ma dotyku, więc liczą się tylko gesty bez palców.
     private var worksInBackground: Bool {
         scope != .open && targets.contains { $0.value.item != .panel && Self.gesture($0.key)?.fingers == 0 }
@@ -175,7 +172,17 @@ final class GestureControl: ObservableObject {
     func togglePanel() { if isPanelOpen { closePanel() } else { openPanel() } }
 
     func openPanel() {
-        guard !isPanelOpen, !inBackground else { return }
+        guard !isPanelOpen, !inBackground,
+              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState != .background })
+        else { return }
+        previousWindow = scene.keyWindow
+        let window = UIWindow(windowScene: scene), host = UIHostingController(rootView: FingerPanel())
+        host.view.accessibilityViewIsModal = true
+        window.windowLevel = .alert + 1
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        panelWindow = window
+        UIAccessibility.post(notification: .screenChanged, argument: nil)
         isPanelOpen = true
         fingers = 0
         sounds.play("panelWlaczony")
@@ -188,6 +195,10 @@ final class GestureControl: ObservableObject {
         guard isPanelOpen else { return }
         isPanelOpen = false
         fingers = 0
+        panelWindow?.isHidden = true
+        panelWindow = nil
+        previousWindow?.makeKey()
+        UIAccessibility.post(notification: .screenChanged, argument: nil)
         panelTimeout?.cancel()
         speaker.stop()
         sounds.play("panelWylaczony")
@@ -230,7 +241,7 @@ final class GestureControl: ObservableObject {
     private func restart() {
         lockWatch?.cancel()
         stopMotion()
-        let isWanted = !active.isEmpty && !isSuspended
+        let isWanted = !targets.isEmpty && !isSuspended
         // Czuwanie trzeba zacząć przy otwartej aplikacji, bo w tle iOS na to nie pozwala.
         if isWanted, worksInBackground { KeepAlive.add(.gestures) } else { KeepAlive.remove(.gestures) }
         guard isWanted, worksInBackground || !inBackground, motion.isDeviceMotionAvailable else { return }
@@ -273,7 +284,7 @@ final class GestureControl: ObservableObject {
         for case .finished(let attempt) in recognizer.add(sample) {
             guard case .recognized(let gesture) = attempt.outcome, !KeepAlive.recording,
                   Date().timeIntervalSince(lastDone) > Self.pause else { continue }
-            if let target = active[gesture.id] {
+            if let target = targets[gesture.id] {
                 lastDone = Date()
                 sounds.play("etap2")
                 if !inBackground { haptics.playReturn() }

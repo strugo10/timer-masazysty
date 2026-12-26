@@ -482,6 +482,10 @@ let standard = TileColor.timers + TileColor.stopwatches
 check(Set(standard).count == standard.count && TileColor.timers.count == TimerPreset.all.count, "różne kolory na start")
 check(TileColor.free(own: .yellow, used: standard) == [.yellow, .white, .navy, .gray, .beige, .mint, .olive], "zajęte kolory wypadają z listy")
 
+// Wygląd.
+check((0..<TimerPreset.all.count).map(TileStyle.standard) == [.ring, .hourglass, .candle] + Array(repeating: .block, count: 7), "wygląd na start")
+check(TileStyle.sand(0) == (1, 0) && TileStyle.sand(1) == (0, 1) && TileStyle.sand(0.5).top > TileStyle.sand(0.5).bottom, "piasek w klepsydrze")
+
 // Stoper.
 var stopwatch = Stopwatch()
 stopwatch.start(at: evening)

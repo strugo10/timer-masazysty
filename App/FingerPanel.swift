@@ -25,6 +25,7 @@ struct FingerPanel: View {
                 }
                 .ignoresSafeArea(edges: .bottom)
         }
+        .background(Color(.systemBackground))
         .defersSystemGestures(on: .all)
         .accessibilityAction(.escape) { control.closePanel() }
     }

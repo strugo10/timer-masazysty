@@ -12,7 +12,6 @@ struct ContentView: View {
     @State private var route: Route?
     @State private var newName: String?
     @State private var speaker = Speaker()
-    @ObservedObject private var gestures = GestureControl.shared
 
     enum Route: Hashable {
         case timer(Int), stopwatch(Int), clock, band, advanced, measure, gestures, gestureTest
@@ -61,8 +60,7 @@ struct ContentView: View {
         }
         .accessibilityAction(.magicTap) { magicTap() }
         .accessibilityAction(.escape) { page = 0 }
-        .fullScreenCover(isPresented: Binding(get: { gestures.isPanelOpen }, set: { if !$0 { gestures.closePanel() } })) { FingerPanel() }
-        .task { if ProcessInfo.processInfo.arguments.contains("-panel") { gestures.openPanel() } }
+        .task { if ProcessInfo.processInfo.arguments.contains("-panel") { GestureControl.shared.openPanel() } }
         .alert("Nazwa ekranu", isPresented: Binding(get: { newName != nil }, set: { if !$0 { newName = nil } })) {
             TextField("Nazwa", text: Binding(get: { newName ?? "" }, set: { newName = $0 }))
             Button("Zapisz") { store.rename(page, to: newName ?? "") }
@@ -113,33 +111,50 @@ struct ContentView: View {
     }
 }
 
-/// Trzy timery w rzędzie, zegar i dyktowanie.
+/// Trzy timery w rzędzie, zegar i dyktowanie. Trwający timer, także z innego ekranu, zajmuje środek.
 struct MainPage: View {
+    @EnvironmentObject private var session: MassageSession
     let open: (ContentView.Route) -> Void
 
     var body: some View {
+        let running = session.running?.index
         VStack(spacing: 12) {
             TimerNotices()
             HStack(spacing: 8) {
-                ForEach(0..<TimerPreset.count, id: \.self) { TimerButton(index: $0, isSmall: true, open: open) }
+                ForEach((0..<TimerPreset.count).filter { $0 != running }, id: \.self) { TimerButton(index: $0, size: .small, open: open) }
+                if running != nil { ClockButton(isSmall: true, open: open) }
             }
-            .frame(maxHeight: 170)
-            ClockButton(open: open)
-            DictationButton(open: open).frame(maxHeight: 120)
+            .frame(maxHeight: running == nil ? 170 : 120)
+            if let running {
+                TimerButton(index: running, size: .hero, open: open)
+            } else {
+                ClockButton(isSmall: false, open: open)
+            }
+            DictationButton(open: open).frame(maxHeight: running == nil ? 120 : 80)
         }
         .padding()
     }
 }
 
-/// Dodatkowy zestaw trzech timerów.
+/// Dodatkowy zestaw trzech timerów. Trwający jest duży, a dwa pozostałe małe nad nim.
 struct TimersPage: View {
+    @EnvironmentObject private var session: MassageSession
     let page: Int
     let open: (ContentView.Route) -> Void
 
     var body: some View {
+        let all = (0..<TimerPreset.count).map { page * TimerPreset.count + $0 }
         VStack(spacing: 12) {
             TimerNotices()
-            ForEach(0..<TimerPreset.count, id: \.self) { TimerButton(index: page * TimerPreset.count + $0, isSmall: false, open: open) }
+            if let running = session.running?.index, all.contains(running) {
+                HStack(spacing: 8) {
+                    ForEach(all.filter { $0 != running }, id: \.self) { TimerButton(index: $0, size: .small, open: open) }
+                }
+                .frame(maxHeight: 130)
+                TimerButton(index: running, size: .hero, open: open)
+            } else {
+                ForEach(all, id: \.self) { TimerButton(index: $0, size: .large, open: open) }
+            }
         }
         .padding()
     }
@@ -157,52 +172,71 @@ private struct TimerNotices: View {
     }
 }
 
-/// Przycisk timera. Stuknięcie wybiera, a przytrzymanie lub czynności VoiceOvera dają resztę.
+/// Przycisk timera. Stuknięcie wybiera, a trwający timer wstrzymuje i wznawia. Resztę dają przytrzymanie i czynności VoiceOvera.
 struct TimerButton: View {
+    /// Trzy w rzędzie, trzy na cały ekran albo jeden trwający na środku.
+    enum Size { case small, large, hero }
+
     @EnvironmentObject private var store: TimerStore
     @EnvironmentObject private var session: MassageSession
     @EnvironmentObject private var commands: Commands
     let index: Int
-    /// Trzy w rzędzie na ekranie głównym.
-    let isSmall: Bool
+    let size: Size
     let open: (ContentView.Route) -> Void
     @AccessibilityFocusState private var isFocused: Bool
 
     private var preset: TimerPreset { store.presets[index] }
     private var isSelected: Bool { store.isSelected(index) }
     private var running: RunningSession? { session.running?.index == index ? session.running : nil }
+    /// Duży timer może trwać dłużej, niż mówią ustawienia, bo dodano mu minuty.
+    private var shown: TimerPreset { running?.preset ?? preset }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: running?.isPaused == false ? 1 : 3600)) { context in
-            let now = max(context.date, .now), left = running?.left(at: now)
-            Button(action: select) {
-                TimerTile(color: store.color(index), progress: running?.progress(at: now), isSelected: isSelected) {
-                    VStack(spacing: 4) {
-                        if let name = preset.name { Text(name).font(isSmall ? .headline : .title3.bold()).lineLimit(isSmall ? 2 : 1) }
-                        Text(left.map(countdown) ?? preset.text)
-                            .font(.system(size: isSmall ? 34 : 54, weight: .bold, design: .rounded))
-                            .monospacedDigit()
-                            .multilineTextAlignment(.center)
-                            .minimumScaleFactor(0.4)
-                            .lineLimit(isSmall && left == nil ? 2 : 1)
-                        if let running {
-                            Image(systemName: running.isPaused ? "pause.fill" : "hourglass").font(.title2.bold())
-                        } else if isSelected {
-                            Image(systemName: "checkmark.circle.fill").font(.title2)
-                        }
-                    }
+            let now = max(context.date, .now)
+            Button(action: tap) {
+                TimerFace(style: store.style(index), color: store.color(index), progress: running?.progress(at: now), isSelected: isSelected,
+                          direction: index == TimerPreset.dictated ? .right : nil) {
+                    face(running?.left(at: now))
                 }
             }
             .buttonStyle(.plain)
             .contextMenu { actions }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(preset.name.map { "\($0), \(preset.spoken)" } ?? preset.spoken)
+            .accessibilityLabel(preset.name.map { "\($0), \(shown.spoken)" } ?? shown.spoken)
             .accessibilityValue(running?.status(at: now) ?? "")
+            .accessibilityHint(running.map { "Stuknij dwukrotnie, aby \($0.isPaused ? "wznowić" : "wstrzymać")" } ?? "")
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-            .accessibilityAction { select() }
+            .accessibilityAction { tap() }
             .accessibilityActions { actions }
             .accessibilityFocused($isFocused)
             .onChange(of: isFocused) { if isFocused { commands.focused = .timer(index) } }
+        }
+        .task {
+            // Po starcie przycisk zmienia miejsce, więc fokus idzie za nim.
+            guard size == .hero, commands.focused == .timer(index) || commands.focused == .dictation && index == TimerPreset.dictated else { return }
+            try? await Task.sleep(for: .milliseconds(400))
+            isFocused = true
+        }
+    }
+
+    private func face(_ left: Int?) -> some View {
+        let isRing = store.style(index) == .ring
+        return VStack(spacing: size == .hero ? 8 : 2) {
+            if let name = preset.name {
+                Text(name).font(size == .small ? .headline : .title2.bold()).lineLimit(size == .small ? 1 : 2).minimumScaleFactor(0.6)
+            }
+            Text(left.map(countdown) ?? preset.text)
+                .font(.system(size: size == .hero ? 84 : size == .large ? 54 : 34, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.3)
+                .lineLimit(size != .hero && left == nil && (isRing || size == .small && store.style(index) == .block) ? 2 : 1)
+            if let running {
+                Image(systemName: running.isPaused ? "pause.fill" : "hourglass").font(size == .hero ? .largeTitle.bold() : .title2.bold())
+            } else if isSelected, store.style(index) == .block {
+                Image(systemName: "checkmark.circle.fill").font(.title2)
+            }
         }
     }
 
@@ -220,6 +254,8 @@ struct TimerButton: View {
         }
         Button("Ustawienia timera") { open(.timer(index)) }
     }
+
+    private func tap() { if running == nil { select() } else { commands.toggle(index) } }
 
     private func select() {
         store.selected = index
@@ -243,6 +279,8 @@ private struct RunningActions: View {
 private struct ClockButton: View {
     @EnvironmentObject private var commands: Commands
     @ObservedObject private var clock = ClockEngine.shared
+    /// Obok trwającego timera zostaje tylko mała tarcza.
+    let isSmall: Bool
     let open: (ContentView.Route) -> Void
 
     var body: some View {
@@ -251,8 +289,10 @@ private struct ClockButton: View {
             Button { commands.toggleClock() } label: {
                 VStack(spacing: 6) {
                     ClockFaceView(face: clock.settings.face ?? .analog, date: max(context.date, .now))
-                    Label(clock.settings.isOn ? "Zapowiedzi włączone" : "Zapowiedzi wyłączone",
-                          systemImage: clock.settings.isOn ? "bell.fill" : "bell.slash").font(.headline)
+                    if !isSmall {
+                        Label(clock.settings.isOn ? "Zapowiedzi włączone" : "Zapowiedzi wyłączone",
+                              systemImage: clock.settings.isOn ? "bell.fill" : "bell.slash").font(.headline)
+                    }
                 }
                 .foregroundStyle(Color.primary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -282,7 +322,7 @@ private struct ClockButton: View {
     }
 }
 
-/// Dyktuje nowy timer, a gdy podyktowany trwa, pokazuje jego czas.
+/// Dyktuje nowy timer albo polecenie. Podyktowany timer pokazuje się na środku ekranu jako pasek postępu.
 private struct DictationButton: View {
     @EnvironmentObject private var store: TimerStore
     @EnvironmentObject private var session: MassageSession
@@ -292,50 +332,38 @@ private struct DictationButton: View {
     @AccessibilityFocusState private var isFocused: Bool
 
     private var preset: TimerPreset { store.presets[TimerPreset.dictated] }
-    private var running: RunningSession? { session.running?.index == TimerPreset.dictated ? session.running : nil }
+    private var title: String { session.running == nil ? "Podyktuj timer" : "Podyktuj polecenie" }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: running?.isPaused == false ? 1 : 3600)) { context in
-            let now = max(context.date, .now)
-            Button(action: tap) {
-                TimerTile(color: store.color(TimerPreset.dictated), progress: running?.progress(at: now)) {
-                    VStack(spacing: 4) {
-                        if dictation.isListening {
-                            Label("Słucham", systemImage: "waveform").font(.title2.bold())
-                            Text(dictation.text).lineLimit(2)
-                        } else if let running {
-                            Text(countdown(running.left(at: now))).font(.system(size: 44, weight: .bold, design: .rounded)).monospacedDigit()
-                            Image(systemName: running.isPaused ? "pause.fill" : "hourglass").font(.title2.bold())
-                        } else {
-                            Label("Podyktuj timer", systemImage: "mic.fill").font(.title2.bold())
-                            if store.hasDictated { Text("Ostatni: \(preset.text)") }
-                        }
+        Button { commands.dictate() } label: {
+            TimerTile(color: store.color(TimerPreset.dictated), progress: nil, isActive: dictation.isListening) {
+                VStack(spacing: 4) {
+                    if dictation.isListening {
+                        Label("Słucham", systemImage: "waveform").font(.title2.bold())
+                        Text(dictation.text).lineLimit(2)
+                    } else {
+                        Label(title, systemImage: "mic.fill").font(.title2.bold())
+                        if store.hasDictated, session.running == nil { Text("Ostatni: \(preset.text)") }
                     }
                 }
             }
-            .buttonStyle(.plain)
-            .contextMenu { actions }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(running == nil ? "Podyktuj timer" : "Podyktowany timer, \(preset.spoken)")
-            .accessibilityValue(running?.status(at: now) ?? (store.hasDictated ? "ostatni: \(preset.spoken)" : ""))
-            .accessibilityHint(running == nil ? "Po sygnale powiedz na przykład: ustaw timer na 1 godzinę i 35 minut" : "Stuknij dwukrotnie, aby usłyszeć pozostały czas")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { tap() }
-            .accessibilityActions { actions }
-            .accessibilityFocused($isFocused)
-            .onChange(of: isFocused) { if isFocused { commands.focused = .dictation } }
         }
-    }
-
-    private func tap() {
-        if running == nil || dictation.isListening { commands.dictate() } else { commands.tellLeft() }
+        .buttonStyle(.plain)
+        .contextMenu { actions }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(store.hasDictated && session.running == nil ? "ostatni: \(preset.spoken)" : "")
+        .accessibilityHint(session.running == nil ? "Po sygnale powiedz na przykład: ustaw timer na 1 godzinę i 35 minut"
+                           : "Po sygnale powiedz na przykład: wstrzymaj albo dodaj 5 minut")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { commands.dictate() }
+        .accessibilityActions { actions }
+        .accessibilityFocused($isFocused)
+        .onChange(of: isFocused) { if isFocused { commands.focused = .dictation } }
     }
 
     @ViewBuilder private var actions: some View {
-        if let running {
-            RunningActions(running: running)
-            Button("Podyktuj polecenie") { commands.dictate() }
-        } else if store.hasDictated {
+        if store.hasDictated, session.running?.index != TimerPreset.dictated {
             Button("Rozpocznij ponownie, \(preset.text)") { commands.start(TimerPreset.dictated) }
         }
         Button("Ustawienia dyktowanego timera") { open(.timer(TimerPreset.dictated)) }

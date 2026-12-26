@@ -38,6 +38,7 @@ final class TimerStore: ObservableObject {
     }
 
     func color(_ index: Int) -> TileColor { presets[index].color ?? TileColor.timers[index] }
+    func style(_ index: Int) -> TileStyle { presets[index].style ?? TileStyle.standard(index) }
     var colors: [TileColor] { presets.indices.map(color) }
 
     /// Pierwszy timer o takim czasie, od ekranu głównego.

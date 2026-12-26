@@ -56,7 +56,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Zakończ: najpierw pyta.
             - Dodaj minutę.
             - Ustawienia timera.
-            Trwający timer ma ramkę i klepsydrę, a jego kolory zmieniają się na odwrotne w miarę upływu czasu. Kierunek wybiera się w ustawieniach timera.
+            Trwający timer jest na środku ekranu i zajmuje jego większą część. Na pierwszym ekranie widać tak każdy timer, także uruchomiony na innym. Stuknięcie wstrzymuje go i wznawia.
             # Dyktowanie
             Stuknij Podyktuj timer albo na pierwszym ekranie stuknij gdziekolwiek dwa razy dwoma palcami. Mów po sygnale. Koniec wypowiedzi aplikacja rozpozna sama.
             Jeśli gotowy timer ma taki sam czas, uruchomi się on, razem ze swoimi ustawieniami.
@@ -64,7 +64,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Półtorej godziny. Kwadrans. 90 sekund.
             - Alarm o 15:30: na koniec dzwoni alarm systemowy.
             - Dodaj 5 minut, wstrzymaj, wznów, zatrzymaj, ile zostało, która godzina.
-            Dźwięk końca i gesty podyktowanego timera zmienia się czynnością Ustawienia dyktowanego timera. Rozpoznawanie mowy zapewnia Apple. Jeśli iPhone nie ma polskiego na urządzeniu, nagranie trafia na serwery Apple i potrzebny jest internet.
+            Podyktowany timer jest paskiem, który wypełnia się od lewej do prawej. Dźwięk końca, wygląd i gesty podyktowanego timera zmienia się czynnością Ustawienia dyktowanego timera. Rozpoznawanie mowy zapewnia Apple. Jeśli iPhone nie ma polskiego na urządzeniu, nagranie trafia na serwery Apple i potrzebny jest internet.
             # Zegar
             Stuknięcie włącza lub wyłącza zapowiedzi godzin. W czynnościach są Podaj godzinę, Zmień tarczę i Ustawienia zegara.
             # Przyciski na górze
@@ -99,7 +99,13 @@ enum HelpPage: String, CaseIterable, Identifiable {
             Nazwa jest nieobowiązkowa. VoiceOver czyta ją przed czasem.
             # Kolor
             Każdy timer i stoper ma inny kolor. Kolory zajęte przez inne przyciski wypadają z listy.
-            Gdy timer trwa, kolor zmienia się na odwrotny, na przykład biały na czarny, a czerwony na turkusowy. Postęp koloru idzie od góry do dołu albo od lewej do prawej, we wszystkich timerach tak samo.
+            # Wygląd
+            - Prostokąt zmieniający kolor: miejsce, które minęło, ma kolor odwrotny, na przykład czarny zamiast białego. Postęp idzie od góry do dołu albo od lewej do prawej, we wszystkich prostokątach tak samo.
+            - Pierścień: obręcz wokół koła zmienia kolor zgodnie z ruchem wskazówek zegara.
+            - Klepsydra: piasek przesypuje się na dół.
+            - Świeca: pali się i skraca.
+            - Znikająca tarcza: kolorowy wycinek koła maleje do zera.
+            - Naczynie z wodą: wody ubywa.
             # Interwały
             Interwał to sygnał powtarzany w trakcie sesji, na przykład co 5 minut. Możesz ustawić trzy, każdy z innym dźwiękiem. Na liście są tylko wartości pasujące do czasu sesji i do pozostałych interwałów.
             # Znaczenie sygnałów
@@ -275,7 +281,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             Jeden gest dla wszystkich timerów i stoperów. Najpierw dotyczy timera, który trwa. Gdy żaden nie trwa, dotyczy tego, na którym ostatnio był fokus VoiceOvera, także po zablokowaniu. Jeśli ostatnio był to stoper, dotyczy stopera.
             # Panel palców
             Gesty z jednym palcem lub kilkoma wykonuje się na panelu, bo resztę ekranu obsługuje VoiceOver.
-            - Odchyl telefon w tył i wróć do pionu. Panel się otworzy, jeśli do jakiejś czynności jest przypisany gest z palcami.
+            - Odchyl telefon w tył i wróć do pionu. Panel otworzy się nad każdym ekranem aplikacji. Wyjątkiem są test gestów i pomiar opaski.
             - Połóż palce i wykonaj gest. Dźwięk mówi, ile palców widzi aplikacja.
             - Panel zostaje otwarty do następnych gestów. Zamyka go potarcie dwoma palcami, przycisk Zamknij, ten sam ruch w tył albo minuta bez dotyku.
             # Diagnostyka

@@ -40,8 +40,11 @@ struct TimerTile<Content: View>: View {
     let progress: Double?
     var isActive = false
     var isSelected = false
+    var forced: ProgressDirection?
     @ViewBuilder let content: () -> Content
-    @AppStorage(ProgressDirection.key) private var direction = ProgressDirection.down
+    @AppStorage(ProgressDirection.key) private var chosen = ProgressDirection.down
+
+    private var direction: ProgressDirection { forced ?? chosen }
 
     var body: some View {
         ZStack {

@@ -35,6 +35,7 @@ struct TimerPreset: Codable, Equatable {
     var extraSeconds: Int?
     var name: String?
     var color: TileColor?
+    var style: TileStyle?
     var intervals = [Interval(minutes: 10), Interval(), Interval()]
     var system = SignalSystem.elapsed
     /// Zero oznacza brak finiszu.

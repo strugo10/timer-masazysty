@@ -24,7 +24,11 @@ struct SettingsPage: View {
                 }
                 time
                 ColorRow(color: Binding(get: { store.color(index) }, set: { store.presets[index].color = $0 }))
-                ChoiceRow(title: "Postęp koloru we wszystkich timerach", options: ProgressDirection.allCases, selection: $direction) { $0.name }
+                ChoiceRow(title: "Wygląd", options: TileStyle.allCases,
+                          selection: Binding(get: { store.style(index) }, set: { store.presets[index].style = $0 })) { $0.name }
+                if store.style(index) == .block, index != TimerPreset.dictated {
+                    ChoiceRow(title: "Postęp koloru we wszystkich prostokątach", options: ProgressDirection.allCases, selection: $direction) { $0.name }
+                }
                 ForEach(0..<3) { interval($0) }
                 ChoiceRow(title: "Znaczenie sygnałów", options: SignalSystem.allCases, selection: binding(\.system),
                           hint: preset.system.explanation) { $0.name }
