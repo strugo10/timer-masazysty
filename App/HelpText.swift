@@ -101,12 +101,15 @@ enum HelpPage: String, CaseIterable, Identifiable {
             Każdy timer i stoper ma inny kolor. Kolory zajęte przez inne przyciski wypadają z listy.
             # Wygląd
             - Prostokąt zmieniający kolor: miejsce, które minęło, ma kolor odwrotny, na przykład czarny zamiast białego. Postęp idzie od góry do dołu albo od lewej do prawej, we wszystkich prostokątach tak samo.
-            - Pierścień: obręcz wokół koła zmienia kolor zgodnie z ruchem wskazówek zegara.
-            - Klepsydra: piasek przesypuje się na dół.
+            - Planeta z księżycem: księżyc okrąża planetę i zabiera jasną orbitę.
+            - Klepsydra: piasek przesypuje się na dół i usypuje stożek.
             - Świeca: pali się i skraca.
-            - Znikająca tarcza: kolorowy wycinek koła maleje do zera.
-            - Naczynie z wodą: wody ubywa.
-            Rysunki są na czarnym tle, z białym konturem i tekstem.
+            - Zaćmienie Słońca przez Ziemię: widok z kosmosu, Ziemia stopniowo zasłania Słońce.
+            - Fazy Księżyca: od pełni do nowiu.
+            - Zachód słońca nad morzem: słońce schodzi za horyzont, a niebo ciemnieje.
+            - Drzewo gubiące liście: na koniec zostają gołe gałęzie.
+            - Szklanka wody: wody ubywa.
+            Rysunki są na czarnym tle, w naturalnych barwach. Kolor timera ma ramka, a także planeta i świeca.
             # Interwały
             Interwał to sygnał powtarzany w trakcie sesji, na przykład co 5 minut. Możesz ustawić trzy, każdy z innym dźwiękiem. Na liście są tylko wartości pasujące do czasu sesji i do pozostałych interwałów.
             # Znaczenie sygnałów

@@ -485,7 +485,9 @@ check(TileColor.free(own: .yellow, used: standard) == [.yellow, .white, .navy, .
 
 // Wygląd.
 check((0..<TimerPreset.all.count).map(TileStyle.standard) == [.ring, .hourglass, .candle] + Array(repeating: .block, count: 7), "wygląd na start")
-check(TileStyle.sand(0) == (1, 0) && TileStyle.sand(1) == (0, 1) && TileStyle.sand(0.5).top > TileStyle.sand(0.5).bottom, "piasek w klepsydrze")
+check(abs(TileStyle.topLevel(1) - 0.16) < 0.01 && TileStyle.topLevel(0) == 1 && TileStyle.bottomLevel(0) == 0 && (0.4..<1).contains(TileStyle.bottomLevel(1))
+      && TileStyle.topLevel(0.5) < TileStyle.topLevel(0.2), "piasek w klepsydrze")
+check(TileStyle.eclipseDistance(0) > 2 && TileStyle.eclipseDistance(1) < 0.001 && abs(TileStyle.eclipseDistance(0.5) - 0.808) < 0.01, "zaćmienie")
 
 // Stoper.
 var stopwatch = Stopwatch()

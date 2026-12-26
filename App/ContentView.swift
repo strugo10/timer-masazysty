@@ -196,7 +196,7 @@ struct TimerButton: View {
             let now = max(context.date, .now)
             Button(action: tap) {
                 TimerFace(style: store.style(index), color: store.color(index), progress: running?.progress(at: now), isSelected: isSelected,
-                          direction: index == TimerPreset.dictated ? .right : nil) {
+                          direction: index == TimerPreset.dictated ? .right : nil, tick: running?.left(at: now) ?? 0) {
                     face(running?.left(at: now))
                 }
             }
