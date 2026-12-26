@@ -73,6 +73,14 @@ jobs:
             xcrun simctl spawn "$ID" launchctl list | grep timermasazysty
             xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
           done
+          # Wstrzymany timer z zapisu, żeby zobaczyć kolory postępu.
+          xcrun simctl launch "$ID" pl.strugo10.timermasazysty -runningSession '<7b22696e646578223a302c22707265736574223a7b226d696e75746573223a31352c22696e74657276616c73223a5b7b226d696e75746573223a31302c22736f756e64223a226e6f6e65227d2c7b226d696e75746573223a302c22736f756e64223a226e6f6e65227d2c7b226d696e75746573223a302c22736f756e64223a226e6f6e65227d5d2c2273797374656d223a22656c6170736564222c2266696e69736850657263656e74223a352c2266696e697368536f756e64223a227769627261666f6e222c22656e647357697468416c61726d223a66616c73652c22656e64536f756e64223a22676f6e67222c22656e6452657065617473223a312c226b65657053637265656e4f6e223a66616c73657d2c22656c6170736564223a3430302c22616c61726d5363686564756c6564223a66616c73657d>'
+          sleep 30
+          xcrun simctl io "$ID" screenshot ekran-trwa.png
+          for EKRAN in start trwa kuchnia stopery zegar; do
+            sips -Z 700 -s format jpeg -s formatOptions 45 "ekran-$EKRAN.png" --out "maly-$EKRAN.jpg" >/dev/null
+            echo "OBRAZ $EKRAN $(base64 -i "maly-$EKRAN.jpg" | tr -d '\n')"
+          done
           swift Tests/tekst-na-ekranie.swift ekran-*.png || true
       - uses: actions/upload-artifact@v4
         if: always()
