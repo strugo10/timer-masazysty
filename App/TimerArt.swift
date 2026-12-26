@@ -26,31 +26,31 @@ struct TimerFace<Content: View>: View {
                             .position(x: area.size.width / 2, y: area.size.height / 2)
                     }
                 }
-                .modifier(Frame(isSelected: isSelected && progress == nil))
+                .modifier(BlackFrame(isSelected: isSelected && progress == nil))
         default:
             VStack(spacing: 4) {
                 TimerArt(style: style, color: color, progress: progress)
                 content().foregroundStyle(Color.white).fixedSize(horizontal: false, vertical: true)
             }
-            .modifier(Frame(isSelected: isSelected && progress == nil))
+            .modifier(BlackFrame(isSelected: isSelected && progress == nil))
         }
     }
+}
 
-    private struct Frame: ViewModifier {
-        let isSelected: Bool
+private struct BlackFrame: ViewModifier {
+    let isSelected: Bool
 
-        func body(content: Content) -> some View {
-            content
-                .padding(10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.black, in: RoundedRectangle(cornerRadius: 20))
-                .overlay {
-                    // Na ciemnym ekranie czarne pole odcina od tła cienka ramka.
-                    RoundedRectangle(cornerRadius: 20).strokeBorder(Color.primary.opacity(0.5), lineWidth: 1)
-                    if isSelected { RoundedRectangle(cornerRadius: 20).inset(by: 3).strokeBorder(Color.white, lineWidth: 4) }
-                }
-                .contentShape(RoundedRectangle(cornerRadius: 20))
-        }
+    func body(content: Content) -> some View {
+        content
+            .padding(10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.black, in: RoundedRectangle(cornerRadius: 20))
+            .overlay {
+                // Na ciemnym ekranie czarne pole odcina od tła cienka ramka.
+                RoundedRectangle(cornerRadius: 20).strokeBorder(Color.primary.opacity(0.5), lineWidth: 1)
+                if isSelected { RoundedRectangle(cornerRadius: 20).inset(by: 3).strokeBorder(Color.white, lineWidth: 4) }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 20))
     }
 }
 
