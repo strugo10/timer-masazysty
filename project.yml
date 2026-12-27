@@ -1,0 +1,32 @@
+name: ListaHomeKit
+options:
+  bundleIdPrefix: pl.strugo10
+  developmentLanguage: pl
+  deploymentTarget:
+    iOS: "26.1"
+targets:
+  ListaHomeKit:
+    type: application
+    platform: iOS
+    sources: [App]
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: Lista HomeKit
+        CFBundleName: Lista HomeKit
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        CFBundleLocalizations: [pl]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSHomeKitUsageDescription: Aplikacja odczytuje nazwy urządzeń, pokoi, scen i automatyzacji, aby skopiować ich listę.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: pl.strugo10.listahomekit
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+schemes:
+  ListaHomeKit:
+    build:
+      targets:
+        ListaHomeKit: all

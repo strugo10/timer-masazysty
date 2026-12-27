@@ -1,0 +1,33 @@
+name: Lista HomeKit
+on:
+  push:
+    branches: [homekit-proba]
+permissions:
+  contents: write
+jobs:
+  ipa:
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Projekt Xcode
+        run: |
+          curl -sfL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip
+          echo "a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+      - name: Kompilacja bez podpisu
+        run: |
+          buduj() { perl -e 'alarm 720; exec @ARGV' xcodebuild -project ListaHomeKit.xcodeproj -scheme ListaHomeKit -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' build; }
+          buduj || { rm -rf build; buduj; }
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/ListaHomeKit.app Payload/
+          zip -qry lista-homekit.ipa Payload
+          ls -l Payload/ListaHomeKit.app lista-homekit.ipa
+      - name: Publikacja w Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view homekit-proba >/dev/null 2>&1 || gh release create homekit-proba --prerelease --latest=false --target homekit-proba \
+            --title "Lista HomeKit - aplikacja próbna" --notes "Plik IPA bez podpisu. Zainstaluj go przez SideInstaller."
+          gh release upload homekit-proba lista-homekit.ipa --clobber
