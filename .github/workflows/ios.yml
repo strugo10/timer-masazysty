@@ -70,7 +70,7 @@ jobs:
           ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if 'iPhone' in x['name']][-1])")
           xcrun simctl bootstatus "$ID" -b
           xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/TrickyTimer.app
-          for EKRAN in start kuchnia stopery panel ustawienia stoperUstawienia opaska pomoc zegar zaawansowane pomiar przyciski diagnostyka testGestow; do
+          for EKRAN in start kuchnia stopery panel ustawienia stoperUstawienia opaska pomoc zegar zaawansowane pomiar przyciski diagnostyka testGestow aplikacja; do
             xcrun simctl launch "$ID" pl.strugo10.timermasazysty "-$EKRAN"
             sleep 30
             xcrun simctl io "$ID" screenshot "ekran-$EKRAN.png"
@@ -83,7 +83,7 @@ jobs:
           xcrun simctl io "$ID" screenshot ekran-jasny.png
           xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
           # Kolorowe tarcze zegara.
-          for TARCZA in rainbow ocean sunset meadow neon digitalRainbow; do
+          for TARCZA in rainbow; do
             xcrun simctl launch "$ID" pl.strugo10.timermasazysty -tarcza $TARCZA
             sleep 15
             xcrun simctl io "$ID" screenshot "ekran-$TARCZA.png"
@@ -97,7 +97,7 @@ jobs:
             xcrun simctl io "$ID" screenshot "ekran-trwa$TIMER.png"
             xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
           done
-          for EKRAN in start jasny kuchnia ustawienia rainbow ocean sunset meadow neon digitalRainbow trwa0-ring trwa1-hourglass trwa2-candle trwa5-disk trwa3-moon trwa4-sunset trwa6-tree trwa8-water; do
+          for EKRAN in start jasny kuchnia ustawienia aplikacja zegar diagnostyka przyciski rainbow trwa0-ring trwa1-hourglass trwa2-candle trwa5-disk trwa3-moon trwa4-sunset trwa6-tree trwa8-water; do
             sips -Z 700 -s format jpeg -s formatOptions 45 "ekran-$EKRAN.png" --out "maly-$EKRAN.jpg" >/dev/null
             echo "OBRAZ $EKRAN $(base64 -i "maly-$EKRAN.jpg" | tr -d '\n')"
           done

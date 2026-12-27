@@ -11,7 +11,6 @@ struct BandMeasureView: View {
     /// Ostatnio uruchomiony pomiar, który powtarza magiczne stuknięcie.
     @State private var last = BandMeasure.Kind.place
     @AppStorage("measureSpeed") private var speed = 5.0
-    @State private var hasToken = GitHubReport.token != nil
     @State private var speaker = Speaker()
     /// Część raportu otwarta w przeglądarce, która po powrocie ma być już na GitHubie.
     @State private var opened: Int?
@@ -36,7 +35,7 @@ struct BandMeasureView: View {
             }
             Section {
                 button("Test automatyczny", .auto)
-                NavigationLink("Test przycisków i ruchów opaski") { BandInputView() }.disabled(measure.kind != nil)
+                NavigationLink("Test przycisków i ruchów opaski", value: Route.bandInput).disabled(measure.kind != nil)
             }
             if !measure.results.isEmpty {
                 Section("Wyniki, od najnowszego") {
@@ -56,18 +55,7 @@ struct BandMeasureView: View {
                     ChoiceRow(title: "Czujnik", options: BandMeasure.Sensor.allCases, selection: $measure.sensor) { $0.name }
                     ChoiceRow(title: "Czułość", options: BandMeasure.positions, selection: $measure.position) { Self.sensitivity($0) }
                 }
-                DisclosureGroup("Wysyłanie bez zatwierdzania") {
-                    LabeledContent("Token GitHuba", value: hasToken ? "Zapisany" : "Brak")
-                    if hasToken {
-                        Button("Usuń token", role: .destructive) {
-                            GitHubReport.save(nil)
-                            hasToken = false
-                        }
-                    } else {
-                        Button("Utwórz token na GitHubie") { openURL(GitHubReport.tokenPage) }
-                        Button("Wklej token ze schowka") { pasteToken() }
-                    }
-                }
+                NavigationLink("Wysyłanie bez zatwierdzania: ustawienia aplikacji", value: Route.appSettings)
             }
         }
         .navigationTitle("Pomiary i testy")
@@ -153,16 +141,6 @@ struct BandMeasureView: View {
         speaker.say(isOnline
                     ? "Raportu nie ma na GitHubie. Stuknij Wyślij wyniki na GitHub, a na stronie wybierz Create"
                     : "Nie mogę sprawdzić, czy raport dotarł, bo nie ma połączenia z GitHubem")
-    }
-
-    private func pasteToken() {
-        guard let token = GitHubReport.token(in: UIPasteboard.general.string ?? "") else { return speaker.say("W schowku nie ma tokenu GitHuba") }
-        GitHubReport.save(token)
-        Task {
-            hasToken = await GitHubReport.tokenWorks()
-            if hasToken { UIPasteboard.general.string = "" } else { GitHubReport.save(nil) }
-            speaker.say(hasToken ? "Gotowe. Wyniki będą wysyłane same" : "GitHub odrzucił token albo nie ma internetu")
-        }
     }
 
     private func start(_ kind: BandMeasure.Kind) {

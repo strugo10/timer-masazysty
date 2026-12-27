@@ -64,7 +64,7 @@ struct BandAdvancedView: View {
         }
         if hasKey {
             Section {
-                NavigationLink("Pomiary i testy") { BandMeasureView() }
+                NavigationLink("Pomiary i testy", value: Route.measure)
             }
         }
     }

@@ -23,11 +23,7 @@ final class Speaker {
                 // VoiceOver nie czyta komunikatów aplikacji, która jest w tle.
                 speech.stopSpeaking(at: .immediate)
                 let utterance = AVSpeechUtterance(string: message)
-                utterance.voice = AVSpeechSynthesisVoice(language: "pl-PL")
-                // 70 procent pełnej prędkości.
-                utterance.rate = AVSpeechUtteranceMinimumSpeechRate
-                    + 0.7 * (AVSpeechUtteranceMaximumSpeechRate - AVSpeechUtteranceMinimumSpeechRate)
-                utterance.volume = Float(ClockSettings.current.speech) / 100
+                ClockSettings.current.applyVoice(to: utterance)
                 speech.speak(utterance)
             }
         }

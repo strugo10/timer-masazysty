@@ -60,9 +60,16 @@ struct LiveElement: UIViewRepresentable {
         var value: () -> String = { "" }
         var activate: () -> Void = {}
         var onFocus: () -> Void = {}
-        var onScroll: ((Int) -> String)?
+        /// Bez tej czynności przesunięcie palcem należy do ekranów.
+        var onScroll: ((Int) -> String)? {
+            didSet {
+                left.isEnabled = onScroll != nil
+                right.isEnabled = onScroll != nil
+            }
+        }
         weak var commands: Commands?
         private var actions: [TileAction] = []
+        private let left = UISwipeGestureRecognizer(), right = UISwipeGestureRecognizer()
 
         init() {
             super.init(frame: .zero)
@@ -70,6 +77,11 @@ struct LiveElement: UIViewRepresentable {
             backgroundColor = .clear
             addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
             addInteraction(UIContextMenuInteraction(delegate: self))
+            for (swipe, direction) in [(left, UISwipeGestureRecognizer.Direction.left), (right, .right)] {
+                swipe.direction = direction
+                swipe.addTarget(self, action: #selector(swiped))
+                addGestureRecognizer(swipe)
+            }
         }
 
         required init?(coder: NSCoder) { nil }
@@ -89,6 +101,22 @@ struct LiveElement: UIViewRepresentable {
         }
 
         @objc private func tapped() { activate() }
+
+        @objc private func swiped(_ swipe: UISwipeGestureRecognizer) { _ = onScroll?(swipe.direction == .left ? 1 : -1) }
+
+        /// Ekrany przewijają się dopiero wtedy, gdy przesunięcie nie należy do tego elementu.
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil, onScroll != nil else { return }
+            var parent = superview
+            while let view = parent {
+                if let scroll = view as? UIScrollView {
+                    scroll.panGestureRecognizer.require(toFail: left)
+                    scroll.panGestureRecognizer.require(toFail: right)
+                }
+                parent = view.superview
+            }
+        }
 
         override var accessibilityLabel: String? { get { label() } set {} }
         override var accessibilityValue: String? { get { value() } set {} }

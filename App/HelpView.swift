@@ -16,21 +16,15 @@ struct HelpView: View {
     }
 }
 
-private struct HelpContent: View {
+struct HelpContent: View {
     let page: HelpPage
-
-    /// Np. 3.6 (24).
-    private static let version: String = {
-        let info = Bundle.main.infoDictionary
-        return "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
-    }()
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if page == .main {
                     Text("Wersja aplikacji").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    Text("tricky timer \(Self.version)")
+                    Text("tricky timer \(AppInfo.version)")
                     NavigationLink("Instrukcja podpisywania i odświeżania") { HelpContent(page: .signing) }
                 }
                 ForEach(Array(page.blocks.enumerated()), id: \.offset) { _, block in
@@ -67,6 +61,7 @@ private struct ContextHelp: ViewModifier {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Pomoc") { isShown = true }.accessibilityHint("Objaśnia ten ekran")
                 }
+                ToolbarItem(placement: .topBarTrailing) { AppMenu() }
             }
             .sheet(isPresented: $isShown) { HelpView(page: page) }
             .task {
@@ -79,6 +74,9 @@ private struct ContextHelp: ViewModifier {
 }
 
 extension View {
-    /// Przycisk Pomoc z objaśnieniem bieżącego ekranu.
+    /// Samo menu, na ekranie, który nie ma własnej pomocy.
+    func appMenu() -> some View { toolbar { ToolbarItem(placement: .topBarTrailing) { AppMenu() } } }
+
+    /// Przycisk Pomoc z objaśnieniem bieżącego ekranu i menu całej aplikacji.
     func contextHelp(_ page: HelpPage) -> some View { modifier(ContextHelp(page: page)) }
 }

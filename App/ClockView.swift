@@ -1,4 +1,3 @@
-import AVFoundation
 import SwiftUI
 
 /// Ustawienia gadającego zegara.
@@ -6,7 +5,6 @@ struct ClockView: View {
     @ObservedObject private var clock = ClockEngine.shared
     @ObservedObject private var link = BandLink.shared
     @State private var speaker = Speaker()
-    @State private var voices: [AVSpeechSynthesisVoice] = []
 
     private static let hint = "Stuknij dwukrotnie, aby posłuchać"
     private var usesVoice: Bool { [.voice, .both].contains(clock.settings.way) }
@@ -49,15 +47,9 @@ struct ClockView: View {
                               }), hint: Self.hint, activate: { listen() }) { "\($0) procent" }
                 }
                 if usesVoice {
-                    ChoiceRow(title: "Głos", options: [nil] + voices.map { Optional($0.identifier) }, selection: choice(\.voice), hint: Self.hint, activate: { listen() }) { name(of: $0) }
-                    ChoiceRow(title: "Prędkość głosu", options: ClockSettings.rates, selection: choice(\.rate), hint: Self.hint, activate: { listen() }) { "\($0) procent" }
-                    ChoiceRow(title: "Głośność głosu", options: ClockSettings.volumes,
-                              selection: Binding(get: { clock.settings.speech }, set: {
-                                  clock.settings.voiceVolume = $0
-                                  listen(after: 1.5)
-                              }), hint: Self.hint, activate: { listen() }) { "\($0) procent" }
                     ChoiceRow(title: "Sposób mówienia", options: ClockSettings.Style.allCases, selection: choice(\.style), hint: Self.hint, activate: { listen() }) { $0.name }
                     ChoiceRow(title: "Zegar", options: [true, false], selection: choice(\.is24h), hint: Self.hint, activate: { listen() }) { $0 ? "24-godzinny" : "12-godzinny" }
+                    NavigationLink("Głos, prędkość i głośność głosu: ustawienia aplikacji", value: Route.appSettings)
                 }
                 if clock.settings.way != .band {
                     Button("Posłuchaj siódmej rano") { clock.preview(hour: 7, minute: 0, clock.settings, after: 0) }
@@ -87,7 +79,6 @@ struct ClockView: View {
         .navigationBarTitleDisplayMode(.inline)
         .contextHelp(.clock)
         .onAppear {
-            voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("pl") }.sorted { $0.name < $1.name }
             if clock.settings.band, BandSettings.current.mode == .direct { link.connect() }
         }
         .onDisappear { clock.stopSound() }
@@ -102,15 +93,6 @@ struct ClockView: View {
     }
 
     private func listen(after delay: Double = 0) { clock.preview(hour: 15, minute: 15, clock.settings, after: delay) }
-
-    private func name(of identifier: String?) -> String {
-        guard let identifier, let voice = voices.first(where: { $0.identifier == identifier }) else { return "Domyślny polski" }
-        return switch voice.quality {
-        case .premium: "\(voice.name), premium"
-        case .enhanced: "\(voice.name), ulepszony"
-        default: voice.name
-        }
-    }
 
     private func vibrate(hour: Int, minute: Int) {
         guard link.play(ClockPlan.beats(hour: hour, minute: minute, .current)) else { return speaker.say(link.state.text) }

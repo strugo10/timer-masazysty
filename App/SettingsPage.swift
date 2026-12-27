@@ -6,8 +6,6 @@ struct SettingsPage: View {
     @EnvironmentObject private var session: MassageSession
     let index: Int
     @State private var choosingTime = false
-    @AppStorage(Appearance.key) private var appearance = Appearance.dark
-    @AppStorage(ProgressDirection.key) private var direction = ProgressDirection.down
 
     private static let names = ["pierwszy", "drugi", "trzeci"]
     private static let namesOf = ["pierwszego", "drugiego", "trzeciego"]
@@ -27,9 +25,6 @@ struct SettingsPage: View {
                 ColorRow(color: Binding(get: { store.color(index) }, set: { store.presets[index].color = $0 }))
                 ChoiceRow(title: "Wygląd", options: TileStyle.allCases,
                           selection: Binding(get: { store.style(index) }, set: { store.presets[index].style = $0 })) { $0.name }
-                if store.style(index) == .block, index != TimerPreset.dictated {
-                    ChoiceRow(title: "Postęp koloru we wszystkich prostokątach", options: ProgressDirection.allCases, selection: $direction) { $0.name }
-                }
                 ForEach(0..<3) { interval($0) }
                 ChoiceRow(title: "Znaczenie sygnałów", options: SignalSystem.allCases, selection: binding(\.system),
                           hint: preset.system.explanation) { $0.name }
@@ -62,9 +57,6 @@ struct SettingsPage: View {
                     }
                 }
                 Toggle("Nie wygaszaj ekranu", isOn: binding(\.keepScreenOn))
-            }
-            Section("Cała aplikacja") {
-                ChoiceRow(title: "Kolory aplikacji", options: Appearance.allCases, selection: $appearance) { $0.name }
             }
             GestureRows(item: .timer(index))
             if index == TimerPreset.dictated { GestureRows(item: .dictation) }

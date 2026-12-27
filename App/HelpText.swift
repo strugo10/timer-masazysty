@@ -2,7 +2,7 @@ import Foundation
 
 /// Pomoc do ekranów, pisana jak w Markdownie: „# ” to nagłówek, „- ” punkt, „> ” link, a reszta to akapity.
 enum HelpPage: String, CaseIterable, Identifiable {
-    case main, timer, stopwatch, clock, band, bandInput, bluetooth, measure, gestures, gestureTest, signing
+    case main, timer, stopwatch, clock, band, bandInput, bluetooth, measure, gestures, gestureTest, appSettings, signing
 
     enum Block: Equatable {
         case heading(String), item(String), paragraph(String), link(String, URL)
@@ -17,6 +17,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
         case .stopwatch: "Pomoc: stopery"
         case .clock: "Pomoc: gadający zegar"
         case .signing: "Podpisywanie na iPhonie"
+        case .appSettings: "Pomoc: ustawienia aplikacji"
         case .band: "Pomoc: opaska"
         case .bandInput: "Pomoc: przyciski i ruchy opaski"
         case .bluetooth: "Pomoc: sterowanie przez Bluetooth"
@@ -68,10 +69,13 @@ enum HelpPage: String, CaseIterable, Identifiable {
             Podyktowany timer jest paskiem, który wypełnia się od lewej do prawej. Dźwięk końca, wygląd i gesty podyktowanego timera zmienia się czynnością Ustawienia dyktowanego timera. Rozpoznawanie mowy zapewnia Apple. Jeśli iPhone nie ma polskiego na urządzeniu, nagranie trafia na serwery Apple i potrzebny jest internet.
             # Zegar
             Stuknięcie włącza lub wyłącza zapowiedzi godzin. W czynnościach są Podaj godzinę, Zmień tarczę i Ustawienia zegara.
-            Gdy fokus VoiceOvera jest na zegarze, przesunięcie trzema palcami w lewo lub w prawo zmienia tarczę. Jest ich dziesięć, w tym sześć kolorowych. Żeby tym gestem przejść na inny ekran, najpierw ustaw fokus gdzie indziej, na przykład na timerze.
-            # Przyciski na górze
-            - Opaska: wibracje na opasce lub zegarku.
-            - Gesty: lista przypisanych gestów i ich diagnostyka.
+            Gdy fokus VoiceOvera jest na zegarze, przesunięcie trzema palcami w lewo lub w prawo zmienia tarczę. Bez VoiceOvera wystarczy przesunąć po zegarze jednym palcem. Tarcz jest dziesięć, w tym sześć kolorowych. Żeby tym gestem przejść na inny ekran, najpierw ustaw fokus gdzie indziej, na przykład na timerze.
+            # Menu
+            Przycisk Menu jest w prawym górnym rogu każdego ekranu, obok przycisku Pomoc. Prowadzi do wszystkich części aplikacji.
+            - Ekrany: cztery ekrany z timerami i stoperami.
+            - Funkcje: gadający zegar, opaska, gesty i panel palców.
+            - Testy: opaski i gestów.
+            - Aplikacja: ustawienia aplikacji oraz instalacja i podpisywanie.
             """
         case .stopwatch: """
             # Do czego służą stopery
@@ -102,7 +106,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             # Kolor
             Każdy timer i stoper ma inny kolor. Kolory zajęte przez inne przyciski wypadają z listy.
             # Wygląd
-            - Prostokąt zmieniający kolor: miejsce, które minęło, ma kolor odwrotny, na przykład czarny zamiast białego. Postęp idzie od góry do dołu albo od lewej do prawej, we wszystkich prostokątach tak samo.
+            - Prostokąt zmieniający kolor: miejsce, które minęło, ma kolor odwrotny, na przykład czarny zamiast białego. Kierunek postępu wybiera się w ustawieniach aplikacji.
             - Planeta z księżycem: księżyc okrąża planetę i zabiera jasną orbitę.
             - Klepsydra: piasek przesypuje się na dół i usypuje stożek.
             - Świeca: pali się i skraca.
@@ -112,11 +116,6 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Drzewo gubiące liście: na koniec zostają gołe gałęzie.
             - Szklanka wody: wody ubywa.
             Rysunki są na czarnym tle, w naturalnych barwach. Kolor timera ma ramka, a także planeta i świeca.
-            # Kolory aplikacji
-            - Ciemne: czarne tło i jasny tekst. Tak jest na początku.
-            - Jasne: białe tło i ciemny tekst.
-            - Takie jak w iPhonie: zmieniają się razem z trybem jasnym i ciemnym iPhone'a.
-            To ustawienie dotyczy wszystkich ekranów. Inteligentna inwersja w Ustawieniach iPhone'a odwraca tło, tekst i prostokąty, a rysunki zostawia w naturalnych barwach. Zwykła inwersja odwraca wszystko.
             # Interwały
             Interwał to sygnał powtarzany w trakcie sesji, na przykład co 5 minut. Możesz ustawić trzy, każdy z innym dźwiękiem. Na liście są tylko wartości pasujące do czasu sesji i do pozostałych interwałów.
             # Znaczenie sygnałów
@@ -143,6 +142,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Podczas rozmowy telefonicznej nie ma głosu ani dźwięku.
             - Zegar słychać też w trybie cichym. Żeby milczał, wybierz tylko wibrację opaski albo go wyłącz.
             # Głos
+            - Głos, jego prędkość i głośność ustawia się w ustawieniach aplikacji, bo są wspólne dla zegara, stopera i gestów.
             - Na liście są polskie głosy zainstalowane w iPhonie. Nowe pobiera się w Ustawieniach: Dostępność, VoiceOver, Mowa. Głosów Siri iOS aplikacjom nie udostępnia.
             - Prędkość 70 procent to ustawienie domyślne.
             - Głośność głosu i głośność dźwięków ustawia się osobno. Głośność głosu dotyczy też głosu stopera i gestów, gdy ekran jest zablokowany. Głośność VoiceOvera zmienia się w iPhonie.
@@ -166,6 +166,31 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Nie zamykaj tricky timer w przełączniku aplikacji. Jeśli iOS zamknie aplikację, przez kilka godzin zapowiedzi przychodzą jako powiadomienia.
             - Po ponownym uruchomieniu iPhone'a otwórz aplikację.
             - Czuwanie w tle zużywa trochę baterii.
+            """
+        case .appSettings: """
+            # Do czego służy ten ekran
+            Zawiera ustawienia wspólne dla całej aplikacji. Ustawienia zegara, opaski i pojedynczych timerów są na ich własnych ekranach.
+            # Kolory aplikacji
+            - Ciemne: czarne tło i jasny tekst. Tak jest na początku.
+            - Jasne: białe tło i ciemny tekst.
+            - Takie jak w iPhonie: zmieniają się razem z trybem jasnym i ciemnym iPhone'a.
+            Inteligentna inwersja w Ustawieniach iPhone'a odwraca tło, tekst i prostokąty, a rysunki zostawia w naturalnych barwach. Zwykła inwersja odwraca wszystko.
+            # Postęp koloru w prostokątach
+            Kolor zmienia się od góry do dołu albo od lewej do prawej, tak samo we wszystkich timerach w kształcie prostokąta.
+            # Głos aplikacji
+            Mówi nim zegar, a także stoper i gesty, gdy ekran jest zablokowany albo VoiceOver wyłączony. Zmiana odtwarza próbkę.
+            # Nazwy ekranów
+            Pusta nazwa przywraca domyślną.
+            # Kiedy działają gesty bez palców
+            - Tylko przy otwartej aplikacji: najmniejsze zużycie baterii.
+            - Także po zablokowaniu: działają, jeśli w chwili zablokowania tricky timer był na wierzchu. Po przejściu do innej aplikacji wyłączają się po kilkunastu sekundach. Wymaga kodu blokady iPhone'a.
+            - Zawsze: działają także w innych aplikacjach.
+            Dyktowanie i gesty z palcami zawsze wymagają otwartej aplikacji. Nie zamykaj jej w przełączniku aplikacji.
+            # Wysyłanie bez zatwierdzania
+            Nie jest konieczne. Wymaga jednorazowego tokenu GitHuba, który pozwala aplikacji dodawać raporty.
+            - Wybierz Utwórz token na GitHubie.
+            - Na stronie zaznacz Only select repositories i timer-masazysty.
+            - Wybierz Generate token, skopiuj go, wróć tutaj i wybierz Wklej token ze schowka.
             """
         case .signing: """
             # Najważniejsze
@@ -322,19 +347,13 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Tempo zegara na ekranie głównym: przyspiesza zwykłe sesje na próbę. Wyłącza się po zamknięciu aplikacji.
             - Czujnik i czułość: zostaw automatyczne, chyba że pomiary się nie udają.
             # Wysyłanie bez zatwierdzania
-            Nie jest konieczne. Wymaga jednorazowego tokenu GitHuba, który pozwala aplikacji dodawać raporty.
-            - Wybierz Utwórz token na GitHubie.
-            - Na stronie zaznacz Only select repositories i timer-masazysty.
-            - Wybierz Generate token, skopiuj go, wróć tutaj i wybierz Wklej token ze schowka.
+            Token GitHuba dodaje się w ustawieniach aplikacji.
             """
         case .gestures: """
             # Przypisane gesty
             Gesty przypisuje się w ustawieniach timera, stopera, zegara i dyktowania. Tu jest ich lista.
             # Kiedy działają gesty bez palców
-            - Tylko przy otwartej aplikacji: najmniejsze zużycie baterii.
-            - Także po zablokowaniu: działają, jeśli w chwili zablokowania tricky timer był na wierzchu. Po przejściu do innej aplikacji wyłączają się po kilkunastu sekundach. Wymaga kodu blokady iPhone'a.
-            - Zawsze: działają także w innych aplikacjach.
-            Dyktowanie i gesty z palcami zawsze wymagają otwartej aplikacji. Nie zamykaj jej w przełączniku aplikacji.
+            Wybiera się to w ustawieniach aplikacji. Dyktowanie i gesty z palcami zawsze wymagają otwartej aplikacji.
             # Gesty uniwersalne
             Jeden gest dla wszystkich timerów i stoperów.
             - Podaj czas mówi o wszystkim, co trwa: najpierw o timerze, potem o każdym biegnącym stoperze.

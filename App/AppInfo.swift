@@ -1,6 +1,12 @@
 import UIKit
 
 enum AppInfo {
+    /// Np. 3.6 (24).
+    static let version: String = {
+        let info = Bundle.main.infoDictionary
+        return "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
+    }()
+
     /// Pierwszy wiersz logów: wersja, telefon i system.
     @MainActor static var header: String {
         var system = utsname()

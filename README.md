@@ -7,6 +7,7 @@ Timer na iPhone'a dla masażysty, projektowany pod VoiceOver. Wymaga iOS 26.1 lu
 - Dyktowanie po polsku, np. „ustaw timer na 1 godzinę i 35 minut” albo „alarm o 15:30”.
 - Do najważniejszych czynności timera, stopera, zegara i dyktowania można przypisać ruch telefonu.
 - Do trzech interwałów, każdy z własnym dźwiękiem. Sygnały mówią, ile minut minęło: długi to 10 minut, krótki 5, lekkie stuknięcie 1.
+- Menu na każdym ekranie prowadzi do wszystkich części aplikacji, a wspólne ustawienia są na ekranie „Ustawienia aplikacji”.
 - Ciemne kolory, na życzenie jasne albo takie jak w iPhonie. Przy inteligentnej inwersji rysunki zachowują naturalne barwy.
 - Finisz przed końcem, liczony jako procent czasu.
 - Działa przy zablokowanym ekranie. Wtedy wszystkie wibracje są jednakowe, bo tak działają powiadomienia iOS, a pełny sygnał przekazuje dźwięk.
@@ -17,7 +18,7 @@ Dziesięć tarcz na ekranie głównym, w tym sześć kolorowych, przewijanych z 
 
 ## Opaska lub zegarek
 
-Przycisk „Opaska” na ekranie głównym.
+Pozycja „Opaska” w menu, które jest na każdym ekranie.
 
 - Przez powiadomienia, z opaskami dowolnej firmy, które pokazują powiadomienia z iPhone'a. Ustawia się liczbę wibracji i odstęp między nimi, a próby odtwarzają cały sygnał.
 - Bezpośrednio przez Bluetooth, dla opasek Xiaomi z usługą FE95 (sprawdzone na Redmi Band Pro). Sygnały zapisuje się krótkim stuknięciem i seriami bzyknięć, a liczbę bzyknięć minuty, pięciu i dziesięciu minut, finiszu i końca można ustawić. Wymaga klucza opaski, który aplikacja znajduje w folderze Mi Fitness w Plikach iPhone'a albo przyjmuje ze schowka. Protokół odtworzono na podstawie projektu Gadgetbridge.
@@ -37,7 +38,7 @@ Z darmowym Apple ID podpis trzeba odnawiać co 7 dni. Jak robić to na samym iPh
 
 ## Gesty
 
-Przycisk „Gesty” na ekranie głównym. Działa niezależnie od timera.
+Pozycja „Gesty” w menu. Działa niezależnie od timera.
 
 - Diagnostyka przez wiele godzin liczy gesty, które wywołują się same, i układa z nich raport. Każdy gest można wyłączyć.
 - Zsuwanie i rozsuwanie 2-5 palców na panelu, a bez VoiceOvera dwoma palcami w całej aplikacji. Rozpoznawanie jest w `App/PinchTracker.swift`.
