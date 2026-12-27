@@ -226,9 +226,9 @@ final class BandSession {
     }
 
     /// Czas w postaci 20261224T231500.
-    func begin(_ trigger: BandTrigger, time: String) {
+    func begin(_ trigger: BandTrigger, time: String, text: String = "Sygnał") {
         switch trigger {
-        case .call: add("początek połączenia", Self.message(id: 0, package: "phone", name: "phone", body: "Sygnał", time: time, call: true), encrypted: true)
+        case .call: add("początek połączenia", Self.message(id: 0, package: "phone", name: "phone", body: text, time: time, call: true), encrypted: true)
         case .notification:
             messageID += 1
             add("powiadomienie", Self.message(id: messageID, package: "pl.strugo10.trickytimer", name: "tricky timer", body: "Sygnał", time: time, call: false), encrypted: true)

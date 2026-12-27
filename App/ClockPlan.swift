@@ -50,10 +50,10 @@ struct ClockSettings: Codable, Equatable {
             case .digitalWithAnalog: "duża cyfrowa z małą wskazówkową"
             case .analogWithDigital: "duża wskazówkowa z małą cyfrową"
             case .rainbow: "tęczowa, każda godzina w innym kolorze"
-            case .ocean: "ocean, granatowa z żółtą wskazówką"
+            case .ocean: "ocean, niebieska"
             case .sunset: "zachód słońca, czerwono-fioletowa"
-            case .meadow: "łąka, jasna żółto-zielona"
-            case .neon: "neonowa, świecąca na czarnym tle"
+            case .meadow: "łąka, zielona"
+            case .neon: "neonowa, różowo-zielona"
             case .digitalRainbow: "cyfrowa, każda cyfra w innym kolorze"
             }
         }
@@ -64,14 +64,27 @@ struct ClockSettings: Codable, Equatable {
             return all[((all.firstIndex(of: self) ?? 0) + step + count) % count]
         }
 
-        /// Kolory tarcz kolorowych. Pozostałe są w kolorze tekstu.
-        var colors: Colors? {
+        /// Kolory tarcz kolorowych, osobne dla ciemnego i jasnego wyglądu aplikacji. Pozostałe tarcze są w kolorze tekstu.
+        func colors(isDark: Bool) -> Colors? { isDark ? darkColors : lightColors }
+
+        private var darkColors: Colors? {
             switch self {
             case .rainbow: Colors(inner: [0.03, 0.03, 0.03], outer: [0, 0, 0], ring: nil, text: [1, 1, 1], hour: [1, 1, 1], minute: [1, 0.85, 0.2])
             case .ocean: Colors(inner: [0, 0.27, 0.5], outer: [0, 0.08, 0.28], ring: [0.35, 0.85, 1], text: [1, 1, 1], hour: [1, 0.85, 0.2], minute: [0.6, 1, 0.9])
             case .sunset: Colors(inner: [0.62, 0.16, 0.08], outer: [0.26, 0.03, 0.33], ring: [1, 0.68, 0.25], text: [1, 0.93, 0.8], hour: [1, 1, 1], minute: [1, 0.83, 0.25])
+            case .meadow: Colors(inner: [0.02, 0.27, 0.09], outer: [0, 0.12, 0.05], ring: [0.6, 0.93, 0.35], text: [0.92, 1, 0.78], hour: [1, 0.85, 0.3], minute: [0.75, 1, 0.65])
+            case .neon: Colors(inner: [0, 0, 0], outer: [0, 0, 0], ring: [1, 0.45, 0.88], text: [0.4, 1, 0.5], hour: [0.3, 0.95, 1], minute: [1, 1, 0.3])
+            default: nil
+            }
+        }
+
+        private var lightColors: Colors? {
+            switch self {
+            case .rainbow: Colors(inner: [1, 1, 1], outer: [1, 1, 1], ring: nil, text: [0, 0, 0], hour: [0, 0, 0], minute: [0.55, 0, 0.45])
+            case .ocean: Colors(inner: [0.9, 0.97, 1], outer: [0.66, 0.87, 1], ring: [0, 0.3, 0.6], text: [0, 0.1, 0.35], hour: [0.6, 0.12, 0], minute: [0, 0.22, 0.55])
+            case .sunset: Colors(inner: [1, 0.95, 0.75], outer: [1, 0.78, 0.63], ring: [0.55, 0.08, 0.22], text: [0.33, 0, 0.24], hour: [0.45, 0, 0.38], minute: [0.55, 0.08, 0.04])
             case .meadow: Colors(inner: [1, 1, 0.8], outer: [0.75, 0.96, 0.62], ring: [0, 0.36, 0.1], text: [0, 0.24, 0.07], hour: [0.6, 0, 0.12], minute: [0, 0.18, 0.5])
-            case .neon: Colors(inner: [0, 0, 0], outer: [0, 0, 0], ring: [1, 0.35, 0.85], text: [0.4, 1, 0.5], hour: [0.3, 0.95, 1], minute: [1, 1, 0.3])
+            case .neon: Colors(inner: [1, 1, 1], outer: [0.95, 0.95, 1], ring: [0.75, 0, 0.55], text: [0.25, 0, 0.6], hour: [0, 0.3, 0.65], minute: [0.7, 0, 0.32])
             default: nil
             }
         }
@@ -84,8 +97,17 @@ struct ClockSettings: Codable, Equatable {
             let text: [Double], hour: [Double], minute: [Double]
         }
 
+        static func rainbow(isDark: Bool) -> [[Double]] { isDark ? rainbowColors : darkRainbow }
+
+        /// Te same kolory przyciemnione na białą tarczę.
+        private static let darkRainbow: [[Double]] = rainbowColors.map { color in
+            var result = color
+            while TileColor.contrast(result, [1, 1, 1]) < 4.5 { result = result.map { $0 * 0.95 } }
+            return result
+        }
+
         /// Dwanaście kolorów tęczy, po jednym na godzinę. Wszystkie są wyraźne na czarnym tle.
-        static let rainbowColors: [[Double]] = [
+        private static let rainbowColors: [[Double]] = [
             [1, 0.5, 0.5], [1, 0.58, 0.2], [1, 0.68, 0.15], [1, 0.87, 0.2], [0.75, 0.95, 0.2], [0.35, 0.9, 0.35],
             [0.2, 0.9, 0.65], [0.25, 0.88, 0.95], [0.35, 0.7, 1], [0.55, 0.58, 1], [0.8, 0.5, 1], [1, 0.55, 0.85]
         ]

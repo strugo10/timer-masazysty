@@ -125,6 +125,7 @@ final class MassageSession: NSObject, ObservableObject {
         if let end = running?.end, end <= Date() { clear() } else { watchForEnd() }
         ScreenAwake.set(.session, running?.end != nil && running?.preset.keepScreenOn == true)
         ClockEngine.shared.restart()
+        BandControl.shared.refresh()
         GestureControl.shared.becameActive()
         // Połączenie musi być gotowe, zanim zacznie się sesja.
         if BandSettings.current.mode == .direct { BandLink.shared.connect() }
@@ -443,6 +444,7 @@ final class MassageSession: NSObject, ObservableObject {
     private func save(_ session: RunningSession) {
         running = session
         ClockEngine.shared.sessionChanged(isRunning: true)
+        BandControl.shared.refresh()
         if let data = try? JSONEncoder().encode(session) { defaults.set(data, forKey: Self.key) }
     }
 
@@ -451,6 +453,7 @@ final class MassageSession: NSObject, ObservableObject {
         finishTask = nil
         running = nil
         ClockEngine.shared.sessionChanged(isRunning: false)
+        BandControl.shared.refresh()
         defaults.removeObject(forKey: Self.key)
         ScreenAwake.set(.session, false)
     }

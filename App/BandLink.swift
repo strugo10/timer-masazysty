@@ -139,6 +139,8 @@ final class BandLink: NSObject, ObservableObject {
     /// Zwraca fałsz, gdy opaska nie jest gotowa. Gdy połączenia nie ma, sygnał poczeka na nie kilka sekund.
     @discardableResult
     func play(_ beats: [BandBeat]) -> Bool {
+        // Sygnał timera jest ważniejszy niż pytanie.
+        if BandControl.shared.endQuestion(), state == .ready { session?.end(.call) }
         playing?.cancel()
         note("Sygnał: \(beats.map(\.code).joined(separator: ", "))")
         return order { [weak self] _ in self?.run(beats, .current) }
@@ -154,12 +156,12 @@ final class BandLink: NSObject, ObservableObject {
     }
 
     /// Zaczyna połączenie i oddaje chwilę potwierdzenia, liczoną od uruchomienia telefonu.
-    func beginCall() async -> Double? {
+    func beginCall(_ text: String = "Sygnał") async -> Double? {
         guard state == .ready else { return nil }
         playing?.cancel()
         active = .call
         playingUntil = .distantFuture
-        return await confirmed { $0.begin(.call, time: Self.timestamp()) } ? confirmedAt : nil
+        return await confirmed { $0.begin(.call, time: Self.timestamp(), text: text) } ? confirmedAt : nil
     }
 
     func endCall() async -> Double? {
@@ -428,6 +430,7 @@ final class BandLink: NSObject, ObservableObject {
                 awaitAnswer()
             }
             waiting = nil
+            BandControl.shared.linkReady()
         case .wrongKey:
             timeout?.cancel()
             note("Podpis opaski nie pasuje do klucza")

@@ -377,12 +377,24 @@ check(event(7, 2) == .reject && event(7, 5) == .ignore && event(18, 0) == .music
 check([0, 1, 3, 4].map { musicKey($0) } == [.key(.play), .key(.pause), .key(.previous), .key(.next)], "przyciski muzyki")
 check(musicKey(5, 100) == .key(.louder) && musicKey(5, 0) == .key(.quieter) && musicKey(9) == .other(18, 2), "głośność z opaski")
 check(event(2, 17, Proto.bytes(4, Proto.number(5, 0))) == .findPhone && event(2, 17, Proto.bytes(4, Proto.number(5, 1))) == .findPhoneEnded, "szukanie telefonu")
-check(event(2, 78, Proto.bytes(4, Proto.bytes(48, Proto.number(1, 0) + Proto.number(3, 1) + Proto.number(4, 0)))) == .state(BandState(worn: true, charging: false))
+check(event(2, 78, Proto.bytes(4, Proto.bytes(48, Proto.number(1, 0) + Proto.number(3, 1) + Proto.number(4, 0)))) == .state(BandState(worn: true, charging: false, isAnswer: true))
       && event(2, 79, Proto.bytes(4, Proto.bytes(49, Proto.number(2, 2)))) == .state(BandState(worn: false)), "opaska na ręce i zdjęta")
 check(event(8, 47, Proto.bytes(10, Proto.bytes(39, Proto.number(1, 1234) + Proto.number(3, 7) + Proto.number(4, 70)))) == .live(BandLive(steps: 1234, activity: 7, pulse: 70)), "liczniki ruchu")
 check(event(7, 0, Proto.number(100, 0)) == nil && event(2, 1, Proto.bytes(4, [])) == nil && event(9, 9) == .other(9, 9), "odpowiedzi to nie dotknięcia")
 check(hex(bandTalk(secret: secret, maxWrite: 182) { $0.ask(.endFindPhone) }.command) == "0802101122022801" && hex(BandRequest.live(true).body) == "0808102d"
       && Proto.parse(BandRequest.music(isPlaying: true).body)?.bytes(20) != nil, "prośby do opaski")
+check(event(10, 3, Proto.bytes(12, [])) == .weather && BandButton(.state(BandState(worn: false))) == .takenOff && BandButton(.state(BandState(worn: true))) == .putOn
+      && BandButton(.state(BandState(worn: true, isAnswer: true))) == nil && BandButton(.state(BandState(charging: true))) == nil, "założenie i zdjęcie opaski")
+check(Set(BandButton.signal + BandButton.answers + BandButton.moves + BandButton.others) == Set(BandButton.allCases), "każdy przycisk opaski jest na liście")
+/// Ile razy machanie zadziałało dla kolejnych odczytów: sekunda i licznik kroków.
+func waves(_ readings: [(Double, Int)]) -> Int {
+    var tracker = WaveTracker(needed: 10)
+    return readings.filter { tracker.add(steps: $0.1, time: $0.0) }.count
+}
+check(waves((0...20).map { (Double($0), 5000 + $0 * 2) }) == 1, "machanie raz na ciąg ruchu")
+check(waves((0...60).map { (Double($0), 5000 + $0 / 10) }) == 0, "pojedyncze kroki to nie machanie")
+check(waves((0...8).map { (Double($0), 100 + $0 * 2) } + [(9, 116), (20, 116)] + (21...30).map { (Double($0), 116 + ($0 - 20) * 2) }) == 2, "drugie machanie po przerwie")
+check(waves([(0, 9000), (1, 3), (2, 5)]) == 0, "wyzerowanie licznika o północy")
 check(BandButton(.key(.pause)) == .play && BandButton(.reject) == .reject && BandButton(.dismissed) == nil, "przyciski z czynnościami")
 
 // Klucz z plików Mi Fitness: jedna baza cała w -wal, druga z danymi w osobnym pliku.
@@ -563,12 +575,15 @@ check(TileStyle.eclipseDistance(0) > 2 && TileStyle.eclipseDistance(1) < 0.001 &
 
 // Tarcze zegara: wskazówki i cyfry wyraźne w środku i na brzegu, także po odwróceniu kolorów.
 for face in ClockSettings.Face.allCases {
-    guard let colors = face.colors else { continue }
-    let lines = [colors.text, colors.hour, colors.minute] + (colors.ring.map { [$0] } ?? ClockSettings.Face.rainbowColors)
-    check(lines.allSatisfy { TileColor.isClear($0, on: colors.inner) && TileColor.isClear($0, on: colors.outer) }, "kontrast tarczy: \(face.name)")
+    for isDark in [true, false] {
+        guard let colors = face.colors(isDark: isDark) else { continue }
+        let lines = [colors.text, colors.hour, colors.minute] + (colors.ring.map { [$0] } ?? ClockSettings.Face.rainbow(isDark: isDark))
+        check(lines.allSatisfy { TileColor.isClear($0, on: colors.inner) && TileColor.isClear($0, on: colors.outer) }, "kontrast tarczy: \(face.name), \(isDark ? "ciemna" : "jasna")")
+        check((TileColor.luminance(colors.outer) < 0.2) == isDark, "jasność tarczy: \(face.name)")
+    }
 }
 check(ClockSettings.Face.analog.moved(by: -1) == .digitalRainbow && ClockSettings.Face.digitalRainbow.moved(by: 1) == .analog
-      && Set(ClockSettings.Face.allCases.map(\.name)).count == 10 && ClockSettings.Face.rainbowColors.count == 12, "przewijanie tarcz w kółko")
+      && Set(ClockSettings.Face.allCases.map(\.name)).count == 10 && ClockSettings.Face.rainbow(isDark: false).count == 12, "przewijanie tarcz w kółko")
 
 // Stoper.
 var stopwatch = Stopwatch()

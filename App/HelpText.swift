@@ -69,7 +69,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             Podyktowany timer jest paskiem, który wypełnia się od lewej do prawej. Dźwięk końca, wygląd i gesty podyktowanego timera zmienia się czynnością Ustawienia dyktowanego timera. Rozpoznawanie mowy zapewnia Apple. Jeśli iPhone nie ma polskiego na urządzeniu, nagranie trafia na serwery Apple i potrzebny jest internet.
             # Zegar
             Stuknięcie włącza lub wyłącza zapowiedzi godzin. W czynnościach są Podaj godzinę, Zmień tarczę i Ustawienia zegara.
-            Gdy fokus VoiceOvera jest na zegarze, przesunięcie trzema palcami w lewo lub w prawo zmienia tarczę. Bez VoiceOvera wystarczy przesunąć po zegarze jednym palcem. Tarcz jest dziesięć, w tym sześć kolorowych. Żeby tym gestem przejść na inny ekran, najpierw ustaw fokus gdzie indziej, na przykład na timerze.
+            Gdy fokus VoiceOvera jest na zegarze, przesunięcie trzema palcami w lewo lub w prawo zmienia tarczę. Bez VoiceOvera wystarczy przesunąć po zegarze jednym palcem. Tarcz jest dziesięć, w tym sześć kolorowych. Każda ma ciemną i jasną wersję, zależnie od kolorów aplikacji. Żeby tym gestem przejść na inny ekran, najpierw ustaw fokus gdzie indziej, na przykład na timerze.
             # Menu
             Przycisk Menu jest w prawym górnym rogu każdego ekranu, obok przycisku Pomoc. Prowadzi do wszystkich części aplikacji.
             - Ekrany: cztery ekrany z timerami i stoperami.
@@ -249,7 +249,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Przerwa oddziela części jednego sygnału.
             Podwójne stuknięcie pozycji odtwarza jej wibrację na opasce.
             # Przyciski opaski
-            Przy sterowaniu przez Bluetooth przyciski opaski mogą sterować timerem. Czynności wybiera się na dole tego ekranu, a Test przycisków i ruchów opaski sprawdza, co działa.
+            Przy sterowaniu przez Bluetooth przyciski i ruchy opaski mogą sterować timerem. Czynności wybiera się na dole tego ekranu, a Test przycisków i ruchów opaski sprawdza, co działa.
             # Kiedy opaska wibruje
             O tym decydują interwały i finisz w ustawieniach timera.
             # Wibracje przez powiadomienia
@@ -292,16 +292,22 @@ enum HelpPage: String, CaseIterable, Identifiable {
             Szukanie telefonu i przyciski muzyki trzeba najpierw znaleźć w menu opaski. Oba kroki możesz pominąć.
             # Nasłuch na żywo
             Nie ma poleceń ani limitu kroków. Robisz z opaską, co chcesz, a iPhone mówi, co odebrał, i od razu wykonuje przypisane czynności. Działa też podczas trwania timera.
-            # Przyciski opaski sterują aplikacją
-            - Machnij na przycisku w górę lub w dół, żeby wybrać czynność.
-            - Na początku działa tylko Szukanie telefonu: podaje czas timera i stoperów.
-            - Odrzucenie i wyciszenie działają, gdy opaska bzyczy sygnał timera. Dotknięcie kończy też samo bzyczenie.
+            - Liczenie stuknięć: cztery krótkie próby, które sprawdzają, czy opaska odróżnia jedno stuknięcie od kilku.
+            # Czynności opaski
+            Wybiera się je na ekranach Opaska i Gesty, machnięciem w górę lub w dół.
+            - Machanie ręką, zdjęcie i założenie opaski uruchamiają wybraną czynność.
+            - Zapytaj na opasce: opaska bzyczy przez 12 sekund, a Ty stukasz w dół albo w górę jej ekranu. Każde stuknięcie ma swoją czynność.
+            - Na początku machanie zadaje pytanie. Stuknięcie w dole wstrzymuje lub wznawia, a w górze podaje czas.
+            - Podczas zwykłego sygnału timera stuknięcie kończy bzyczenie. Możesz dodać mu jeszcze jedną czynność.
             - Przyciski muzyki sterują wtedy timerem, a nie muzyką.
-            - Czynności działają, dopóki opaska jest połączona. Głos na zablokowanym ekranie słychać, gdy trwa timer albo działa zegar.
+            # Machanie ręką
+            Opaska liczy machnięcia jak kroki. Dlatego początek marszu też działa jak machanie, a pojedyncze machnięcie nie wystarczy.
+            - Zwykle machanie działa tylko wtedy, gdy trwa timer lub stoper. Odczyt przez cały czas szybciej zużywa baterię opaski.
+            - Gdy pytanie pojawia się samo, zwiększ liczbę machnięć albo wybierz inną czynność.
             # Czego opaska nie przysyła
             Ma czujnik obrotów, ale znany protokół nie udostępnia jego odczytów. Dlatego obrót nadgarstka i pojedyncze machnięcie nie dotrą do iPhone'a.
             # Wyniki
-            Po teście wybierz Wyślij wyniki na GitHub. Raport jest publiczny. Zawiera odebrane sygnały i przyrost kroków, bez tętna i bez klucza.
+            Raport zbiera wszystkie kroki, także robione osobno. Po testach wybierz Wyślij wyniki na GitHub. Raport jest publiczny. Zawiera odebrane sygnały i przyrost kroków, bez tętna i bez klucza.
             """
         case .bluetooth: """
             # Do czego służy ten ekran
@@ -370,11 +376,10 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Bez VoiceOvera zsunięcie i rozsunięcie dwóch palców działa na każdym ekranie aplikacji, bez otwierania panelu. Wyjątkiem są test gestów i pomiar opaski.
             - Na początku nie mają przypisanej czynności.
             # Próba liczby palców
-            Nie każdy iPhone przekazuje aplikacji cztery i pięć palców. Dlatego ich gesty pojawiają się na listach dopiero po udanej próbie.
+            Gesty od dwóch do czterech palców są na listach od razu. Pięć palców nie na każdym iPhonie dociera do aplikacji, więc ich gesty pojawiają się dopiero po udanej próbie.
             - Stuknij Próba liczby palców na panelu.
-            - Przyłóż cztery palce i oderwij je. Usłyszysz, ile palców dotarło i czy system przerwał dotyk.
-            - Przyłóż cztery palce jeszcze raz i rozsuń je. Gdy usłyszysz nazwę gestu, próba się udała.
-            - Zrób to samo z pięcioma palcami.
+            - Przyłóż pięć palców i oderwij je. Usłyszysz, ile palców dotarło i czy system przerwał dotyk.
+            - Przyłóż pięć palców jeszcze raz i rozsuń je. Gdy usłyszysz nazwę gestu, próba się udała.
             - Zamknij panel potarciem dwoma palcami.
             # Diagnostyka
             Sprawdza, które gesty wykonywane telefonem zdarzają się same podczas zwykłego używania.

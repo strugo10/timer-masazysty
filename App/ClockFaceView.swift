@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Zegar na ekranie głównym w wybranej tarczy.
 struct ClockFaceView: View {
+    @Environment(\.colorScheme) private var scheme
     let face: ClockSettings.Face
     let date: Date
 
@@ -10,7 +11,7 @@ struct ClockFaceView: View {
             let size = min(area.size.width, area.size.height)
             Group {
                 switch face {
-                case .analog, .rainbow, .ocean, .sunset, .meadow, .neon: AnalogFace(date: date, colors: face.colors)
+                case .analog, .rainbow, .ocean, .sunset, .meadow, .neon: AnalogFace(date: date, colors: face.colors(isDark: scheme == .dark), rainbowColors: ClockSettings.Face.rainbow(isDark: scheme == .dark))
                 case .digitalRainbow: rainbowDigits(size * 0.55)
                 case .digital: digits(size * 0.6)
                 case .digitalWithAnalog:
@@ -34,17 +35,17 @@ struct ClockFaceView: View {
         return ClockPlan.digits(hour: parts.hour ?? 0, minute: parts.minute ?? 0)
     }
 
-    /// Kolorowe cyfry zawsze na czarnym tle, bo na białym byłyby za jasne.
     private func rainbowDigits(_ size: Double) -> some View {
-        HStack(spacing: 0) {
+        let colors = ClockSettings.Face.rainbow(isDark: scheme == .dark)
+        return HStack(spacing: 0) {
             ForEach(Array(time.enumerated()), id: \.offset) { index, letter in
-                Text(String(letter)).foregroundStyle(letter == ":" ? Color.white : Color(ClockSettings.Face.rainbowColors[index * 5 % 12]))
+                Text(String(letter)).foregroundStyle(letter == ":" ? Color.primary : Color(colors[index * 5 % 12]))
             }
         }
         .font(.system(size: max(20, size), weight: .bold, design: .rounded)).monospacedDigit().minimumScaleFactor(0.3).lineLimit(1)
         .padding(.horizontal, size * 0.15)
-        .background(Color.black, in: RoundedRectangle(cornerRadius: size * 0.2))
-        .overlay { RoundedRectangle(cornerRadius: size * 0.2).strokeBorder(Color.white, lineWidth: 2) }
+        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: size * 0.2))
+        .overlay { RoundedRectangle(cornerRadius: size * 0.2).strokeBorder(Color.primary, lineWidth: 2) }
     }
 
     private func digits(_ size: Double) -> some View {
@@ -57,6 +58,7 @@ struct ClockFaceView: View {
 private struct AnalogFace: View {
     let date: Date
     var colors: ClockSettings.Face.Colors?
+    var rainbowColors: [[Double]] = []
 
     var body: some View {
         Canvas { context, size in
@@ -81,7 +83,7 @@ private struct AnalogFace: View {
             /// Kolor godziny na tarczy tęczowej.
             func rainbow(_ hour: Int) -> [Double]? {
                 guard let colors, colors.ring == nil else { return nil }
-                return ClockSettings.Face.rainbowColors[hour % 12]
+                return rainbowColors[hour % 12]
             }
             if let colors, colors.ring == nil {
                 for hour in 0..<12 {

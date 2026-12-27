@@ -200,8 +200,9 @@ struct GestureMonitorView: View {
                 }
                 if !control.fingersResult.isEmpty { LabeledContent("Ostatnia próba", value: control.fingersResult) }
             } footer: {
-                Text("Próba sprawdza, czy cztery i pięć palców dociera do aplikacji. Po udanym zsunięciu lub rozsunięciu te gesty pojawią się na listach.")
+                Text("Próba sprawdza, ile palców dociera do aplikacji. Gesty pięcioma palcami pojawią się na listach dopiero po udanym zsunięciu lub rozsunięciu.")
             }
+            if BandSettings.current.mode == .direct { BandButtonRows() }
             Section {
                 Toggle("Diagnostyka mimowolnych gestów", isOn: Binding(
                     get: { monitor.isOn }, set: { $0 ? monitor.start() : monitor.stop() }))

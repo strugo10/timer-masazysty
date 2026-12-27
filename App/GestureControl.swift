@@ -7,6 +7,8 @@ struct GestureTarget: Codable, Hashable {
         case timer(Int), stopwatch(Int), dictation, clock
         /// Element, na którym ostatnio był fokus VoiceOvera, oraz panel do gestów z palcami.
         case focused, panel
+        /// Opaska bzyczy i czeka na jedno z dwóch stuknięć.
+        case bandQuestion
 
         var actions: [Action] {
             switch self {
@@ -16,12 +18,13 @@ struct GestureTarget: Codable, Hashable {
             case .clock: [.tell, .toggle]
             case .focused: [.toggle, .stop, .tell, .lap]
             case .panel: [.toggle]
+            case .bandQuestion: [.ask]
             }
         }
     }
 
     enum Action: String, Codable {
-        case toggle, stop, tell, lap, reset, dictate
+        case toggle, stop, tell, lap, reset, dictate, ask
     }
 
     let item: Item
@@ -42,6 +45,7 @@ struct GestureTarget: Codable, Hashable {
         case (_, .lap): "Międzyczas"
         case (_, .reset): "Wyzeruj"
         case (_, .dictate): "Podyktuj timer"
+        case (_, .ask): "Zapytaj na opasce"
         }
     }
 }
@@ -81,7 +85,7 @@ final class GestureControl: ObservableObject {
             restart()
         }
     }
-    /// Czy cztery i pięć palców dociera do aplikacji na tym iPhonie. Ich gesty pojawiają się na listach dopiero po udanej próbie na panelu.
+    /// Czy pięć palców dociera do aplikacji na tym iPhonie. Ich gesty pojawiają się na listach dopiero po udanej próbie na panelu.
     @Published private(set) var manyFingers: Set<Int> {
         didSet { UserDefaults.standard.set(Array(manyFingers), forKey: Self.manyKey) }
     }
@@ -149,7 +153,7 @@ final class GestureControl: ObservableObject {
     /// Tylko wolne gesty, żeby przeglądanie listy nie odebrało gestu innej czynności.
     func options(for target: GestureTarget) -> [String?] {
         // Panel służy do gestów z palcami, więc sam otwiera się bez nich.
-        let known = Self.gestures.filter { (target.item != .panel || $0.fingers == 0) && ($0.fingers < 4 || manyFingers.contains($0.fingers) || targets[$0.id] == target) }
+        let known = Self.gestures.filter { (target.item != .panel || $0.fingers == 0) && ($0.fingers < 5 || manyFingers.contains($0.fingers) || targets[$0.id] == target) }
         let free = known.map(\.id).filter { id in
             targets[id] == target || targets[id] == nil && !DisabledGestures.shared.ids.contains(id)
         }

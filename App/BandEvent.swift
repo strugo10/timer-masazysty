@@ -4,6 +4,8 @@ import Foundation
 struct BandState: Equatable {
     var worn: Bool?
     var charging: Bool?
+    /// Odpowiedź na nasze pytanie, a nie zmiana.
+    var isAnswer = false
 }
 
 /// Bieżące liczniki opaski, przysyłane mniej więcej co sekundę.
@@ -34,7 +36,7 @@ enum BandEvent: Equatable {
     case reject, ignore, dismissed, opened
     case findPhone, findPhoneEnded, foundBand
     case musicOpened, key(Key)
-    case silentMode, workout
+    case silentMode, workout, weather
     case state(BandState), live(BandLive)
     case other(Int, Int)
 
@@ -51,6 +53,7 @@ enum BandEvent: Equatable {
         case .key(let key): "muzyka, \(key.name)"
         case .silentMode: "tryb cichy telefonu"
         case .workout: "trening"
+        case .weather: "pytanie opaski o pogodę"
         case .state(let state):
             state.worn == true ? "opaska na ręce" : state.worn == false ? "opaska zdjęta" : "stan opaski"
         case .live: "liczniki ruchu"
@@ -80,7 +83,7 @@ enum BandEvent: Equatable {
         case (2, 43), (2, 45): self = .silentMode
         case (2, 78):
             let state = system?.bytes(48).flatMap(Proto.parse)
-            self = .state(BandState(worn: state?.number(3).map { $0 != 0 }, charging: state?.number(1).map { $0 != 0 }))
+            self = .state(BandState(worn: state?.number(3).map { $0 != 0 }, charging: state?.number(1).map { $0 != 0 }, isAnswer: true))
         case (2, 79):
             // 1 oznacza tak, 2 nie. Opaska podaje tylko to, co się zmieniło.
             let state = system?.bytes(49).flatMap(Proto.parse)
@@ -89,6 +92,7 @@ enum BandEvent: Equatable {
         case (8, 47):
             let live = part(10)?.bytes(39).flatMap(Proto.parse)
             self = .live(BandLive(steps: live?.number(1), activity: live?.number(3), pulse: live?.number(4)))
+        case (10, 3): self = .weather
         case (18, 0): self = .musicOpened
         case (18, 2):
             let key = part(20)?.bytes(2).flatMap(Proto.parse)
@@ -143,15 +147,53 @@ enum BandRequest {
     }
 }
 
-/// Przyciski opaski, którym można przypisać czynność.
+/// Rozpoznaje machanie ręką po liczniku kroków. Jeden ciąg ruchu, także marsz, daje jeden sygnał.
+struct WaveTracker {
+    static let stepOptions = [6, 10, 15, 20]
+    /// Tyle sekund bez nowych kroków kończy ciąg ruchu.
+    static let rest = 8.0
+
+    var needed = 10
+    private var last: Int?
+    private var lastChange = -Double.infinity
+    private var count = 0
+    private var isArmed = true
+
+    init(needed: Int = 10) { self.needed = needed }
+
+    /// Prawda w chwili, gdy uzbiera się dość kroków.
+    mutating func add(steps: Int, time: Double) -> Bool {
+        defer { last = steps }
+        guard let last, steps > last else { return false }
+        if time - lastChange > Self.rest {
+            count = 0
+            isArmed = true
+        }
+        lastChange = time
+        count += steps - last
+        guard isArmed, count >= needed else { return false }
+        isArmed = false
+        return true
+    }
+}
+
+/// To, co można zrobić opaską i czemu można przypisać czynność.
 enum BandButton: String, CaseIterable, Codable {
-    case findPhone, reject, ignore, play, next, previous
+    case reject, ignore, answerReject, answerIgnore, wave, putOn, takenOff, findPhone, play, next, previous
+
+    static let signal: [BandButton] = [.reject, .ignore]
+    static let answers: [BandButton] = [.answerReject, .answerIgnore]
+    static let moves: [BandButton] = [.wave, .takenOff, .putOn]
+    static let others: [BandButton] = [.findPhone, .play, .next, .previous]
 
     var name: String {
         switch self {
+        case .reject, .answerReject: "Stuknięcie w dole ekranu"
+        case .ignore, .answerIgnore: "Stuknięcie w górze ekranu"
+        case .wave: "Machanie ręką"
+        case .putOn: "Założenie opaski"
+        case .takenOff: "Zdjęcie opaski"
         case .findPhone: "Szukanie telefonu"
-        case .reject: "Odrzucenie połączenia podczas bzyczenia"
-        case .ignore: "Wyciszenie połączenia podczas bzyczenia"
         case .play: "Muzyka: odtwarzaj lub wstrzymaj"
         case .next: "Muzyka: następny"
         case .previous: "Muzyka: poprzedni"
@@ -163,6 +205,9 @@ enum BandButton: String, CaseIterable, Codable {
         case .findPhone: self = .findPhone
         case .reject: self = .reject
         case .ignore: self = .ignore
+        case .state(let state):
+            guard !state.isAnswer, let worn = state.worn else { return nil }
+            self = worn ? .putOn : .takenOff
         case .key(.play), .key(.pause): self = .play
         case .key(.next): self = .next
         case .key(.previous): self = .previous

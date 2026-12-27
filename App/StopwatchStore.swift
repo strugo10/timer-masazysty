@@ -30,6 +30,7 @@ final class StopwatchStore: ObservableObject {
         action(&watches[index])
         if let data = try? JSONEncoder().encode(watches) { UserDefaults.standard.set(data, forKey: Self.key) }
         watch(index)
+        BandControl.shared.refresh()
     }
 
     // MARK: Czynności

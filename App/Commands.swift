@@ -29,6 +29,7 @@ final class Commands: ObservableObject {
         self.session = session
         self.stopwatches = stopwatches
         GestureControl.shared.perform = { [weak self] in self?.perform($0) }
+        BandControl.shared.isTiming = { [weak session, weak stopwatches] in session?.running != nil || stopwatches?.running.isEmpty == false }
         GestureControl.shared.title = { [weak self] in self?.title($0) ?? "" }
     }
 
@@ -149,6 +150,7 @@ final class Commands: ObservableObject {
         case (.stopwatch(let index), .tell): stopwatches.tell(index)
         case (.stopwatch(let index), .reset): stopwatches.reset(index)
         case (.dictation, _): dictate()
+        case (.bandQuestion, _): BandControl.shared.askOnBand()
         case (.focused, let action): performFocused(action)
         case (.panel, _): GestureControl.shared.togglePanel()
         case (.clock, .toggle): toggleClock()
@@ -194,6 +196,7 @@ final class Commands: ObservableObject {
         case .clock: "Zegar"
         case .focused: "Wskazany timer lub stoper"
         case .panel: "Panel palców"
+        case .bandQuestion: "Opaska"
         }
     }
 
