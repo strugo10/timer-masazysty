@@ -13,7 +13,7 @@ Timer na iPhone'a dla masażysty, projektowany pod VoiceOver. Wymaga iOS 26.1 lu
 
 ## Gadający zegar
 
-Tarcza na ekranie głównym, wskazówkowa lub cyfrowa. Podaje pełne godziny i kwadranse głosem, jednym z pięciu zestawów dźwięków albo wibracją opaski, w wybranej porze dnia. Dźwięki powstały dla tej aplikacji, a kuranty grają tradycyjną melodię z XVIII wieku. Zapis godzin na opasce jest własny: piątki i jedynki, jak minuty w timerze, a kwadrans zaczyna się od stuknięcia.
+Dziesięć tarcz na ekranie głównym, w tym sześć kolorowych, przewijanych z VoiceOverem trzema palcami. Podaje pełne godziny i kwadranse głosem, jednym z pięciu zestawów dźwięków albo wibracją opaski, w wybranej porze dnia. Dźwięki powstały dla tej aplikacji, a kuranty grają tradycyjną melodię z XVIII wieku. Zapis godzin na opasce jest własny: piątki i jedynki, jak minuty w timerze, a kwadrans zaczyna się od stuknięcia.
 
 ## Opaska lub zegarek
 
@@ -40,6 +40,7 @@ Z darmowym Apple ID podpis trzeba odnawiać co 7 dni. Jak robić to na samym iPh
 Przycisk „Gesty” na ekranie głównym. Działa niezależnie od timera.
 
 - Diagnostyka przez wiele godzin liczy gesty, które wywołują się same, i układa z nich raport. Każdy gest można wyłączyć.
+- Zsuwanie i rozsuwanie 2-5 palców na panelu, a bez VoiceOvera dwoma palcami w całej aplikacji. Rozpoznawanie jest w `App/PinchTracker.swift`.
 - Test gestów rozpoznaje obroty (90 i 180 stopni, z 0-3 palcami), odchylenia z pozycji pionowej i dźgnięcia. Log można wysłać jako publiczne zgłoszenie; jest spakowany (xz, base64url).
 
 W tle aplikację utrzymuje cicha pętla dźwięku. Rozpoznawanie jest w `App/GestureRecognizer.swift`, a testy w `Tests/main.swift`.

@@ -24,6 +24,7 @@ struct ContentView: View {
         let routes: [String: Route] = ["-diagnostyka": .gestures, "-testGestow": .gestureTest, "-opaska": .band, "-zaawansowane": .advanced,
                                        "-pomiar": .measure, "-przyciski": .bandInput, "-zegar": .clock, "-ustawienia": .timer(1), "-stoperUstawienia": .stopwatch(0)]
         _route = State(initialValue: arguments.compactMap { routes[$0] }.first)
+        if let name = UserDefaults.standard.string(forKey: "tarcza"), let face = ClockSettings.Face(rawValue: name) { ClockEngine.shared.settings.face = face }
         _page = State(initialValue: arguments.contains("-kuchnia") ? 2 : arguments.contains("-stopery") ? TimerStore.stopwatchPage : 0)
     }
 
@@ -60,6 +61,7 @@ struct ContentView: View {
             .onChange(of: page) { _, new in pageChanged(new) }
         }
         .preferredColorScheme(appearance.scheme)
+        .background(WindowPinch().accessibilityHidden(true))
         // Kafelki z czasem same odbierają te gesty, bo są elementami UIKit.
         .onAppear { connectGestures() }
         .onChange(of: page) { connectGestures() }
@@ -308,18 +310,21 @@ private struct ClockButton: View {
                 },
                 value: { ClockEngine.shared.settings.isOn ? "Zapowiedzi włączone" : "Zapowiedzi wyłączone" },
                 hint: clock.settings.isOn ? "Stuknij dwukrotnie, aby wyłączyć" : "Stuknij dwukrotnie, aby włączyć",
-                actions: actions, activate: { commands.toggleClock() })
+                actions: actions, activate: { commands.toggleClock() }, onScroll: { changeFace(by: $0) })
         }
+    }
+
+    private func changeFace(by step: Int) -> String {
+        let next = (clock.settings.face ?? .analog).moved(by: step)
+        clock.settings.face = next
+        return "Tarcza: \(next.name)"
     }
 
     private var actions: [TileAction] {
         [
             TileAction("Podaj godzinę") { clock.tellNow() },
             TileAction("Zmień tarczę") {
-                let all = ClockSettings.Face.allCases, now = all.firstIndex(of: clock.settings.face ?? .analog) ?? 0
-                let next = all[(now + 1) % all.count]
-                clock.settings.face = next
-                commands.say("Tarcza: \(next.name)")
+                commands.say(changeFace(by: 1))
             },
             TileAction("Ustawienia zegara") { open(.clock) }
         ]

@@ -12,7 +12,8 @@ struct FingerPanel: View {
                 Button("Zamknij") { control.closePanel() }.font(.headline).frame(minHeight: 44)
             }
             .padding(.horizontal)
-            TouchPad(onChange: { count, _ in control.touched(count) }, onScrub: { control.closePanel() })
+            TouchPad(onChange: { count, _ in control.touched(count) }, onScrub: { control.closePanel() },
+                     onPinch: { control.pinched($0) }, onInterrupt: { control.interrupted() })
                 .background(Color(.secondarySystemBackground))
                 .overlay {
                     VStack(spacing: 12) {

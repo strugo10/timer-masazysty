@@ -192,7 +192,16 @@ struct GestureMonitorView: View {
             }
             GestureRows(item: .focused, title: "Gesty uniwersalne")
             GestureRows(item: .panel, title: "Panel palców")
-            Section { Button("Otwórz panel palców") { control.openPanel() } }
+            Section {
+                Button("Otwórz panel palców") { control.openPanel() }
+                Button("Próba liczby palców na panelu") {
+                    control.tellsFingers = true
+                    control.openPanel()
+                }
+                if !control.fingersResult.isEmpty { LabeledContent("Ostatnia próba", value: control.fingersResult) }
+            } footer: {
+                Text("Próba sprawdza, czy cztery i pięć palców dociera do aplikacji. Po udanym zsunięciu lub rozsunięciu te gesty pojawią się na listach.")
+            }
             Section {
                 Toggle("Diagnostyka mimowolnych gestów", isOn: Binding(
                     get: { monitor.isOn }, set: { $0 ? monitor.start() : monitor.stop() }))

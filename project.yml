@@ -14,10 +14,10 @@ targets:
       properties:
         CFBundleDisplayName: tricky timer
         CFBundleName: tricky timer
-        CFBundleShortVersionString: "5.0"
-        CFBundleVersion: "31"
+        CFBundleShortVersionString: "5.1"
+        CFBundleVersion: "32"
         CFBundleLocalizations: [pl]
-        UILaunchScreen: {}
+        UILaunchScreen: {UIColorName: Start}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSAlarmKitUsageDescription: Alarm poinformuje Cię o końcu sesji, także w trybie cichym.
         UIBackgroundModes: [audio, bluetooth-central]

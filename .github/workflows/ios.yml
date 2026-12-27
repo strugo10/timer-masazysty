@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Testy gestów, interwałów i dźwięków
         run: |
-          swiftc App/Gesture.swift App/GestureRecognizer.swift App/GestureLog.swift App/GestureStats.swift App/TimerPreset.swift App/SignalPlan.swift App/BandPlan.swift App/BandProtocol.swift App/BandEvent.swift App/BandKeyFile.swift App/VibrationSignal.swift App/TestPlan.swift App/ClockPlan.swift App/VoiceCommand.swift App/TileColor.swift App/TileStyle.swift App/Stopwatch.swift App/HelpText.swift App/SignalSound.swift App/EndSound.swift Tests/main.swift -o "$RUNNER_TEMP/testy"
+          swiftc App/Gesture.swift App/GestureRecognizer.swift App/PinchTracker.swift App/GestureLog.swift App/GestureStats.swift App/TimerPreset.swift App/SignalPlan.swift App/BandPlan.swift App/BandProtocol.swift App/BandEvent.swift App/BandKeyFile.swift App/VibrationSignal.swift App/TestPlan.swift App/ClockPlan.swift App/VoiceCommand.swift App/TileColor.swift App/TileStyle.swift App/Stopwatch.swift App/HelpText.swift App/SignalSound.swift App/EndSound.swift Tests/main.swift -o "$RUNNER_TEMP/testy"
           "$RUNNER_TEMP/testy"
       - name: Projekt Xcode
         run: |
@@ -82,6 +82,13 @@ jobs:
           sleep 20
           xcrun simctl io "$ID" screenshot ekran-jasny.png
           xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
+          # Kolorowe tarcze zegara.
+          for TARCZA in rainbow ocean sunset meadow neon digitalRainbow; do
+            xcrun simctl launch "$ID" pl.strugo10.timermasazysty -tarcza $TARCZA
+            sleep 15
+            xcrun simctl io "$ID" screenshot "ekran-$TARCZA.png"
+            xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
+          done
           # Trwające timery z zapisu, w różnych wyglądach.
           for TIMER in 0-ring 1-hourglass 2-candle 5-disk 3-moon 4-sunset 6-tree 8-water; do
             ZAPIS=$(python3 Tests/zapis-sesji.py "$TIMER")
@@ -90,7 +97,7 @@ jobs:
             xcrun simctl io "$ID" screenshot "ekran-trwa$TIMER.png"
             xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
           done
-          for EKRAN in start jasny kuchnia ustawienia przyciski panel trwa0-ring trwa1-hourglass trwa2-candle trwa5-disk trwa3-moon trwa4-sunset trwa6-tree trwa8-water; do
+          for EKRAN in start jasny kuchnia ustawienia rainbow ocean sunset meadow neon digitalRainbow trwa0-ring trwa1-hourglass trwa2-candle trwa5-disk trwa3-moon trwa4-sunset trwa6-tree trwa8-water; do
             sips -Z 700 -s format jpeg -s formatOptions 45 "ekran-$EKRAN.png" --out "maly-$EKRAN.jpg" >/dev/null
             echo "OBRAZ $EKRAN $(base64 -i "maly-$EKRAN.jpg" | tr -d '\n')"
           done

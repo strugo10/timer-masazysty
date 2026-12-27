@@ -41,6 +41,7 @@ struct ClockSettings: Codable, Equatable {
     /// Zegar na ekranie głównym.
     enum Face: String, CaseIterable, Codable {
         case analog, digital, digitalWithAnalog, analogWithDigital
+        case rainbow, ocean, sunset, meadow, neon, digitalRainbow
 
         var name: String {
             switch self {
@@ -48,8 +49,46 @@ struct ClockSettings: Codable, Equatable {
             case .digital: "cyfrowa"
             case .digitalWithAnalog: "duża cyfrowa z małą wskazówkową"
             case .analogWithDigital: "duża wskazówkowa z małą cyfrową"
+            case .rainbow: "tęczowa, każda godzina w innym kolorze"
+            case .ocean: "ocean, granatowa z żółtą wskazówką"
+            case .sunset: "zachód słońca, czerwono-fioletowa"
+            case .meadow: "łąka, jasna żółto-zielona"
+            case .neon: "neonowa, świecąca na czarnym tle"
+            case .digitalRainbow: "cyfrowa, każda cyfra w innym kolorze"
             }
         }
+
+        /// Następna lub poprzednia tarcza, w kółko.
+        func moved(by step: Int) -> Face {
+            let all = Self.allCases, count = all.count
+            return all[((all.firstIndex(of: self) ?? 0) + step + count) % count]
+        }
+
+        /// Kolory tarcz kolorowych. Pozostałe są w kolorze tekstu.
+        var colors: Colors? {
+            switch self {
+            case .rainbow: Colors(inner: [0.03, 0.03, 0.03], outer: [0, 0, 0], ring: nil, text: [1, 1, 1], hour: [1, 1, 1], minute: [1, 0.85, 0.2])
+            case .ocean: Colors(inner: [0, 0.27, 0.5], outer: [0, 0.08, 0.28], ring: [0.35, 0.85, 1], text: [1, 1, 1], hour: [1, 0.85, 0.2], minute: [0.6, 1, 0.9])
+            case .sunset: Colors(inner: [0.62, 0.16, 0.08], outer: [0.26, 0.03, 0.33], ring: [1, 0.68, 0.25], text: [1, 0.93, 0.8], hour: [1, 1, 1], minute: [1, 0.83, 0.25])
+            case .meadow: Colors(inner: [1, 1, 0.8], outer: [0.75, 0.96, 0.62], ring: [0, 0.36, 0.1], text: [0, 0.24, 0.07], hour: [0.6, 0, 0.12], minute: [0, 0.18, 0.5])
+            case .neon: Colors(inner: [0, 0, 0], outer: [0, 0, 0], ring: [1, 0.35, 0.85], text: [0.4, 1, 0.5], hour: [0.3, 0.95, 1], minute: [1, 1, 0.3])
+            default: nil
+            }
+        }
+
+        struct Colors {
+            /// Środek i brzeg tarczy.
+            let inner: [Double], outer: [Double]
+            /// Brak oznacza dwanaście kolorów tęczy.
+            let ring: [Double]?
+            let text: [Double], hour: [Double], minute: [Double]
+        }
+
+        /// Dwanaście kolorów tęczy, po jednym na godzinę. Wszystkie są wyraźne na czarnym tle.
+        static let rainbowColors: [[Double]] = [
+            [1, 0.5, 0.5], [1, 0.58, 0.2], [1, 0.68, 0.15], [1, 0.87, 0.2], [0.75, 0.95, 0.2], [0.35, 0.9, 0.35],
+            [0.2, 0.9, 0.65], [0.25, 0.88, 0.95], [0.35, 0.7, 1], [0.55, 0.58, 1], [0.8, 0.5, 1], [1, 0.55, 0.85]
+        ]
     }
 
     var face: Face?

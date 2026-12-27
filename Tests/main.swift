@@ -95,6 +95,7 @@ func samples(for gesture: Gesture) -> [MotionSample] {
     case .turn(let right, let angle): turn(peak: Double(right ? angle : -angle), fingers: { _ in gesture.fingers })
     case .tilt(let direction): tilt(direction, peak: 90)
     case .stab(let pose): stab(pose, distance: 0.08, fingers: gesture.fingers)
+    case .pinch: []
     }
 }
 
@@ -114,6 +115,50 @@ for gesture in Gesture.all {
     let any = play(samples(for: gesture), expected: nil)
     check(recognized(any.attempts) == gesture.id && any.order == "12", "wszystkie gesty: \(gesture.name)")
 }
+
+// Zsuwanie i rozsuwanie palców.
+/// Palce równo na okręgu o podanym promieniu.
+func fingersAt(_ count: Int, _ radius: Double, x: Double = 200, y: Double = 400) -> [CGPoint] {
+    (0..<count).map { index -> CGPoint in
+        let angle = Double(index) / Double(count) * 2 * Double.pi
+        return CGPoint(x: x + cos(angle) * radius, y: y + sin(angle) * radius)
+    }
+}
+/// Kolejne położenia co 10 ms.
+func pinches(_ frames: [[CGPoint]]) -> [String] {
+    var tracker = PinchTracker()
+    return frames.enumerated().compactMap { index, points in
+        tracker.update(points, time: Double(index) * 0.01).map { Gesture(fingers: $0.fingers, motion: .pinch(open: $0.open)).id }
+    }
+}
+func hold(_ points: [CGPoint], _ count: Int = 15) -> [[CGPoint]] { Array(repeating: points, count: count) }
+func slide(_ fingers: Int, from: Double, to: Double) -> [[CGPoint]] { (0...30).map { fingersAt(fingers, from + (to - from) * Double($0) / 30) } }
+check(Gesture.pinches.map(\.id) == ["2RO", "2ZS", "3RO", "3ZS", "4RO", "4ZS", "5RO", "5ZS"] && Set((Gesture.all + Gesture.pinches).map(\.id)).count == 36, "osiem gestów palców")
+for count in 2...5 {
+    check(pinches(hold(fingersAt(count, 60)) + slide(count, from: 60, to: 120) + [[]]) == ["\(count)RO"], "rozsunięcie, palce: \(count)")
+    check(pinches(hold(fingersAt(count, 120)) + slide(count, from: 120, to: 60) + [[]]) == ["\(count)ZS"], "zsunięcie, palce: \(count)")
+    check(pinches(hold(fingersAt(count, 80)) + (0...30).map { fingersAt(count, 80, x: 200 + Double($0) * 5) } + [[]]).isEmpty, "samo przesunięcie, palce: \(count)")
+    // Palce lądują co 40 ms, a po trzymaniu odrywają się po kolei.
+    let all = fingersAt(count, 90)
+    let landing = (1...count).flatMap { hold(Array(all.prefix($0)), 4) }, lifting = (1..<count).reversed().flatMap { hold(Array(all.prefix($0)), 20) }
+    check(pinches(landing + hold(all, 30) + lifting + [[]]).isEmpty, "dokładanie i zdejmowanie po kolei, palce: \(count)")
+    let moved = fingersAt(count, 150)
+    let after = (1..<count).reversed().flatMap { hold(Array(moved.prefix($0)), 20) }
+    check(pinches(landing + hold(all) + slide(count, from: 90, to: 150) + after + [[]]) == ["\(count)RO"], "gest i zdejmowanie po kolei, palce: \(count)")
+}
+check(pinches(hold(fingersAt(2, 60)) + slide(2, from: 60, to: 120) + slide(2, from: 120, to: 50) + slide(2, from: 50, to: 130) + [[]]) == ["2RO"], "bez powtórzenia przed oderwaniem palców")
+check(pinches(hold(fingersAt(2, 60)) + slide(2, from: 60, to: 120) + [[]] + hold(fingersAt(2, 120)) + slide(2, from: 120, to: 60)) == ["2RO", "2ZS"], "następny gest po oderwaniu")
+let scrub = (0...60).map { step -> [CGPoint] in
+    // Potarcie w bok i z powrotem, z palcami trochę zmieniającymi odległość.
+    let t = Double(step) / 60
+    return fingersAt(2, 50 + 14 * sin(t * 9), x: 200 + 70 * sin(t * 4 * .pi))
+}
+check(pinches(hold(fingersAt(2, 50)) + scrub + [[]]).isEmpty, "potarcie to nie zsunięcie")
+check(pinches(hold(fingersAt(2, 40)) + slide(2, from: 40, to: 52) + [[]]).isEmpty, "za mała zmiana")
+var broken = PinchTracker()
+for (index, points) in hold(fingersAt(3, 60)).enumerated() { _ = broken.update(points, time: Double(index) * 0.01) }
+broken.cancel()
+check(slide(3, from: 60, to: 140).enumerated().allSatisfy { broken.update($1, time: 1 + Double($0) * 0.01) == nil }, "przerwany dotyk")
 
 let right90 = turnGesture(true, 90), left90 = turnGesture(false, 90), right180 = turnGesture(true, 180)
 check(recognized(play(turn(peak: 170, end: 30), expected: right180).attempts) == "0P180", "niedokładny powrót ze 180")
@@ -515,6 +560,15 @@ check((0..<TimerPreset.all.count).map(TileStyle.standard) == [.ring, .hourglass,
 check(abs(TileStyle.topLevel(1) - 0.16) < 0.01 && TileStyle.topLevel(0) == 1 && TileStyle.bottomLevel(0) == 0 && (0.4..<1).contains(TileStyle.bottomLevel(1))
       && TileStyle.topLevel(0.5) < TileStyle.topLevel(0.2), "piasek w klepsydrze")
 check(TileStyle.eclipseDistance(0) > 2 && TileStyle.eclipseDistance(1) < 0.001 && abs(TileStyle.eclipseDistance(0.5) - 0.808) < 0.01, "zaćmienie")
+
+// Tarcze zegara: wskazówki i cyfry wyraźne w środku i na brzegu, także po odwróceniu kolorów.
+for face in ClockSettings.Face.allCases {
+    guard let colors = face.colors else { continue }
+    let lines = [colors.text, colors.hour, colors.minute] + (colors.ring.map { [$0] } ?? ClockSettings.Face.rainbowColors)
+    check(lines.allSatisfy { TileColor.isClear($0, on: colors.inner) && TileColor.isClear($0, on: colors.outer) }, "kontrast tarczy: \(face.name)")
+}
+check(ClockSettings.Face.analog.moved(by: -1) == .digitalRainbow && ClockSettings.Face.digitalRainbow.moved(by: 1) == .analog
+      && Set(ClockSettings.Face.allCases.map(\.name)).count == 10 && ClockSettings.Face.rainbowColors.count == 12, "przewijanie tarcz w kółko")
 
 // Stoper.
 var stopwatch = Stopwatch()

@@ -41,7 +41,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
         switch self {
         case .main: """
             # Cztery ekrany
-            Przechodzi się między nimi przesunięciem w lewo lub w prawo, z VoiceOverem trzema palcami. Potarcie dwoma palcami wraca na pierwszy.
+            Przechodzi się między nimi przesunięciem w lewo lub w prawo, z VoiceOverem trzema palcami. Wyjątkiem jest zegar, na którym ten gest zmienia tarczę. Potarcie dwoma palcami wraca na pierwszy.
             - Pierwszy: trzy timery, zegar i dyktowanie.
             - Drugi i trzeci: po trzy timery, na przykład do pracy i do kuchni.
             - Czwarty: trzy stopery.
@@ -68,6 +68,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             Podyktowany timer jest paskiem, który wypełnia się od lewej do prawej. Dźwięk końca, wygląd i gesty podyktowanego timera zmienia się czynnością Ustawienia dyktowanego timera. Rozpoznawanie mowy zapewnia Apple. Jeśli iPhone nie ma polskiego na urządzeniu, nagranie trafia na serwery Apple i potrzebny jest internet.
             # Zegar
             Stuknięcie włącza lub wyłącza zapowiedzi godzin. W czynnościach są Podaj godzinę, Zmień tarczę i Ustawienia zegara.
+            Gdy fokus VoiceOvera jest na zegarze, przesunięcie trzema palcami w lewo lub w prawo zmienia tarczę. Jest ich dziesięć, w tym sześć kolorowych. Żeby tym gestem przejść na inny ekran, najpierw ustaw fokus gdzie indziej, na przykład na timerze.
             # Przyciski na górze
             - Opaska: wibracje na opasce lub zegarku.
             - Gesty: lista przypisanych gestów i ich diagnostyka.
@@ -130,6 +131,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             Ekran zostaje włączony przez całą sesję. Zużywa to więcej baterii.
             # Gesty telefonu
             Do każdej czynności można przypisać jeden ruch telefonu, bez palców albo z palcami na panelu. Na liście są tylko gesty, których nie używa nic innego. Całość widać na ekranie Gesty.
+            Jeśli czynność nie ma własnego gestu, ale działa na nią gest uniwersalny, zamiast Brak słychać Uniwersalny i nazwę gestu.
             """
         case .clock: """
             # Do czego służy zegar
@@ -343,6 +345,18 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Odchyl telefon w tył i wróć do pionu. Panel otworzy się nad każdym ekranem aplikacji. Wyjątkiem są test gestów i pomiar opaski.
             - Połóż palce i wykonaj gest. Dźwięk mówi, ile palców widzi aplikacja.
             - Panel zostaje otwarty do następnych gestów. Zamyka go potarcie dwoma palcami, przycisk Zamknij, ten sam ruch w tył albo minuta bez dotyku.
+            # Zsuwanie i rozsuwanie palców
+            - Przyłóż palce, chwilę odczekaj i zsuń je razem albo rozsuń. Jeden gest na jedno przyłożenie.
+            - Z VoiceOverem te gesty działają tylko na panelu, bo poza nim dotyk należy do VoiceOvera.
+            - Bez VoiceOvera zsunięcie i rozsunięcie dwóch palców działa na każdym ekranie aplikacji, bez otwierania panelu. Wyjątkiem są test gestów i pomiar opaski.
+            - Na początku nie mają przypisanej czynności.
+            # Próba liczby palców
+            Nie każdy iPhone przekazuje aplikacji cztery i pięć palców. Dlatego ich gesty pojawiają się na listach dopiero po udanej próbie.
+            - Stuknij Próba liczby palców na panelu.
+            - Przyłóż cztery palce i oderwij je. Usłyszysz, ile palców dotarło i czy system przerwał dotyk.
+            - Przyłóż cztery palce jeszcze raz i rozsuń je. Gdy usłyszysz nazwę gestu, próba się udała.
+            - Zrób to samo z pięcioma palcami.
+            - Zamknij panel potarciem dwoma palcami.
             # Diagnostyka
             Sprawdza, które gesty wykonywane telefonem zdarzają się same podczas zwykłego używania.
             # Jak używać

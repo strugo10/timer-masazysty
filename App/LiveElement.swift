@@ -24,6 +24,8 @@ struct LiveElement: UIViewRepresentable {
     var actions: [TileAction] = []
     let activate: () -> Void
     var onFocus: () -> Void = {}
+    /// Przesunięcie trzema palcami: 1 w lewo, czyli następna wartość, -1 w prawo. Bez tego przewija się ekran.
+    var onScroll: ((Int) -> String)?
     /// Czy zaraz po pokazaniu przejąć fokus.
     var takesFocus = false
 
@@ -47,6 +49,7 @@ struct LiveElement: UIViewRepresentable {
         view.activate = activate
         view.onFocus = onFocus
         view.commands = commands
+        view.onScroll = onScroll
         view.accessibilityHint = hint
         view.accessibilityTraits = isSelected ? [.button, .selected] : .button
         view.set(actions)
@@ -57,6 +60,7 @@ struct LiveElement: UIViewRepresentable {
         var value: () -> String = { "" }
         var activate: () -> Void = {}
         var onFocus: () -> Void = {}
+        var onScroll: ((Int) -> String)?
         weak var commands: Commands?
         private var actions: [TileAction] = []
 
@@ -95,6 +99,19 @@ struct LiveElement: UIViewRepresentable {
         }
 
         override func accessibilityElementDidBecomeFocused() { onFocus() }
+
+        /// Fałsz oddaje gest ekranom, które przewijają się tak jak dotąd.
+        override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+            guard let onScroll else { return false }
+            let step: Int
+            switch direction {
+            case .left, .next: step = 1
+            case .right, .previous: step = -1
+            default: return false
+            }
+            UIAccessibility.post(notification: .pageScrolled, argument: onScroll(step))
+            return true
+        }
 
         override func accessibilityPerformMagicTap() -> Bool {
             guard let magicTap = commands?.magicTap else { return false }

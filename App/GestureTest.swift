@@ -421,6 +421,10 @@ struct TouchPad: UIViewRepresentable {
     let onChange: (_ fingers: Int, _ nearTop: Bool) -> Void
     /// Potarcie dwoma palcami, którego VoiceOver na tym polu nie odbiera.
     var onScrub: (() -> Void)?
+    /// Zsunięcie albo rozsunięcie palców.
+    var onPinch: ((PinchTracker.Pinch) -> Void)?
+    /// System przerwał dotyk.
+    var onInterrupt: (() -> Void)?
 
     func makeUIView(context: Context) -> PadView {
         let view = PadView()
@@ -430,14 +434,17 @@ struct TouchPad: UIViewRepresentable {
         view.accessibilityLabel = "Panel dotyku"
         view.accessibilityTraits = .allowsDirectInteraction
         view.accessibilityDirectTouchOptions = .silentOnTouch
-        view.onChange = onChange
-        view.onScrub = onScrub
+        update(view)
         return view
     }
 
-    func updateUIView(_ view: PadView, context: Context) {
+    func updateUIView(_ view: PadView, context: Context) { update(view) }
+
+    private func update(_ view: PadView) {
         view.onChange = onChange
         view.onScrub = onScrub
+        view.onPinch = onPinch
+        view.onInterrupt = onInterrupt
     }
 
     final class PadView: UIView {
@@ -446,10 +453,31 @@ struct TouchPad: UIViewRepresentable {
 
         var onChange: ((Int, Bool) -> Void)?
         var onScrub: (() -> Void)?
+        var onPinch: ((PinchTracker.Pinch) -> Void)?
+        var onInterrupt: (() -> Void)?
+        private var tracker = PinchTracker()
         private var active: Set<UITouch> = []
         /// Zmiany kierunku ruchu w poziomie; dwie oznaczają potarcie.
         private static let scrubLength = 40.0
         private var turns = 0, edge: Double?, isRight: Bool?
+
+        /// Bez tego trzy palce wywołują systemowe cofanie i kopiowanie.
+        override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
+
+        /// Prawda, gdy właśnie rozpoznano gest.
+        @discardableResult
+        private func track(_ event: UIEvent?) -> Bool {
+            guard onPinch != nil else { return false }
+            let time = event?.timestamp ?? ProcessInfo.processInfo.systemUptime
+            guard let pinch = tracker.update(active.map { $0.location(in: self) }, time: time) else { return false }
+            resetScrub()
+            wasPinched = true
+            onPinch?(pinch)
+            return true
+        }
+
+        /// Po zsunięciu te same palce nie mogą już zamknąć panelu.
+        private var wasPinched = false
 
         private func resetScrub() {
             turns = 0
@@ -458,14 +486,19 @@ struct TouchPad: UIViewRepresentable {
         }
 
         override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-            guard onScrub != nil, active.count == 2 else { return }
+            if track(event) { return }
+            guard onScrub != nil, active.count == 2, !wasPinched, !tracker.isPinching else { return }
             let x = active.map { $0.location(in: self).x }.reduce(0, +) / 2
             guard let from = edge else { return edge = x }
             if let right = isRight, right ? x > from : x < from {
                 // Dalej w tę samą stronę.
                 edge = x
             } else if abs(x - from) >= Self.scrubLength {
-                if isRight != nil { turns += 1 }
+                if isRight != nil {
+                    turns += 1
+                    // Zmiana kierunku oznacza potarcie, a nie zsuwanie.
+                    tracker.cancel()
+                }
                 isRight = x > from
                 edge = x
                 if turns >= 2 {
@@ -480,18 +513,23 @@ struct TouchPad: UIViewRepresentable {
         }
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            if active.isEmpty { wasPinched = false }
             active.formUnion(touches)
             resetScrub()
+            track(event)
             report()
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
             active.subtract(touches)
+            track(event)
             report()
         }
 
         override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+            onInterrupt?()
             active.subtract(touches)
+            if active.isEmpty { tracker = PinchTracker() } else { tracker.cancel() }
             report()
         }
     }
