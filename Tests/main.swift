@@ -516,6 +516,15 @@ check(abs(TileStyle.topLevel(1) - 0.16) < 0.01 && TileStyle.topLevel(0) == 1 && 
       && TileStyle.topLevel(0.5) < TileStyle.topLevel(0.2), "piasek w klepsydrze")
 check(TileStyle.eclipseDistance(0) > 2 && TileStyle.eclipseDistance(1) < 0.001 && abs(TileStyle.eclipseDistance(0.5) - 0.808) < 0.01, "zaćmienie")
 
+// Tarcze zegara: wskazówki i cyfry wyraźne w środku i na brzegu, także po odwróceniu kolorów.
+for face in ClockSettings.Face.allCases {
+    guard let colors = face.colors else { continue }
+    let lines = [colors.text, colors.hour, colors.minute] + (colors.ring.map { [$0] } ?? ClockSettings.Face.rainbowColors)
+    check(lines.allSatisfy { TileColor.isClear($0, on: colors.inner) && TileColor.isClear($0, on: colors.outer) }, "kontrast tarczy: \(face.name)")
+}
+check(ClockSettings.Face.analog.moved(by: -1) == .digitalRainbow && ClockSettings.Face.digitalRainbow.moved(by: 1) == .analog
+      && Set(ClockSettings.Face.allCases.map(\.name)).count == 10 && ClockSettings.Face.rainbowColors.count == 12, "przewijanie tarcz w kółko")
+
 // Stoper.
 var stopwatch = Stopwatch()
 stopwatch.start(at: evening)

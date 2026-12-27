@@ -41,7 +41,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
         switch self {
         case .main: """
             # Cztery ekrany
-            Przechodzi się między nimi przesunięciem w lewo lub w prawo, z VoiceOverem trzema palcami. Potarcie dwoma palcami wraca na pierwszy.
+            Przechodzi się między nimi przesunięciem w lewo lub w prawo, z VoiceOverem trzema palcami. Wyjątkiem jest zegar, na którym ten gest zmienia tarczę. Potarcie dwoma palcami wraca na pierwszy.
             - Pierwszy: trzy timery, zegar i dyktowanie.
             - Drugi i trzeci: po trzy timery, na przykład do pracy i do kuchni.
             - Czwarty: trzy stopery.
@@ -68,6 +68,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             Podyktowany timer jest paskiem, który wypełnia się od lewej do prawej. Dźwięk końca, wygląd i gesty podyktowanego timera zmienia się czynnością Ustawienia dyktowanego timera. Rozpoznawanie mowy zapewnia Apple. Jeśli iPhone nie ma polskiego na urządzeniu, nagranie trafia na serwery Apple i potrzebny jest internet.
             # Zegar
             Stuknięcie włącza lub wyłącza zapowiedzi godzin. W czynnościach są Podaj godzinę, Zmień tarczę i Ustawienia zegara.
+            Gdy fokus VoiceOvera jest na zegarze, przesunięcie trzema palcami w lewo lub w prawo zmienia tarczę. Jest ich dziesięć, w tym sześć kolorowych. Żeby tym gestem przejść na inny ekran, najpierw ustaw fokus gdzie indziej, na przykład na timerze.
             # Przyciski na górze
             - Opaska: wibracje na opasce lub zegarku.
             - Gesty: lista przypisanych gestów i ich diagnostyka.
