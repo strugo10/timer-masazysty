@@ -2,7 +2,7 @@ import Foundation
 
 /// Pomoc do ekranów, pisana jak w Markdownie: „# ” to nagłówek, „- ” punkt, „> ” link, a reszta to akapity.
 enum HelpPage: String, CaseIterable, Identifiable {
-    case main, timer, stopwatch, clock, band, bluetooth, measure, gestures, gestureTest, signing
+    case main, timer, stopwatch, clock, band, bandInput, bluetooth, measure, gestures, gestureTest, signing
 
     enum Block: Equatable {
         case heading(String), item(String), paragraph(String), link(String, URL)
@@ -18,6 +18,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
         case .clock: "Pomoc: gadający zegar"
         case .signing: "Podpisywanie na iPhonie"
         case .band: "Pomoc: opaska"
+        case .bandInput: "Pomoc: przyciski i ruchy opaski"
         case .bluetooth: "Pomoc: sterowanie przez Bluetooth"
         case .measure: "Pomoc: pomiary i testy"
         case .gestures: "Pomoc: gesty"
@@ -110,6 +111,11 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Drzewo gubiące liście: na koniec zostają gołe gałęzie.
             - Szklanka wody: wody ubywa.
             Rysunki są na czarnym tle, w naturalnych barwach. Kolor timera ma ramka, a także planeta i świeca.
+            # Kolory aplikacji
+            - Ciemne: czarne tło i jasny tekst. Tak jest na początku.
+            - Jasne: białe tło i ciemny tekst.
+            - Takie jak w iPhonie: zmieniają się razem z trybem jasnym i ciemnym iPhone'a.
+            To ustawienie dotyczy wszystkich ekranów. Inteligentna inwersja w Ustawieniach iPhone'a odwraca tło, tekst i prostokąty, a rysunki zostawia w naturalnych barwach. Zwykła inwersja odwraca wszystko.
             # Interwały
             Interwał to sygnał powtarzany w trakcie sesji, na przykład co 5 minut. Możesz ustawić trzy, każdy z innym dźwiękiem. Na liście są tylko wartości pasujące do czasu sesji i do pozostałych interwałów.
             # Znaczenie sygnałów
@@ -149,14 +155,14 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Kwadrans zaczyna się od stuknięcia. Jedno bzyknięcie to kwadrans po, dwa to wpół do, trzy to za kwadrans.
             Rodzaj wibracji na minutę i pięć minut zmienia się na ekranie Opaska.
             # Żeby zegar nie milkł
-            - Nie zamykaj tiny timer w przełączniku aplikacji. Jeśli iOS zamknie aplikację, przez kilka godzin zapowiedzi przychodzą jako powiadomienia.
+            - Nie zamykaj tricky timer w przełączniku aplikacji. Jeśli iOS zamknie aplikację, przez kilka godzin zapowiedzi przychodzą jako powiadomienia.
             - Po ponownym uruchomieniu iPhone'a otwórz aplikację.
             - Czuwanie w tle zużywa trochę baterii.
             """
         case .signing: """
             # Najważniejsze
             Aplikacje podpisane darmowym kontem Apple działają 7 dni. Potem trzeba je odświeżyć. Robi to SideInstaller na iPhonie, bez komputera.
-            - tiny timer: ta aplikacja.
+            - tricky timer: ta aplikacja.
             - SideInstaller: podpisuje, instaluje i odświeża.
             - WireGuard z tunelem Loopback: wewnętrzne połączenie, przez które iPhone instaluje aplikacje sam na sobie.
             # Odświeżanie co 5 lub 6 dni
@@ -164,15 +170,15 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - W WireGuard włącz Loopback.
             - Otwórz SideInstaller i kartę My apps.
             - Wybierz Refresh all i poczekaj do końca, nie wychodząc z aplikacji.
-            - Na liście powinny być tiny timer i SideInstaller, a przy nich nowa data ważności.
-            # Nowa wersja tiny timer
+            - Na liście powinny być tricky timer i SideInstaller, a przy nich nowa data ważności.
+            # Nowa wersja tricky timer
             - Pobierz plik poniższym linkiem. Trafi do Plików, do folderu Pobrane.
             - Włącz Loopback w WireGuard i otwórz SideInstaller.
-            - Na karcie Install wybierz Custom .ipa i wskaż tiny-timer.ipa.
+            - Na karcie Install wybierz Custom .ipa i wskaż tricky-timer.ipa.
             - Uruchom instalację i poczekaj na Installed, 100%.
             - Nie usuwaj starej wersji. Nowa ją zastąpi i zachowa ustawienia.
             - Numer wersji jest na początku pomocy na ekranie głównym.
-            > Pobierz tiny timer | https://github.com/strugo10/timer-masazysty/releases/download/najnowsza/tiny-timer.ipa
+            > Pobierz tricky timer | https://github.com/strugo10/timer-masazysty/releases/download/najnowsza/tricky-timer.ipa
             # Nowa wersja SideInstaller
             Pobierz plik i zainstaluj go tak samo, przez Custom .ipa. Aplikacja może się przy tym zamknąć, bo zastępuje samą siebie. Odczekaj minutę i otwórz ją ponownie.
             > Pobierz SideInstaller | https://github.com/FrizzleM/SideInstaller/releases/latest/download/SideInstaller.ipa
@@ -184,7 +190,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - W WireGuard wybierz plus, potem utworzenie z pliku, i wskaż Loopback.conf. Zezwól na dodanie VPN i włącz Loopback.
             - W SideInstallerze zaloguj się tym samym kontem Apple.
             - Gdy poprosi o parowanie, zapamiętaj kod. Wejdź w Ustawienia, Prywatność i ochrona, Tryb dewelopera, na samym dole wybierz Pair with SideInstaller i wpisz kod.
-            - Zainstaluj tiny timer, a potem sam SideInstaller, oba przez Custom .ipa.
+            - Zainstaluj tricky timer, a potem sam SideInstaller, oba przez Custom .ipa.
             > WireGuard w App Store | https://apps.apple.com/app/wireguard/id1441195209
             > Plik Loopback.conf | https://sideinstaller.net/loopback.html
             # Gdy coś nie działa
@@ -209,6 +215,8 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Dłuższy czas ma zawsze więcej bzyknięć, żeby sygnały się nie myliły. Dlatego lista wyboru zależy od poprzednich pozycji.
             - Przerwa oddziela części jednego sygnału.
             Podwójne stuknięcie pozycji odtwarza jej wibrację na opasce.
+            # Przyciski opaski
+            Przy sterowaniu przez Bluetooth przyciski opaski mogą sterować timerem. Czynności wybiera się na dole tego ekranu, a Test przycisków i ruchów opaski sprawdza, co działa.
             # Kiedy opaska wibruje
             O tym decydują interwały i finisz w ustawieniach timera.
             # Wibracje przez powiadomienia
@@ -219,19 +227,55 @@ enum HelpPage: String, CaseIterable, Identifiable {
             # Gdy opaska nie wibruje przez powiadomienia
             - Połącz opaskę z iPhone'em w aplikacji jej producenta.
             - W Ustawieniach iPhone'a wybierz Bluetooth, Więcej informacji przy opasce i włącz „Udostępniaj powiadomienia systemowe”. Niektóre opaski nie mają tej pozycji.
-            - W aplikacji producenta włącz powiadomienia i zaznacz tiny timer. Jeśli go tam nie ma, najpierw wyślij próbę.
+            - W aplikacji producenta włącz powiadomienia i zaznacz tricky timer. Jeśli go tam nie ma, najpierw wyślij próbę.
             - Wyłącz tryb Nie przeszkadzać na opasce i tryb skupienia na iPhonie.
             # Gdy opaska nie wibruje przez Bluetooth
             - Zamknij aplikację producenta, bo może przejąć opaskę.
             - Na ekranie Sterowanie przez Bluetooth wybierz Połącz ponownie.
-            - Nie zamykaj tiny timer w przełączniku aplikacji podczas sesji.
+            - Nie zamykaj tricky timer w przełączniku aplikacji podczas sesji.
+            """
+        case .bandInput: """
+            # Do czego służy ten ekran
+            Sprawdza, co iPhone odbiera z opaski, i na bieżąco mówi, co przyszło. Tu też wybierasz, co robią przyciski opaski.
+            # Przygotowanie
+            - Załóż opaskę na rękę.
+            - Zamknij aplikację Mi Fitness w przełączniku aplikacji, bo może przejąć opaskę.
+            - Pozycja Opaska na początku ekranu powinna mieć wartość Połączona.
+            - Zatrzymaj timer i muzykę.
+            # Test krok po kroku
+            - Stuknij Rozpocznij test krok po kroku. Możesz też stuknąć ekran iPhone'a dwa razy dwoma palcami.
+            - Wysłuchaj polecenia do końca. Potem zagra dźwięk i zaczyna się czekanie na opaskę.
+            - Zrób to, o co prosi iPhone. Każdy odebrany sygnał potwierdza dźwięk, wibracja i głos.
+            - Następny krok zaczyna się sam. Wcześniej przejdziesz do niego przyciskiem Dalej albo stuknięciem ekranu dwa razy dwoma palcami.
+            - Po udanym kroku opaska też stuknie. To znak, że działa łączność w obie strony.
+            - Na końcu usłyszysz, które kroki działają.
+            # Kroki bez wzroku
+            - Połączenie: opaska bzyczy, a Ty szukasz palcem przycisku na dole jej ekranu.
+            - Wiadomość: dotykasz jej i przesuwasz.
+            - Zdjęcie i założenie opaski.
+            - Machanie ręką: opaska przysyła licznik kroków, więc liczy się rytmiczny ruch.
+            - Dotykanie ekranu: sprawdza zwykłe stuknięcia jednym i dwoma palcami.
+            # Kroki, w których przydaje się wzrok
+            Szukanie telefonu i przyciski muzyki trzeba najpierw znaleźć w menu opaski. Oba kroki możesz pominąć.
+            # Nasłuch na żywo
+            Nie ma poleceń ani limitu kroków. Robisz z opaską, co chcesz, a iPhone mówi, co odebrał, i od razu wykonuje przypisane czynności. Działa też podczas trwania timera.
+            # Przyciski opaski sterują aplikacją
+            - Machnij na przycisku w górę lub w dół, żeby wybrać czynność.
+            - Na początku działa tylko Szukanie telefonu: podaje czas timera.
+            - Odrzucenie i wyciszenie działają, gdy opaska bzyczy sygnał timera. Dotknięcie kończy też samo bzyczenie.
+            - Przyciski muzyki sterują wtedy timerem, a nie muzyką.
+            - Czynności działają, dopóki opaska jest połączona. Głos na zablokowanym ekranie słychać, gdy trwa timer albo działa zegar.
+            # Czego opaska nie przysyła
+            Ma czujnik obrotów, ale znany protokół nie udostępnia jego odczytów. Dlatego obrót nadgarstka i pojedyncze machnięcie nie dotrą do iPhone'a.
+            # Wyniki
+            Po teście wybierz Wyślij wyniki na GitHub. Raport jest publiczny. Zawiera odebrane sygnały i przyrost kroków, bez tętna i bez klucza.
             """
         case .bluetooth: """
             # Do czego służy ten ekran
             Aplikacja może sterować wibracjami opaski Xiaomi lub Redmi bez powiadomień. Dzięki temu są różne rodzaje wibracji. Sprawdzono to na Redmi Band Pro.
             # Co się zmienia po włączeniu
             - Dźwięki sesji odtwarza sama aplikacja, także przy zablokowanym ekranie i w trybie cichym.
-            - Nie zamykaj tiny timer w przełączniku aplikacji podczas sesji.
+            - Nie zamykaj tricky timer w przełączniku aplikacji podczas sesji.
             - Gdy opaska się rozłączy, sygnały przychodzą jako zwykłe powiadomienia.
             # Klucz opaski
             Opaska przyjmuje polecenia tylko z kluczem. Ma go aplikacja Mi Fitness.
@@ -249,6 +293,8 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Zdejmij opaskę i połóż ją na czymś miękkim, na przykład na złożonym ręczniku.
             - Zamknij Mi Fitness, wstrzymaj muzykę i zadbaj o ciszę.
             - Wybierz Test automatyczny i połóż iPhone'a na opasce.
+            # Test przycisków i ruchów opaski
+            To osobny ekran. Sprawdza, co iPhone odbiera z opaski, i ma własną pomoc.
             # Podczas testu
             - Niczego nie musisz dotykać. Test trwa zwykle do pół godziny.
             - Gdy weźmiesz iPhone'a do ręki, pomiar się wstrzyma. Po odłożeniu ruszy dalej.
@@ -278,7 +324,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             Gesty przypisuje się w ustawieniach timera, stopera, zegara i dyktowania. Tu jest ich lista.
             # Kiedy działają gesty bez palców
             - Tylko przy otwartej aplikacji: najmniejsze zużycie baterii.
-            - Także po zablokowaniu: działają, jeśli w chwili zablokowania tiny timer był na wierzchu. Po przejściu do innej aplikacji wyłączają się po kilkunastu sekundach. Wymaga kodu blokady iPhone'a.
+            - Także po zablokowaniu: działają, jeśli w chwili zablokowania tricky timer był na wierzchu. Po przejściu do innej aplikacji wyłączają się po kilkunastu sekundach. Wymaga kodu blokady iPhone'a.
             - Zawsze: działają także w innych aplikacjach.
             Dyktowanie i gesty z palcami zawsze wymagają otwartej aplikacji. Nie zamykaj jej w przełączniku aplikacji.
             # Gesty uniwersalne

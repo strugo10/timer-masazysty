@@ -32,6 +32,28 @@ final class Speaker {
         }
     }
 
+    /// Mówi przez VoiceOver i czeka do końca wypowiedzi. Bez VoiceOvera czeka tylko chwilę, bo tekst jest na ekranie.
+    func sayAndWait(_ message: String, unless isOver: () -> Bool = { false }) async {
+        var finished = false
+        let observer = NotificationCenter.default.addObserver(forName: UIAccessibility.announcementDidFinishNotification, object: nil, queue: .main) { note in
+            // Poprzedni komunikat też może się właśnie skończyć.
+            let text = note.userInfo?[UIAccessibility.announcementStringValueUserInfoKey]
+            let spoken = (text as? NSAttributedString)?.string ?? text as? String
+            if spoken == nil || spoken == message { finished = true }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        say(message, after: 0.5)
+        guard UIAccessibility.isVoiceOverRunning else {
+            try? await Task.sleep(for: .seconds(1))
+            return
+        }
+        // Zapas na wolną mowę, gdyby iOS nie zgłosił końca.
+        for _ in 0..<Int(40 + Double(message.count) * 0.6) where !finished && !Task.isCancelled && !isOver() {
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        try? await Task.sleep(for: .milliseconds(300))
+    }
+
     func stop() {
         pending?.cancel()
         speech.stopSpeaking(at: .immediate)

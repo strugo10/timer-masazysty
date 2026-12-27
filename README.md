@@ -1,4 +1,4 @@
-# tiny timer
+# tricky timer
 
 Timer na iPhone'a dla masażysty, projektowany pod VoiceOver. Wymaga iOS 26.1 lub nowszego.
 
@@ -7,6 +7,7 @@ Timer na iPhone'a dla masażysty, projektowany pod VoiceOver. Wymaga iOS 26.1 lu
 - Dyktowanie po polsku, np. „ustaw timer na 1 godzinę i 35 minut” albo „alarm o 15:30”.
 - Do najważniejszych czynności timera, stopera, zegara i dyktowania można przypisać ruch telefonu.
 - Do trzech interwałów, każdy z własnym dźwiękiem. Sygnały mówią, ile minut minęło: długi to 10 minut, krótki 5, lekkie stuknięcie 1.
+- Ciemne kolory, na życzenie jasne albo takie jak w iPhonie. Przy inteligentnej inwersji rysunki zachowują naturalne barwy.
 - Finisz przed końcem, liczony jako procent czasu.
 - Działa przy zablokowanym ekranie. Wtedy wszystkie wibracje są jednakowe, bo tak działają powiadomienia iOS, a pełny sygnał przekazuje dźwięk.
 
@@ -20,6 +21,7 @@ Przycisk „Opaska” na ekranie głównym.
 
 - Przez powiadomienia, z opaskami dowolnej firmy, które pokazują powiadomienia z iPhone'a. Ustawia się liczbę wibracji i odstęp między nimi, a próby odtwarzają cały sygnał.
 - Bezpośrednio przez Bluetooth, dla opasek Xiaomi z usługą FE95 (sprawdzone na Redmi Band Pro). Sygnały zapisuje się krótkim stuknięciem i seriami bzyknięć, a liczbę bzyknięć minuty, pięciu i dziesięciu minut, finiszu i końca można ustawić. Wymaga klucza opaski, który aplikacja znajduje w folderze Mi Fitness w Plikach iPhone'a albo przyjmuje ze schowka. Protokół odtworzono na podstawie projektu Gadgetbridge.
+- Przyciski opaski sterują timerem: szukanie telefonu, odrzucenie bzyczącego sygnału, muzyka. Prowadzony głosem test na żywo sprawdza, co opaska przysyła do iPhone'a.
 - Pomoc na każdym ekranie objaśnia jego pozycje. Ma nagłówki, po których można skakać VoiceOverem.
 - Pomiary i testy: iPhone położony na opasce liczy jej bzyknięcia mikrofonem i czujnikiem ruchu, sam ustala rytm i wysyła wyniki jako zgłoszenie. Zegar można przyspieszyć do 5 razy.
 - Czynność „Test” przy timerze na ekranie głównym wykonuje plan z pliku `plan.json` w gałęzi `testy`, wybiera najlepsze ustawienia opaski i wysyła wyniki. Zmiana planu nie wymaga nowej wersji aplikacji.
@@ -27,7 +29,7 @@ Przycisk „Opaska” na ekranie głównym.
 
 ## Instalacja z Windows
 
-1. Pobierz `tiny-timer.ipa` z sekcji Releases.
+1. Pobierz `tricky-timer.ipa` z sekcji Releases.
 2. Podłącz iPhone'a kablem, otwórz Sideloadly, wskaż plik i podaj swoje Apple ID.
 3. Na iPhonie zaufaj swojemu Apple ID (Ustawienia, Ogólne, VPN i zarządzanie urządzeniem) i włącz Tryb dewelopera (Ustawienia, Prywatność i ochrona).
 

@@ -19,7 +19,11 @@ struct BandView: View {
                 }
             }
             if settings.mode == .notifications { notifications }
-            if settings.mode == .direct { direct }
+            if settings.mode == .direct {
+                direct
+                Section { NavigationLink("Test przycisków i ruchów opaski") { BandInputView() } }
+                BandButtonRows()
+            }
             Section {
                 NavigationLink("Sterowanie przez Bluetooth") { BandAdvancedView() }
             }

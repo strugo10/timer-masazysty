@@ -28,30 +28,41 @@ struct TimerFace<Content: View>: View {
                             .position(x: area.size.width / 2, y: area.size.height / 2)
                     }
                 }
-                .modifier(BlackFrame(color: color, isSelected: isSelected && progress == nil))
+                .modifier(Card(color: color, isSelected: isSelected && progress == nil, isPicture: true))
         default:
             VStack(spacing: 4) {
                 TimerArt(style: style, color: color, progress: progress, tick: tick)
-                content().foregroundStyle(Color.white).fixedSize(horizontal: false, vertical: true)
+                    .padding(4)
+                    .background(Color.black, in: RoundedRectangle(cornerRadius: 12))
+                    // Inteligentna inwersja zostawia rysunek w naturalnych barwach, jak zdjęcie. Zwykła odwraca wszystko.
+                    .accessibilityIgnoresInvertColors()
+                content().foregroundStyle(Color.primary).fixedSize(horizontal: false, vertical: true)
             }
-            .modifier(BlackFrame(color: color, isSelected: isSelected && progress == nil))
+            .modifier(Card(color: color, isSelected: isSelected && progress == nil))
         }
     }
 }
 
-/// Czarne tło z ramką w kolorze timera, bo rysunki mają barwy naturalne.
-private struct BlackFrame: ViewModifier {
+/// Karta w kolorze ekranu, z ramką w kolorze timera. Rysunek zajmujący całą kartę ma zawsze czarne tło.
+private struct Card: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
     let color: TileColor
     let isSelected: Bool
+    var isPicture = false
 
     func body(content: Content) -> some View {
         content
-            .padding(10)
+            .padding(6)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.black, in: RoundedRectangle(cornerRadius: 20))
+            .background(isPicture ? Color.black : Color(.systemBackground), in: RoundedRectangle(cornerRadius: 20))
+            .accessibilityIgnoresInvertColors(isPicture)
             .overlay {
-                RoundedRectangle(cornerRadius: 20).strokeBorder(Color(color.onBlack), lineWidth: 4)
-                if isSelected { RoundedRectangle(cornerRadius: 16).inset(by: 6).strokeBorder(Color.white, lineWidth: 3) }
+                RoundedRectangle(cornerRadius: 20).strokeBorder(Color(scheme == .dark ? color.onBlack : color.onWhite), lineWidth: 4)
+                // Na czarnym rysunku linia wyboru też musi być widoczna.
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 16).inset(by: 6).strokeBorder(isPicture ? Color.white : Color.primary, lineWidth: 3)
+                        .accessibilityIgnoresInvertColors(isPicture)
+                }
             }
             .contentShape(RoundedRectangle(cornerRadius: 20))
     }

@@ -179,6 +179,8 @@ final class BandSession {
         /// Opaska odebrała polecenie, ale go nie wykonała.
         case unsupported(String)
         case note(String)
+        /// Dotknięcie przycisku albo zmiana stanu opaski.
+        case received(BandEvent)
     }
 
     private struct Item {
@@ -229,16 +231,28 @@ final class BandSession {
         case .call: add("początek połączenia", Self.message(id: 0, package: "phone", name: "phone", body: "Sygnał", time: time, call: true), encrypted: true)
         case .notification:
             messageID += 1
-            add("powiadomienie", Self.message(id: messageID, package: "pl.strugo10.tinytimer", name: "tiny timer", body: "Sygnał", time: time, call: false), encrypted: true)
+            add("powiadomienie", Self.message(id: messageID, package: "pl.strugo10.trickytimer", name: "tricky timer", body: "Sygnał", time: time, call: false), encrypted: true)
         }
     }
 
     func end(_ trigger: BandTrigger) {
         switch trigger {
         case .call: dismiss("koniec połączenia", id: 0, package: "phone")
-        case .notification: dismiss("koniec powiadomienia", id: messageID, package: "pl.strugo10.tinytimer")
+        case .notification: dismiss("koniec powiadomienia", id: messageID, package: "pl.strugo10.trickytimer")
         }
     }
+
+    func ask(_ request: BandRequest) { add(request.name, request.body, encrypted: true) }
+
+    private static let openableID = 9000, openableKey = "0|pl.strugo10.trickytimer|9000|null|9000"
+
+    /// Wiadomość, którą na opasce można otworzyć na telefonie.
+    func showMessage(_ body: String, time: String) {
+        add("wiadomość", Self.message(id: Self.openableID, package: "pl.strugo10.trickytimer", name: "tricky timer", body: body, time: time, call: false,
+                                      key: Self.openableKey), encrypted: true)
+    }
+
+    func hideMessage() { dismiss("koniec wiadomości", id: Self.openableID, package: "pl.strugo10.trickytimer", key: Self.openableKey) }
 
     static let modelNote = "Model i oprogramowanie: "
 
@@ -250,16 +264,17 @@ final class BandSession {
         add("pytanie 2/1", Proto.number(1, 2) + Proto.number(2, 1), encrypted: true)
     }
 
-    private static func message(id: Int, package: String, name: String, body: String, time: String, call: Bool) -> [UInt8] {
+    private static func message(id: Int, package: String, name: String, body: String, time: String, call: Bool, key: String? = nil) -> [UInt8] {
         func text(_ field: Int, _ value: String) -> [UInt8] { Proto.bytes(field, Array(value.utf8)) }
-        var content = text(1, package) + text(2, name) + text(3, "tiny timer") + text(4, "") + text(5, body)
+        var content = text(1, package) + text(2, name) + text(3, "tricky timer") + text(4, "") + text(5, body)
         content += text(6, time) + Proto.number(7, id)
         if call { content += Proto.number(8, 1) + Proto.number(11, 0) }
+        if let key { content += text(12, key) + Proto.number(13, 1) }
         return command(7, 0, 9, Proto.bytes(3, Proto.bytes(1, content)))
     }
 
-    private func dismiss(_ name: String, id: Int, package: String) {
-        let which = Proto.number(1, id) + Proto.bytes(2, Array(package.utf8)) + Proto.bytes(4, [])
+    private func dismiss(_ name: String, id: Int, package: String, key: String = "") {
+        let which = Proto.number(1, id) + Proto.bytes(2, Array(package.utf8)) + Proto.bytes(4, Array(key.utf8))
         add(name, Self.command(7, 1, 9, Proto.bytes(4, Proto.bytes(1, which))), encrypted: true)
     }
 
@@ -360,7 +375,11 @@ final class BandSession {
         let subtype = command.number(2) ?? 0
         let status = command.number(100).map { ", status \($0)" } ?? ""
         report(.note("Opaska: polecenie \(type)/\(subtype)\(status)"))
-        guard type == 1 else { return describe(type, subtype, command, plain) }
+        guard type == 1 else {
+            describe(type, subtype, command, plain)
+            if let event = BandEvent(command) { report(.received(event)) }
+            return
+        }
         switch (subtype, step) {
         case (26, .nonce): answer(command)
         case (26, _): report(.takenOver)

@@ -7,6 +7,39 @@ extension Color {
     static func text(on rgb: [Double]) -> Color { TileColor.needsBlackText(on: rgb) ? .black : .white }
 }
 
+/// Kolory całej aplikacji. Ciemne są podstawą, bo rysunki mają czarne tło.
+enum Appearance: String, CaseIterable {
+    case dark, light, system
+
+    static let key = "appearance"
+    static var current: Appearance { UserDefaults.standard.string(forKey: key).flatMap { Appearance(rawValue: $0) } ?? .dark }
+
+    var name: String {
+        switch self {
+        case .dark: "Ciemne"
+        case .light: "Jasne"
+        case .system: "Takie jak w iPhonie"
+        }
+    }
+
+    var scheme: ColorScheme? {
+        switch self {
+        case .dark: .dark
+        case .light: .light
+        case .system: nil
+        }
+    }
+
+    /// Dla osobnych okien, których nie obejmuje ustawienie SwiftUI.
+    var style: UIUserInterfaceStyle {
+        switch self {
+        case .dark: .dark
+        case .light: .light
+        case .system: .unspecified
+        }
+    }
+}
+
 /// Skąd dokąd przesuwa się odwrócony kolor.
 enum ProgressDirection: String, CaseIterable {
     case down, right

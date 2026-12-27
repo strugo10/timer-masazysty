@@ -83,6 +83,8 @@ final class BandLink: NSObject, ObservableObject {
     var isPlaying: Bool { playingUntil > Date() }
     /// Pomiar dopisuje do swojego logu zdarzenia z opaski.
     var listener: ((String) -> Void)?
+    /// Test przycisków przejmuje zdarzenia. Bez niego sterują one aplikacją.
+    var onEvent: ((BandEvent) -> Void)?
     /// Model opaski, znany po pytaniu o urządzenie.
     private(set) var model: String?
     /// Sposób, którym ostatnio wywołano wibrację.
@@ -122,6 +124,7 @@ final class BandLink: NSObject, ObservableObject {
     /// Zrywa tylko nasze połączenie; aplikacja Xiaomi zachowuje swoje.
     func disconnect() {
         playing?.cancel()
+        playingUntil = .distantPast
         timeout?.cancel()
         if central?.state == .poweredOn { central?.stopScan() }
         let old = peripheral
@@ -147,7 +150,7 @@ final class BandLink: NSObject, ObservableObject {
         note("Pomiar, sygnał: \(beats.map(\.code).joined(separator: ", "))")
         run(beats, settings)
         await playing?.value
-        return playingUntil == .distantPast && state == .ready
+        return completed && state == .ready
     }
 
     /// Zaczyna połączenie i oddaje chwilę potwierdzenia, liczoną od uruchomienia telefonu.
@@ -168,6 +171,7 @@ final class BandLink: NSObject, ObservableObject {
     private func run(_ beats: [BandBeat], _ settings: BandSettings) {
         playing?.cancel()
         playingUntil = .distantFuture
+        completed = false
         starts = []
         plays = plays.suffix(300) + [Play(beats: beats, starts: [])]
         playing = Task {
@@ -175,13 +179,23 @@ final class BandLink: NSObject, ObservableObject {
             if beats.first != .short { await wakeIfNeeded(settings.wake ?? .call) }
             for beat in beats {
                 if Task.isCancelled { return }
-                guard await play(beat, settings) else { return }
+                guard await play(beat, settings) else {
+                    // Bez tego po zerwanym połączeniu opaska wyglądałaby na wiecznie zajętą.
+                    if !Task.isCancelled { playingUntil = .distantPast }
+                    return
+                }
                 lastActivity = Date()
                 try? await Task.sleep(for: .milliseconds(settings.pause))
             }
-            if !Task.isCancelled { playingUntil = .distantPast }
+            if !Task.isCancelled {
+                playingUntil = .distantPast
+                completed = true
+            }
         }
     }
+
+    /// Czy ostatni sygnał wyszedł w całości.
+    private var completed = false
 
     /// Czas biegnie od potwierdzenia, bo polecenia docierają z różnym opóźnieniem. Fałsz oznacza przerwanie.
     private func play(_ beat: BandBeat, _ settings: BandSettings) async -> Bool {
@@ -248,7 +262,34 @@ final class BandLink: NSObject, ObservableObject {
             try? await Task.sleep(for: .milliseconds(10))
             if Task.isCancelled { return false }
         }
+        // Bez potwierdzenia czas liczy się od teraz, a nie od poprzedniego polecenia.
+        if confirmations == before { confirmedAt = ProcessInfo.processInfo.systemUptime }
         return !Task.isCancelled
+    }
+
+    // MARK: Zdarzenia z opaski
+
+    /// Fałsz, gdy opaska nie jest połączona.
+    @discardableResult
+    func request(_ request: BandRequest) -> Bool {
+        guard let session, state == .ready else { return false }
+        session.ask(request)
+        return true
+    }
+
+    func showMessage(_ text: String) { if state == .ready { session?.showMessage(text, time: Self.timestamp()) } }
+    func hideMessage() { if state == .ready { session?.hideMessage() } }
+
+    private func received(_ event: BandEvent) {
+        if case .live = event {} else { note("Opaska przysłała: \(event.name)") }
+        switch event {
+        // Dotknięcie kończy cały sygnał, także jego dalsze części.
+        case .reject, .ignore: silence()
+        case .findPhone: request(.endFindPhone)
+        case .musicOpened: if onEvent != nil || BandControl.shared.usesMusic { request(.music(isPlaying: true)) }
+        default: break
+        }
+        if let onEvent { onEvent(event) } else { BandControl.shared.handle(event) }
     }
 
     private static func timestamp() -> String {
@@ -275,6 +316,8 @@ final class BandLink: NSObject, ObservableObject {
         if let session, state == .ready, playingUntil > Date() {
             playingUntil = .distantPast
             session.end(active)
+            // Opaska zdarza się pominąć koniec połączenia.
+            if active == .call { session.end(.call) }
         }
     }
 
@@ -374,6 +417,7 @@ final class BandLink: NSObject, ObservableObject {
         case .note(let text):
             note(text)
             if text.hasPrefix(BandSession.modelNote) { model = String(text.dropFirst(BandSession.modelNote.count)) }
+        case .received(let event): received(event)
         case .ready:
             timeout?.cancel()
             note("Zalogowano")

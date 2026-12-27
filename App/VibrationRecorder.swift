@@ -61,7 +61,8 @@ final class VibrationRecorder {
             self.lock.withLock {
                 self.motions.append(Motion(time: data.timestamp, acceleration: sample.acceleration, gravity: sample.gravity))
                 if let first = self.motions.first, data.timestamp - first.time > Self.kept + 10 {
-                    self.motions.removeFirst(1000)
+                    // Po przerwie w odczytach może ich być mniej.
+                    self.motions.removeFirst(min(1000, self.motions.count))
                 }
             }
             self.append([(.motion, VibrationFrame(time: data.timestamp, value: value))])
@@ -104,8 +105,8 @@ final class VibrationRecorder {
         lock.withLock {
             for (channel, frame) in new {
                 frames[channel, default: []].append(frame)
-                if let first = frames[channel]?.first, frame.time - first.time > Self.kept + 10 {
-                    frames[channel]?.removeFirst(1000)
+                if let list = frames[channel], let first = list.first, frame.time - first.time > Self.kept + 10 {
+                    frames[channel] = Array(list.dropFirst(1000))
                 }
             }
         }

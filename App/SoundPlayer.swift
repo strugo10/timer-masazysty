@@ -48,6 +48,18 @@ enum KeepAlive {
         return loop?.play() ?? false
     }
 
+    /// Przywraca dźwięk dla zegara i innych funkcji działających w tle, gdy skończy się nagrywanie albo test opaski.
+    static func restoreAudio() {
+        let audio = AVAudioSession.sharedInstance()
+        if isOn {
+            try? audio.setCategory(.playback, mode: .default, options: .mixWithOthers)
+            try? audio.setActive(true)
+            resume()
+        } else {
+            try? audio.setCategory(.ambient, mode: .default)
+        }
+    }
+
     private static func watch() {
         guard !watching else { return }
         watching = true
@@ -77,7 +89,7 @@ enum KeepAlive {
 /// Blokada wygaszania ekranu, niezależna dla timera i testu gestów.
 @MainActor
 enum ScreenAwake {
-    enum Reason { case session, test, measure }
+    enum Reason { case session, test, measure, bandInput }
 
     private static var reasons: Set<Reason> = []
 

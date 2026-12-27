@@ -20,18 +20,21 @@ final class Dictation: ObservableObject {
 
     func listen() async -> Outcome {
         guard !isListening, !KeepAlive.recording else { return .cancelled }
-        guard UIApplication.shared.applicationState == .active else { return .failed("Otwórz tiny timer, żeby dyktować") }
+        guard UIApplication.shared.applicationState == .active else { return .failed("Otwórz tricky timer, żeby dyktować") }
         isListening = true
         text = ""
         wantsEnd = false
         defer { isListening = false }
-        guard await Self.allowed() else { return .failed("Włącz mikrofon i rozpoznawanie mowy dla tiny timer w Ustawieniach iPhone'a") }
+        guard await Self.allowed() else { return .failed("Włącz mikrofon i rozpoznawanie mowy dla tricky timer w Ustawieniach iPhone'a") }
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "pl-PL")), recognizer.isAvailable else {
             return .failed("Rozpoznawanie mowy jest teraz niedostępne. Sprawdź internet")
         }
 
         KeepAlive.recording = true
-        defer { Self.restoreAudio() }
+        defer {
+            KeepAlive.recording = false
+            KeepAlive.restoreAudio()
+        }
         let audio = AVAudioSession.sharedInstance()
         do {
             try audio.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .defaultToSpeaker, .allowBluetoothA2DP])
@@ -112,19 +115,6 @@ final class Dictation: ObservableObject {
                                               _ state: Heard) -> SFSpeechRecognitionTask {
         recognizer.recognitionTask(with: request) { result, error in
             state.update(result?.bestTranscription.formattedString, finished: error != nil || result?.isFinal == true)
-        }
-    }
-
-    /// Przywraca dźwięk dla zegara i innych funkcji działających w tle.
-    private static func restoreAudio() {
-        KeepAlive.recording = false
-        let audio = AVAudioSession.sharedInstance()
-        if KeepAlive.isOn {
-            try? audio.setCategory(.playback, mode: .default, options: .mixWithOthers)
-            try? audio.setActive(true)
-            KeepAlive.resume()
-        } else {
-            try? audio.setCategory(.ambient, mode: .default)
         }
     }
 }

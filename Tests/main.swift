@@ -310,8 +310,8 @@ func bandTalk(secret bandSecret: [UInt8], maxWrite: Int, status: Int? = nil, ord
 }
 let talk = bandTalk(secret: secret, maxWrite: 182)
 check(talk.events.contains(.ready) && talk.events.last == .accepted("początek połączenia"), "logowanie i wibracja")
-check(hex(talk.packet) == "000002010100b82c6528b5abe1511b0c47d57656e30f12bbada5106112358c0f594c4c2ea5b3552e4d8eb7b2e37b8f84d6b11b21314714777b2f38cbd1f48eb9659eaf5d62ba251f5258a4d1fc30953a", "zaszyfrowane polecenie wibracji")
-check(hex(talk.command) == "080710004a401a3e0a3c0a0570686f6e65120570686f6e651a0a74696e792074696d657222002a075379676e61c582320f323032363132323454323331353030380040015800", "treść polecenia wibracji")
+check(hex(talk.packet) == "000002010100b82c6528b5a9e12f1b0e47d57656e30f12bbada5106112358c0959574b34eebe1c374191f0c0eb7cf6fae2a61d8ad2b09977442f3ec8d5f788df63f9ac5b63bf2d2f2a59bcd04666a18b2103", "zaszyfrowane polecenie wibracji")
+check(hex(talk.command) == "080710004a421a400a3e0a0570686f6e65120570686f6e651a0c747269636b792074696d657222002a075379676e61c582320f323032363132323454323331353030380040015800", "treść polecenia wibracji")
 let split = bandTalk(secret: secret, maxWrite: 20)
 check(split.events.last == .accepted("początek połączenia") && split.command == talk.command, "polecenie w częściach")
 check(bandTalk(secret: secret, maxWrite: 182, status: 1).events.contains(.unsupported("2/59, status 1")), "odmowa wzoru")
@@ -320,6 +320,25 @@ let callText = Proto.parse(call)?.bytes(9).flatMap(Proto.parse)?.bytes(3).flatMa
 check(Proto.parse(call)?.number(1) == 7 && callText?.number(8) == 1 && callText?.bytes(1) == Array("phone".utf8), "początek połączenia")
 check(hex(bandTalk(secret: secret, maxWrite: 182) { $0.end(.call) }.command) == "080710014a0f220d0a0b0800120570686f6e652200", "koniec połączenia")
 check(bandTalk(secret: phoneNonce, maxWrite: 182).events.last == .wrongKey, "zły klucz")
+
+// Zdarzenia z opaski, zapisane tak, jak opisuje je Gadgetbridge.
+func event(_ type: Int, _ subtype: Int, _ body: [UInt8] = []) -> BandEvent? {
+    Proto.parse(Proto.number(1, type) + Proto.number(2, subtype) + body).flatMap { BandEvent($0) }
+}
+func musicKey(_ key: Int, _ volume: Int? = nil) -> BandEvent? {
+    event(18, 2, Proto.bytes(20, Proto.bytes(2, Proto.number(1, key) + (volume.map { Proto.number(2, $0) } ?? []))))
+}
+check(event(7, 2) == .reject && event(7, 5) == .ignore && event(18, 0) == .musicOpened, "dotknięcia połączenia i muzyki")
+check([0, 1, 3, 4].map { musicKey($0) } == [.key(.play), .key(.pause), .key(.previous), .key(.next)], "przyciski muzyki")
+check(musicKey(5, 100) == .key(.louder) && musicKey(5, 0) == .key(.quieter) && musicKey(9) == .other(18, 2), "głośność z opaski")
+check(event(2, 17, Proto.bytes(4, Proto.number(5, 0))) == .findPhone && event(2, 17, Proto.bytes(4, Proto.number(5, 1))) == .findPhoneEnded, "szukanie telefonu")
+check(event(2, 78, Proto.bytes(4, Proto.bytes(48, Proto.number(1, 0) + Proto.number(3, 1) + Proto.number(4, 0)))) == .state(BandState(worn: true, charging: false))
+      && event(2, 79, Proto.bytes(4, Proto.bytes(49, Proto.number(2, 2)))) == .state(BandState(worn: false)), "opaska na ręce i zdjęta")
+check(event(8, 47, Proto.bytes(10, Proto.bytes(39, Proto.number(1, 1234) + Proto.number(3, 7) + Proto.number(4, 70)))) == .live(BandLive(steps: 1234, activity: 7, pulse: 70)), "liczniki ruchu")
+check(event(7, 0, Proto.number(100, 0)) == nil && event(2, 1, Proto.bytes(4, [])) == nil && event(9, 9) == .other(9, 9), "odpowiedzi to nie dotknięcia")
+check(hex(bandTalk(secret: secret, maxWrite: 182) { $0.ask(.endFindPhone) }.command) == "0802101122022801" && hex(BandRequest.live(true).body) == "0808102d"
+      && Proto.parse(BandRequest.music(isPlaying: true).body)?.bytes(20) != nil, "prośby do opaski")
+check(BandButton(.key(.pause)) == .play && BandButton(.reject) == .reject && BandButton(.dismissed) == nil, "przyciski z czynnościami")
 
 // Klucz z plików Mi Fitness: jedna baza cała w -wal, druga z danymi w osobnym pliku.
 let fromFiles = BandKeyFile.search(URL(fileURLWithPath: "Tests/MiFitness"))
@@ -477,8 +496,9 @@ check(TimerPreset.all.count == TimerPreset.dictated + 1, "timery na wszystkich e
 for color in TileColor.allCases {
     let text = [color.rgb, color.inverse].map { max(TileColor.contrast($0, [0, 0, 0]), TileColor.contrast($0, [1, 1, 1])) }
     check(text.min()! >= 4.5 && TileColor.contrast(color.rgb, color.inverse) >= 3, "kontrast: \(color.name)")
-    check(TileColor.contrast(color.onBlack, [0, 0, 0]) >= 3 && TileColor.contrast(color.onBlack, color.inverse) >= 1.5, "na czarnym tle: \(color.name)")
+    check(TileColor.isClear(color.onBlack, on: [0, 0, 0]) && TileColor.isClear(color.onWhite, on: [1, 1, 1]), "ramka na czarnym i białym tle, także po odwróceniu: \(color.name)")
 }
+check(TileColor.contrast(TileColor.accent, [1, 1, 1]) >= 4.5, "główny przycisk")
 let standard = TileColor.timers + TileColor.stopwatches
 check(Set(standard).count == standard.count && TileColor.timers.count == TimerPreset.all.count, "różne kolory na start")
 check(TileColor.free(own: .yellow, used: standard) == [.yellow, .white, .navy, .gray, .beige, .mint, .olive], "zajęte kolory wypadają z listy")

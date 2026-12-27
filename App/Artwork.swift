@@ -168,8 +168,6 @@ struct Artwork {
         paint.oval(x, base + plate * 0.02, wide * 0.98, plate * 0.36,
                    paint.across(x - wide, x + wide, [(0, [0.36, 0.25, 0.08]), (0.5, [0.7, 0.52, 0.2]), (1, [0.3, 0.2, 0.06])]))
         paint.outline(x + wide * 1.22, base + plate * 0.1, plate * 0.3, plate * 0.3, [0.88, 0.7, 0.32], 1.6 * u)
-        // Blady cień pierwotnej długości.
-        if done > 0 { paint.box(x - wide / 2, base - full, wide, full, round, paint.flat([1, 1, 1, 0.13])) }
         let light = mix(color, white, 0.45), shade = mix(color, black, 0.1)
         let bottom = (0...12).map { step -> CGPoint in
             let angle = Double(step) / 12 * .pi

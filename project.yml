@@ -1,27 +1,27 @@
-name: TinyTimer
+name: TrickyTimer
 options:
   bundleIdPrefix: pl.strugo10
   developmentLanguage: pl
   deploymentTarget:
     iOS: "26.1"
 targets:
-  TinyTimer:
+  TrickyTimer:
     type: application
     platform: iOS
     sources: [App]
     info:
       path: Generated/Info.plist
       properties:
-        CFBundleDisplayName: tiny timer
-        CFBundleName: tiny timer
-        CFBundleShortVersionString: "4.3"
-        CFBundleVersion: "30"
+        CFBundleDisplayName: tricky timer
+        CFBundleName: tricky timer
+        CFBundleShortVersionString: "5.0"
+        CFBundleVersion: "31"
         CFBundleLocalizations: [pl]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSAlarmKitUsageDescription: Alarm poinformuje Cię o końcu sesji, także w trybie cichym.
         UIBackgroundModes: [audio, bluetooth-central]
-        NSBluetoothAlwaysUsageDescription: Aplikacja steruje wibracją opaski Xiaomi.
+        NSBluetoothAlwaysUsageDescription: Aplikacja steruje wibracją opaski Xiaomi i odbiera naciśnięcia jej przycisków.
         NSMotionUsageDescription: Test i diagnostyka gestów mierzą ruchy telefonu, a pomiar opaski jej wibracje.
         NSMicrophoneUsageDescription: Mikrofon słucha dyktowanego polecenia, a pomiar opaski mierzy siłę jej wibracji.
         NSSpeechRecognitionUsageDescription: Aplikacja rozpoznaje polecenia, na przykład ustaw timer na 10 minut.
@@ -32,7 +32,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 schemes:
-  TinyTimer:
+  TrickyTimer:
     build:
       targets:
-        TinyTimer: all
+        TrickyTimer: all

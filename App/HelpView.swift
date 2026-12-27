@@ -30,7 +30,7 @@ private struct HelpContent: View {
             VStack(alignment: .leading, spacing: 12) {
                 if page == .main {
                     Text("Wersja aplikacji").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    Text("tiny timer \(Self.version)")
+                    Text("tricky timer \(Self.version)")
                     NavigationLink("Instrukcja podpisywania i odświeżania") { HelpContent(page: .signing) }
                 }
                 ForEach(Array(page.blocks.enumerated()), id: \.offset) { _, block in

@@ -12,16 +12,17 @@ struct ContentView: View {
     @State private var route: Route?
     @State private var newName: String?
     @State private var speaker = Speaker()
+    @AppStorage(Appearance.key) private var appearance = Appearance.dark
 
     enum Route: Hashable {
-        case timer(Int), stopwatch(Int), clock, band, advanced, measure, gestures, gestureTest
+        case timer(Int), stopwatch(Int), clock, band, advanced, measure, bandInput, gestures, gestureTest
     }
 
     init() {
         // Argumenty uruchomienia pozwalają zrobić zrzuty ekranów w symulatorze.
         let arguments = ProcessInfo.processInfo.arguments
         let routes: [String: Route] = ["-diagnostyka": .gestures, "-testGestow": .gestureTest, "-opaska": .band, "-zaawansowane": .advanced,
-                                       "-pomiar": .measure, "-zegar": .clock, "-ustawienia": .timer(1), "-stoperUstawienia": .stopwatch(0)]
+                                       "-pomiar": .measure, "-przyciski": .bandInput, "-zegar": .clock, "-ustawienia": .timer(1), "-stoperUstawienia": .stopwatch(0)]
         _route = State(initialValue: arguments.compactMap { routes[$0] }.first)
         _page = State(initialValue: arguments.contains("-kuchnia") ? 2 : arguments.contains("-stopery") ? TimerStore.stopwatchPage : 0)
     }
@@ -58,6 +59,7 @@ struct ContentView: View {
             }
             .onChange(of: page) { _, new in pageChanged(new) }
         }
+        .preferredColorScheme(appearance.scheme)
         .accessibilityAction(.magicTap) { magicTap() }
         .accessibilityAction(.escape) { page = 0 }
         .task { if ProcessInfo.processInfo.arguments.contains("-panel") { GestureControl.shared.openPanel() } }
@@ -87,6 +89,7 @@ struct ContentView: View {
         case .band: BandView()
         case .advanced: BandAdvancedView()
         case .measure: BandMeasureView()
+        case .bandInput: BandInputView()
         case .gestures: GestureMonitorView()
         case .gestureTest: GestureTestView()
         }
@@ -418,7 +421,7 @@ struct TimePickerView: View {
                     Text("Zatwierdź").font(.title2.bold()).frame(maxWidth: .infinity, minHeight: 60)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(Color(red: 0, green: 0.42, blue: 0.45))
+                .tint(Color(TileColor.accent))
                 .disabled(hours == 0 && minutes == 0 && seconds == 0)
             }
             .padding()

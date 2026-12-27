@@ -58,7 +58,7 @@ final class GestureControl: ObservableObject {
         var name: String {
             switch self {
             case .open: "Tylko przy otwartej aplikacji"
-            case .afterLock: "Także po zablokowaniu, jeśli tiny timer był na wierzchu"
+            case .afterLock: "Także po zablokowaniu, jeśli tricky timer był na wierzchu"
             case .always: "Zawsze, także w innych aplikacjach"
             }
         }
@@ -179,6 +179,7 @@ final class GestureControl: ObservableObject {
         let window = UIWindow(windowScene: scene), host = UIHostingController(rootView: FingerPanel())
         host.view.accessibilityViewIsModal = true
         window.windowLevel = .alert + 1
+        window.overrideUserInterfaceStyle = Appearance.current.style
         window.rootViewController = host
         window.makeKeyAndVisible()
         panelWindow = window

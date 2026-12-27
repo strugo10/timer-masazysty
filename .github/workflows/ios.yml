@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Testy gestów, interwałów i dźwięków
         run: |
-          swiftc App/Gesture.swift App/GestureRecognizer.swift App/GestureLog.swift App/GestureStats.swift App/TimerPreset.swift App/SignalPlan.swift App/BandPlan.swift App/BandProtocol.swift App/BandKeyFile.swift App/VibrationSignal.swift App/TestPlan.swift App/ClockPlan.swift App/VoiceCommand.swift App/TileColor.swift App/TileStyle.swift App/Stopwatch.swift App/HelpText.swift App/SignalSound.swift App/EndSound.swift Tests/main.swift -o "$RUNNER_TEMP/testy"
+          swiftc App/Gesture.swift App/GestureRecognizer.swift App/GestureLog.swift App/GestureStats.swift App/TimerPreset.swift App/SignalPlan.swift App/BandPlan.swift App/BandProtocol.swift App/BandEvent.swift App/BandKeyFile.swift App/VibrationSignal.swift App/TestPlan.swift App/ClockPlan.swift App/VoiceCommand.swift App/TileColor.swift App/TileStyle.swift App/Stopwatch.swift App/HelpText.swift App/SignalSound.swift App/EndSound.swift Tests/main.swift -o "$RUNNER_TEMP/testy"
           "$RUNNER_TEMP/testy"
       - name: Projekt Xcode
         run: |
@@ -25,28 +25,30 @@ jobs:
           "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
       - name: Kompilacja bez podpisu
         run: |
-          xcodebuild -project TinyTimer.xcodeproj -scheme TinyTimer \
+          xcodebuild -project TrickyTimer.xcodeproj -scheme TrickyTimer \
             -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
       - name: Utworzenie pliku IPA
         run: |
           mkdir Payload
-          cp -R build/Build/Products/Release-iphoneos/TinyTimer.app Payload/
-          zip -qry tiny-timer.ipa Payload
-          ls -l Payload/TinyTimer.app tiny-timer.ipa
+          cp -R build/Build/Products/Release-iphoneos/TrickyTimer.app Payload/
+          zip -qry tricky-timer.ipa Payload
+          ls -l Payload/TrickyTimer.app tricky-timer.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: ipa
-          path: tiny-timer.ipa
+          path: tricky-timer.ipa
       - name: Publikacja w Releases
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view najnowsza >/dev/null 2>&1 || gh release create najnowsza \
-            --title "tiny timer - najnowsza wersja" --notes "Plik IPA bez podpisu. Zainstaluj go przez Sideloadly."
-          gh release edit najnowsza --title "tiny timer - najnowsza wersja"
-          gh release upload najnowsza tiny-timer.ipa --clobber
+            --title "tricky timer - najnowsza wersja" --notes "Plik IPA bez podpisu. Zainstaluj go przez Sideloadly."
+          gh release edit najnowsza --title "tricky timer - najnowsza wersja"
+          # Pomoc w wersjach do 4.3 prowadzi do pliku o starej nazwie.
+          cp tricky-timer.ipa tiny-timer.ipa
+          gh release upload najnowsza tricky-timer.ipa tiny-timer.ipa --clobber
           gh release delete-asset najnowsza TimerMasazysty.ipa --yes || true
   proba:
     name: Próbne uruchomienie w symulatorze
@@ -60,19 +62,24 @@ jobs:
           echo "a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
           "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
-          xcodebuild -project TinyTimer.xcodeproj -scheme TinyTimer \
+          xcodebuild -project TrickyTimer.xcodeproj -scheme TrickyTimer \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
           ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if 'iPhone' in x['name']][-1])")
           xcrun simctl bootstatus "$ID" -b
-          xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/TinyTimer.app
-          for EKRAN in start kuchnia stopery panel ustawienia stoperUstawienia opaska pomoc zegar zaawansowane pomiar diagnostyka testGestow; do
+          xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/TrickyTimer.app
+          for EKRAN in start kuchnia stopery panel ustawienia stoperUstawienia opaska pomoc zegar zaawansowane pomiar przyciski diagnostyka testGestow; do
             xcrun simctl launch "$ID" pl.strugo10.timermasazysty "-$EKRAN"
             sleep 30
             xcrun simctl io "$ID" screenshot "ekran-$EKRAN.png"
             xcrun simctl spawn "$ID" launchctl list | grep timermasazysty
             xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
           done
+          # Jasne kolory.
+          xcrun simctl launch "$ID" pl.strugo10.timermasazysty -appearance light
+          sleep 20
+          xcrun simctl io "$ID" screenshot ekran-jasny.png
+          xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
           # Trwające timery z zapisu, w różnych wyglądach.
           for TIMER in 0-ring 1-hourglass 2-candle 5-disk 3-moon 4-sunset 6-tree 8-water; do
             ZAPIS=$(python3 Tests/zapis-sesji.py "$TIMER")
@@ -81,7 +88,7 @@ jobs:
             xcrun simctl io "$ID" screenshot "ekran-trwa$TIMER.png"
             xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
           done
-          for EKRAN in start trwa0-ring trwa1-hourglass trwa2-candle trwa5-disk trwa3-moon trwa4-sunset trwa6-tree trwa8-water; do
+          for EKRAN in start jasny kuchnia ustawienia przyciski panel trwa0-ring trwa1-hourglass trwa2-candle trwa5-disk trwa3-moon trwa4-sunset trwa6-tree trwa8-water; do
             sips -Z 700 -s format jpeg -s formatOptions 45 "ekran-$EKRAN.png" --out "maly-$EKRAN.jpg" >/dev/null
             echo "OBRAZ $EKRAN $(base64 -i "maly-$EKRAN.jpg" | tr -d '\n')"
           done
