@@ -460,7 +460,9 @@ check(times(clock, 1).isEmpty, "zegar bez godzin")
 check(ClockPlan.beats(hour: 19, minute: 0, band) == [.buzzes(2), .short, .short] && ClockPlan.beats(hour: 0, minute: 0, band) == [.buzzes(2), .buzzes(2), .short, .short]
       && ClockPlan.beats(hour: 7, minute: 45, band) == [.short, .buzzes(3)], "zegar na opasce")
 check([1, 4, 5, 7, 9, 10, 12, 19, 0].map(ClockPlan.strikes) == [[1], [1, 1, 1, 1], [5], [5, 1, 1], [5, 1, 1, 1, 1], [10], [10, 1, 1], [5, 1, 1], [10, 1, 1]], "uderzenia jak rzymskie cyfry")
-check(ClockSound.kuranty.parts(hour: 12, minute: 0, strikes: true) == ["zegar-kuranty-g", "zegar-kuranty-10", "zegar-kuranty-b", "zegar-kuranty-k"], "dwunasta dźwiękami")
+check(ClockSound.kuranty.parts(hour: 12, minute: 0, strikes: true) == ["zegar-kuranty-p", "zegar-kuranty-10", "zegar-kuranty-b", "zegar-kuranty-k"]
+      && ClockSound.kuranty.parts(hour: 5, minute: 0, strikes: true) == ["zegar-kuranty-g", "zegar-kuranty-5k"]
+      && [0, 11, 12, 23].map { ClockSound.kalimba.parts(hour: $0, minute: 0, strikes: false)[0].last! } == ["g", "g", "p", "p"], "dwunasta dźwiękami, rano i po południu")
 for sound in ClockSound.allCases {
     for (hour, minute) in [(12, 0), (1, 0), (5, 0), (9, 0), (10, 0), (7, 15), (7, 30), (7, 45)] {
         let files = sound.parts(hour: hour, minute: minute, strikes: true).compactMap { FileManager.default.contents(atPath: "App/Sounds/\($0).wav") }

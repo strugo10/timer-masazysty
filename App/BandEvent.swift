@@ -52,8 +52,7 @@ enum BandEvent: Equatable {
         case .silentMode: "tryb cichy telefonu"
         case .workout: "trening"
         case .state(let state):
-            [state.worn.map { $0 ? "opaska na ręce" : "opaska zdjęta" }, state.charging == true ? "ładuje się" : nil]
-                .compactMap { $0 }.joined(separator: ", ")
+            state.worn == true ? "opaska na ręce" : state.worn == false ? "opaska zdjęta" : "stan opaski"
         case .live: "liczniki ruchu"
         case .other(let type, let subtype): "nieznany sygnał \(type)/\(subtype)"
         }
@@ -133,8 +132,12 @@ enum BandRequest {
         case .live(let on): return command(8, on ? 45 : 46)
         case .endFindPhone: return command(2, 17) + Proto.bytes(4, Proto.number(5, 1))
         case .music(let isPlaying):
-            let info = Proto.number(1, isPlaying ? 1 : 2) + Proto.number(2, BandEvent.volume) + Proto.bytes(4, Array("tricky timer".utf8))
-                + Proto.bytes(5, Array("Test".utf8)) + Proto.number(6, 0) + Proto.number(7, 600)
+            var info: [UInt8] = Proto.number(1, isPlaying ? 1 : 2)
+            info += Proto.number(2, BandEvent.volume)
+            info += Proto.bytes(4, Array("tricky timer".utf8))
+            info += Proto.bytes(5, Array("Test".utf8))
+            info += Proto.number(6, 0)
+            info += Proto.number(7, 600)
             return command(18, 1) + Proto.bytes(20, Proto.bytes(1, info))
         }
     }

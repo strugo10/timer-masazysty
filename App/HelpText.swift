@@ -146,7 +146,8 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Zmiana ustawienia odtwarza próbkę, a podwójne stuknięcie ją powtarza.
             # Dźwięki
             - Kwadranse mają coraz dłuższą melodię: jeden, dwa lub trzy powtórzenia.
-            - Pełna godzina ma własną melodię, a po niej uderzenia, które można wyłączyć. Układają się jak rzymskie cyfry, od największej.
+            - Pełna godzina ma dwie melodie. Od północy do jedenastej jest taka jak dotąd, a od dwunastej w południe do dwudziestej trzeciej to pięć nut schodzących w dół.
+            - Po melodii są uderzenia, które można wyłączyć. Układają się jak rzymskie cyfry, od największej.
             - Dziesięć: trzy szybkie nuty w górę.
             - Pięć: dwie szybkie nuty w dół.
             - Jeden: pojedyncze niskie uderzenie.

@@ -8,8 +8,11 @@ final class BandControl: ObservableObject {
     private static let key = "bandButtons"
     private static let pause = 1.0
     /// Na opasce wybiera się czynność, a nie konkretny timer, bo ekran jest mały.
-    static let options: [GestureTarget?] = [nil] + [GestureTarget.Action.toggle, .stop, .tell, .lap].map { GestureTarget(item: .focused, action: $0) }
-        + [GestureTarget(item: .clock, action: .tell), GestureTarget(item: .dictation, action: .dictate)]
+    static let options: [GestureTarget?] = [
+        nil, GestureTarget(item: .focused, action: .toggle), GestureTarget(item: .focused, action: .stop),
+        GestureTarget(item: .focused, action: .tell), GestureTarget(item: .focused, action: .lap),
+        GestureTarget(item: .clock, action: .tell), GestureTarget(item: .dictation, action: .dictate)
+    ]
 
     @Published private(set) var targets: [String: GestureTarget] {
         didSet { if let data = try? JSONEncoder().encode(targets) { UserDefaults.standard.set(data, forKey: Self.key) } }

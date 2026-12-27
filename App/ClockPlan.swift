@@ -107,20 +107,24 @@ enum ClockSound: String, CaseIterable, Codable {
     /// Kolejne pliki do sklejenia.
     func parts(hour: Int, minute: Int, strikes: Bool) -> [String] {
         guard minute / 15 == 0 else { return ["zegar-\(rawValue)-\(minute / 15)"] }
-        guard strikes else { return ["zegar-\(rawValue)-g"] }
+        // Po południu, od dwunastej do północy, melodia schodzi w dół.
+        let melody = "zegar-\(rawValue)-\(hour < 12 ? "g" : "p")"
+        guard strikes else { return [melody] }
         let marks = ClockPlan.strikes(hour)
-        return ["zegar-\(rawValue)-g"] + marks.enumerated().map { index, mark in
+        let hits = marks.enumerated().map { index, mark -> String in
             // Ostatnie uderzenie ma pełne wybrzmienie.
             let isLast = index == marks.count - 1
-            return "zegar-\(rawValue)-" + (mark == 1 ? (isLast ? "k" : "b") : "\(mark)\(isLast ? "k" : "")")
+            let end = isLast ? "k" : mark == 1 ? "b" : ""
+            return "zegar-\(rawValue)-\(mark == 1 ? "" : "\(mark)")\(end)"
         }
+        return [melody] + hits
     }
 
     /// Tworzy plik dla odtwarzacza i powiadomienia, i zwraca jego nazwę.
     func prepare(hour: Int, minute: Int, strikes: Bool) -> String? {
         let parts = parts(hour: hour, minute: minute, strikes: strikes)
         guard parts.count > 1 else { return parts[0] + ".wav" }
-        let name = "zegar-\(rawValue)-rzymska-\(ClockPlan.hour12(hour)).wav"
+        let name = "zegar-\(rawValue)-rzymska-\(hour % 24).wav"
         if FileManager.default.fileExists(atPath: SoundFolder.url.appendingPathComponent(name).path) { return name }
         let files = parts.compactMap { part in
             Bundle.main.url(forResource: part, withExtension: "wav").flatMap { try? Data(contentsOf: $0) }

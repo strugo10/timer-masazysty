@@ -47,8 +47,9 @@ struct ClockView: View {
                 }
                 if clock.settings.way != .band {
                     ChoiceRow(title: "Głośność", options: ClockSettings.volumes, selection: choice(\.volume), hint: Self.hint, activate: { listen() }) { "\($0) procent" }
-                    Button("Posłuchaj godziny siódmej") { clock.preview(hour: 7, minute: 0, clock.settings, after: 0) }
-                    Button("Posłuchaj godziny dwunastej") { clock.preview(hour: 12, minute: 0, clock.settings, after: 0) }
+                    Button("Posłuchaj siódmej rano") { clock.preview(hour: 7, minute: 0, clock.settings, after: 0) }
+                    Button("Posłuchaj siódmej wieczorem") { clock.preview(hour: 19, minute: 0, clock.settings, after: 0) }
+                    Button("Posłuchaj dwunastej w południe") { clock.preview(hour: 12, minute: 0, clock.settings, after: 0) }
                     Button("Posłuchaj kwadransa") { listen(after: 0) }
                 }
             }

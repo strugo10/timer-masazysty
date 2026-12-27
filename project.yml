@@ -29,6 +29,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: pl.strugo10.timermasazysty
         SWIFT_VERSION: "5.0"
+        # Zbyt trudne wyrażenie ma dać błąd, a nie zawiesić kompilację.
+        OTHER_SWIFT_FLAGS: $(inherited) -Xfrontend -solver-expression-time-threshold=60
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 schemes:

@@ -1,6 +1,6 @@
 """Tworzy uderzenia zegara na pięć i dziesięć godzin z uderzenia na jedną godzinę (numpy).
 
-Pięć to dwie szybkie nuty w dół, dziesięć to trzy w górę. Pliki z literą k mają pełne wybrzmienie, bo kończą wybijanie.
+Tworzy też melodię popołudniową: pięć nut w dół. Pięć godzin to dwie szybkie nuty w dół, dziesięć to trzy w górę. Pliki z literą k mają pełne wybrzmienie, bo kończą wybijanie.
 """
 import wave
 import numpy as np
@@ -18,6 +18,22 @@ def read(name):
 for style, gap in GAPS.items():
     beat, rate = read(style + "-b")
     ring, _ = read(style + "-k")
+    # Popołudnie: spokojniej niż uderzenia, żeby się nie myliły.
+    scale, step = (1.5 if style in ("kominkowy", "kuranty", "kalimba") else 1), (0.55 if style == "kuranty" else 0.45 if style == "kukulka" else 0.32)
+    low = [2 * scale, 5 / 3 * scale, 1.5 * scale, 1.25 * scale, 1 * scale]
+    tune = np.zeros(int(step * rate) * 4 + len(ring))
+    for index, ratio in enumerate(low):
+        note = np.interp(np.arange(0, len(ring) - 1, ratio), np.arange(len(ring)), ring)
+        start = int(step * rate) * index
+        tune[start:start + len(note)] += note
+    loud = np.flatnonzero(np.abs(tune) > np.abs(tune).max() * 0.03)[-1]
+    tune = tune[:min(len(tune), loud + int(0.15 * rate))] * np.abs(beat).max() / np.abs(tune).max()
+    tune[-int(0.05 * rate):] *= np.linspace(1, 0, int(0.05 * rate))
+    with wave.open(f"{FOLDER}{style}-p.wav", "wb") as file:
+        file.setnchannels(1)
+        file.setsampwidth(2)
+        file.setframerate(rate)
+        file.writeframes(tune.round().astype("<i2").tobytes())
     for name, notes in NOTES.items():
         mix = np.zeros(int(gap * rate) * (len(notes) - 1) + len(ring))
         for index, ratio in enumerate(notes):

@@ -256,9 +256,13 @@ final class BandInputTest: ObservableObject {
 
     private func summary(_ steps: [Step]) -> String {
         if steps == [.free] { return "Koniec nasłuchu" }
-        let good = steps.filter { results[$0]?.isEmpty == false }.map(\.title), bad = steps.filter { results[$0]?.isEmpty != false }.map(\.title)
-        return "Koniec testu. " + (good.isEmpty ? "Nic nie zadziałało" : "Działa: \(good.joined(separator: ", "))")
-            + (bad.isEmpty || good.isEmpty ? "" : ". Bez odpowiedzi: \(bad.joined(separator: ", "))")
+        var good: [String] = [], bad: [String] = []
+        for step in steps {
+            if let found = results[step], !found.isEmpty { good.append(step.title) } else { bad.append(step.title) }
+        }
+        if good.isEmpty { return "Koniec testu. Nic nie zadziałało" }
+        let text = "Koniec testu. Działa: \(good.joined(separator: ", "))"
+        return bad.isEmpty ? text : "\(text). Bez odpowiedzi: \(bad.joined(separator: ", "))"
     }
 
     // MARK: Zdarzenia
@@ -337,7 +341,9 @@ final class BandInputTest: ObservableObject {
     }
 
     private func log(_ line: String) {
-        lines = lines.suffix(800) + [String(format: "%.1f ", Date().timeIntervalSince(began)) + line]
+        let time = String(format: "%.1f", Date().timeIntervalSince(began))
+        lines.append("\(time) \(line)")
+        if lines.count > 800 { lines.removeFirst(lines.count - 800) }
     }
 
     private func say(_ text: String, after delay: Double = 0.2) {
@@ -371,15 +377,17 @@ final class NowPlaying {
         ]
         for (command, key) in commands {
             command.isEnabled = true
-            targets.append((command, command.addTarget { _ in
+            let target: Any = command.addTarget { (_: MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus in
                 Task { @MainActor in pressed(key) }
                 return .success
-            }))
+            }
+            targets.append((command, target))
         }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+        let info: [String: Any] = [
             MPMediaItemPropertyTitle: "tricky timer", MPMediaItemPropertyArtist: "Test opaski",
             MPMediaItemPropertyPlaybackDuration: 600.0, MPNowPlayingInfoPropertyElapsedPlaybackTime: 0.0, MPNowPlayingInfoPropertyPlaybackRate: 1.0
         ]
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 
     func stop() {
@@ -401,64 +409,75 @@ struct BandInputView: View {
 
     var body: some View {
         Form {
-            Section {
-                LabeledContent("Opaska", value: link.state.text)
-                Text(test.status)
-                if test.isOn {
-                    if test.step != .free {
-                        Button("Dalej") { test.next() }
-                        Button("Powtórz ten krok") { test.again() }
-                    }
-                    Button("Zatrzymaj test", role: .destructive) { test.stop() }
-                } else {
-                    Button("Rozpocznij test krok po kroku") { test.start(BandInputTest.Step.guided) }.disabled(session.running != nil)
-                    Button("Nasłuch na żywo") { test.start([.free]) }
-                }
-            } footer: {
-                Text(session.running == nil ? "iPhone powie, co zrobić, i od razu odpowie na każdy sygnał z opaski. Stuknięcie ekranu dwa razy dwoma palcami rozpoczyna test, a potem przechodzi dalej."
-                     : "Trwa timer, więc działa tylko nasłuch na żywo. Przyciski opaski sterują timerem.")
-            }
+            controls
             if let step = test.step {
                 Section(step.title) { Text(step.instruction) }
             }
-            Section("Pojedyncze kroki") {
-                ForEach(BandInputTest.Step.guided) { step in
-                    Button { test.start([step]) } label: {
-                        VStack(alignment: .leading) {
-                            Text(step.title + (step.needsSight ? ", potrzebny wzrok" : ""))
-                            if let found = test.results[step], test.step != step {
-                                Text(found.isEmpty ? "Nic nie przyszło" : "Działa: \(found.joined(separator: ", "))").font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .disabled(test.isOn || session.running != nil)
-                }
-            }
-            if !test.lines.isEmpty, !test.isOn {
-                Section {
-                    Button("Wyślij wyniki na GitHub") {
-                        if GitHubReport.token != nil { Task { await test.send() } } else if let url = test.issueURL {
-                            UIPasteboard.general.string = test.report
-                            openURL(url)
-                        }
-                    }
-                    Button("Kopiuj wyniki") { UIPasteboard.general.string = test.report }
-                    ShareLink("Udostępnij wyniki", item: test.report)
-                } header: {
-                    Text("Wyniki")
-                } footer: {
-                    Text("Zgłoszenie na GitHubie jest publiczne. Bez tokenu trzeba je zatwierdzić na stronie przyciskiem Create.")
-                }
-            }
+            stepList
+            if !test.lines.isEmpty, !test.isOn { sending }
             BandButtonRows()
         }
         .navigationTitle("Przyciski i ruchy opaski")
         .navigationBarTitleDisplayMode(.inline)
         .contextHelp(.bandInput)
         .accessibilityAction(.magicTap) {
-            if test.isOn { test.next() } else { test.start(session.running == nil ? BandInputTest.Step.guided : [.free]) }
+            let steps: [BandInputTest.Step] = session.running == nil ? BandInputTest.Step.guided : [.free]
+            if test.isOn { test.next() } else { test.start(steps) }
         }
         .task { if BandSettings.current.mode == .direct { link.connect() } }
         .onDisappear { test.stop() }
+    }
+
+    private var controls: some View {
+        Section {
+            LabeledContent("Opaska", value: link.state.text)
+            Text(test.status)
+            if test.isOn {
+                if test.step != .free {
+                    Button("Dalej") { test.next() }
+                    Button("Powtórz ten krok") { test.again() }
+                }
+                Button("Zatrzymaj test", role: .destructive) { test.stop() }
+            } else {
+                Button("Rozpocznij test krok po kroku") { test.start(BandInputTest.Step.guided) }.disabled(session.running != nil)
+                Button("Nasłuch na żywo") { test.start([.free]) }
+            }
+        } footer: {
+            Text(session.running == nil ? "iPhone powie, co zrobić, i od razu odpowie na każdy sygnał z opaski. Stuknięcie ekranu dwa razy dwoma palcami rozpoczyna test, a potem przechodzi dalej."
+                 : "Trwa timer, więc działa tylko nasłuch na żywo. Przyciski opaski sterują timerem.")
+        }
+    }
+
+    private var stepList: some View {
+        Section("Pojedyncze kroki") {
+            ForEach(BandInputTest.Step.guided) { step in
+                Button { test.start([step]) } label: {
+                    VStack(alignment: .leading) {
+                        Text(step.title + (step.needsSight ? ", potrzebny wzrok" : ""))
+                        if let found = test.results[step], test.step != step {
+                            Text(found.isEmpty ? "Nic nie przyszło" : "Działa: \(found.joined(separator: ", "))").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .disabled(test.isOn || session.running != nil)
+            }
+        }
+    }
+
+    private var sending: some View {
+        Section {
+            Button("Wyślij wyniki na GitHub") {
+                if GitHubReport.token != nil { Task { await test.send() } } else if let url = test.issueURL {
+                    UIPasteboard.general.string = test.report
+                    openURL(url)
+                }
+            }
+            Button("Kopiuj wyniki") { UIPasteboard.general.string = test.report }
+            ShareLink("Udostępnij wyniki", item: test.report)
+        } header: {
+            Text("Wyniki")
+        } footer: {
+            Text("Zgłoszenie na GitHubie jest publiczne. Bez tokenu trzeba je zatwierdzić na stronie przyciskiem Create.")
+        }
     }
 }
