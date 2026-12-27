@@ -286,13 +286,14 @@ struct TestRow: View {
     let title: String
     let detail: String?
     let count: Int
-    let isSelected: Bool
+    /// Brak oznacza pozycję, która od razu coś otwiera.
+    let isSelected: Bool?
     let select: () -> Void
 
     var body: some View {
         Button(action: select) {
             HStack {
-                Image(systemName: isSelected ? "largecircle.fill.circle" : "circle").foregroundStyle(.tint)
+                if let isSelected { Image(systemName: isSelected ? "largecircle.fill.circle" : "circle").foregroundStyle(.tint) }
                 VStack(alignment: .leading) {
                     Text(title)
                     if let detail { Text(detail).font(.subheadline).foregroundStyle(Color.secondary) }
@@ -307,7 +308,7 @@ struct TestRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue([detail, count > 0 ? "Próby: \(count)" : nil].compactMap { $0 }.joined(separator: ". "))
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAddTraits(isSelected == true ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { select() }
     }
 }

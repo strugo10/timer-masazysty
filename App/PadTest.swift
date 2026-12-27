@@ -22,7 +22,7 @@ final class PadTest: ObservableObject {
         var name: String {
             switch self {
             case .anyGesture: "Dowolny gest"
-            case .motion(let gesture): gesture.name
+            case .motion(let gesture): PadTest.name(gesture)
             case .touch(let gesture): gesture.name
             case .anyLetter: "Dowolna litera"
             case .allLetters: "Litery po kolei, od A do Z"
@@ -199,7 +199,7 @@ final class PadTest: ObservableObject {
         // Ruch telefonu jest teraz ćwiczony, więc drobne przesunięcie palców się nie liczy.
         guard !task.isPhoneMove else { return }
         let gesture = Gesture(fingers: pinch.fingers, motion: .pinch(open: pinch.open))
-        finish(gesture.id, gesture.name)
+        finish(gesture.id, Self.name(gesture))
     }
 
     func interrupted() {
@@ -254,7 +254,7 @@ final class PadTest: ObservableObject {
                 touches.cancel()
                 let detail = (attempt.metrics + ["p\(attempt.minFingers)-\(attempt.maxFingers)", "t\(attempt.outMs)-\(attempt.backMs)"]).joined(separator: ",")
                 switch attempt.outcome {
-                case .recognized(let gesture): finish(gesture.id, gesture.name, detail: detail)
+                case .recognized(let gesture): finish(gesture.id, Self.name(gesture), detail: detail)
                 case .small, .noReturn, .backwards, .turned:
                     guard task.isPhoneMove else { continue }
                     let failure: (code: String, message: String) = switch attempt.outcome {
@@ -271,6 +271,11 @@ final class PadTest: ObservableObject {
     }
 
     // MARK: Wynik gestu
+
+    /// Np. 2 palce, obrót w lewo o 90.
+    static func name(_ gesture: Gesture) -> String {
+        "\(Gesture.fingersName(gesture.fingers)), \(gesture.reportName.prefix(1).lowercased() + gesture.reportName.dropFirst())"
+    }
 
     private func finish(_ id: String, _ name: String?, detail: String = "") {
         guard let task else { return }
@@ -401,7 +406,7 @@ struct PadTestView: View {
     }
 
     private func row(_ task: PadTest.Item) -> some View {
-        TestRow(title: task.name, detail: task.detail, count: test.counts[task.id] ?? 0, isSelected: false) { test.open(task) }
+        TestRow(title: task.name, detail: task.detail, count: test.counts[task.id] ?? 0, isSelected: nil) { test.open(task) }
     }
 }
 
