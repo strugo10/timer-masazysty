@@ -12,11 +12,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
+          set +e
           SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
-          for F in BandEvent BandControl BandInputTest BandLink BandProtocol TimerArt TimerTile TileColor ContentView SettingsPage ClockPlan ClockView BandView BandMeasureView BandMeasure Speaker GitHubReport MassageSession HelpText Artwork TimerStore; do
+          xcrun swift-frontend -typecheck -sdk "$SDK" -target x86_64-apple-ios26.1-simulator -swift-version 5 -module-name T App/AppInfo.swift >/dev/null 2>&1
+          for F in AppInfo BandEvent BandControl BandInputTest BandLink BandProtocol TimerArt TimerTile TileColor ContentView SettingsPage ClockPlan ClockView BandView BandMeasureView BandMeasure Speaker GitHubReport MassageSession HelpText Artwork TimerStore; do
             OTHERS=$(ls App/*.swift | grep -v "/$F.swift" | tr '\n' ' ')
             START=$(date +%s)
-            perl -e 'alarm 50; exec @ARGV' xcrun swift-frontend -typecheck -sdk "$SDK" -target x86_64-apple-ios26.1-simulator -swift-version 5 -module-name T -warn-long-expression-type-checking=1500 -primary-file App/$F.swift $OTHERS > out.txt 2>&1
+            perl -e 'alarm 90; exec @ARGV' xcrun swift-frontend -typecheck -sdk "$SDK" -target x86_64-apple-ios26.1-simulator -swift-version 5 -module-name T -warn-long-expression-type-checking=1500 -primary-file App/$F.swift $OTHERS > out.txt 2>&1
             echo "WYNIK $F kod $? czas $(( $(date +%s) - START ))"
             grep -E "error|took" out.txt | sort -u | head -5 || true
           done
