@@ -273,7 +273,7 @@ final class PadTest: ObservableObject {
     // MARK: Wynik gestu
 
     /// Np. 2 palce, obrót w lewo o 90.
-    static func name(_ gesture: Gesture) -> String {
+    nonisolated static func name(_ gesture: Gesture) -> String {
         "\(Gesture.fingersName(gesture.fingers)), \(gesture.reportName.prefix(1).lowercased() + gesture.reportName.dropFirst())"
     }
 
