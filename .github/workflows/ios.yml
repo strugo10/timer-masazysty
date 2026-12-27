@@ -8,17 +8,25 @@ permissions:
 jobs:
   czas:
     runs-on: macos-26-intel
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - run: |
+      - name: Pomiar
+        timeout-minutes: 14
+        run: |
           set +e
-          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
-          xcrun swift-frontend -typecheck -sdk "$SDK" -target x86_64-apple-ios26.1-simulator -swift-version 5 -module-name T App/AppInfo.swift >/dev/null 2>&1
-          for F in AppInfo BandEvent BandControl BandInputTest BandLink BandProtocol TimerArt TimerTile TileColor ContentView SettingsPage ClockPlan ClockView BandView BandMeasureView BandMeasure Speaker GitHubReport MassageSession HelpText Artwork TimerStore; do
-            OTHERS=$(ls App/*.swift | grep -v "/$F.swift" | tr '\n' ' ')
-            START=$(date +%s)
-            perl -e 'alarm 90; exec @ARGV' xcrun swift-frontend -typecheck -sdk "$SDK" -target x86_64-apple-ios26.1-simulator -swift-version 5 -module-name T -warn-long-expression-type-checking=1500 -primary-file App/$F.swift $OTHERS > out.txt 2>&1
-            echo "WYNIK $F kod $? czas $(( $(date +%s) - START ))"
-            grep -E "error|took" out.txt | sort -u | head -5 || true
-          done
+          cat > jeden.sh <<'K'
+          F=$1
+          OTHERS=$(ls App/*.swift | grep -v "/$F.swift" | tr '\n' ' ')
+          START=$(date +%s)
+          perl -e 'alarm 150; exec @ARGV' xcrun swift-frontend -typecheck -sdk "$SDK" -target x86_64-apple-ios26.1-simulator -swift-version 5 -module-name T -warn-long-expression-type-checking=1500 -primary-file App/$F.swift $OTHERS > out-$F.txt 2>&1
+          echo "WYNIK $F kod $? czas $(( $(date +%s) - START ))"
+          grep -E "error|took" out-$F.txt | sort -u | head -5 | sed "s/^/WYNIK   /"
+          K
+          export SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          mkdir ikona
+          START=$(date +%s)
+          perl -e 'alarm 150; exec @ARGV' xcrun actool App/Assets.xcassets --compile ikona --platform iphoneos --minimum-deployment-target 26.1 --app-icon AppIcon --output-partial-info-plist ikona/i.plist > ikona.txt 2>&1
+          echo "WYNIK actool kod $? czas $(( $(date +%s) - START ))"
+          (perl -e 'alarm 200; exec @ARGV' bash jeden.sh AppInfo)
+          printf '%s\n' BandEvent BandControl BandInputTest BandLink ContentView TimerArt TimerTile ClockView ClockPlan SettingsPage BandView BandMeasure MassageSession Speaker TimerStore HelpText | xargs -P 4 -n 1 bash jeden.sh
