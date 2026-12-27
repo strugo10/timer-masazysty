@@ -50,6 +50,8 @@ final class MassageSession: NSObject, ObservableObject {
     private var previewTask: Task<Void, Never>?
     private var bandTask: Task<Void, Never>?
     private var bandByNotifications = false
+    /// Zatrzymanie w trakcie planowania powiadomień unieważnia to planowanie.
+    private var runID = UUID()
     /// Test nagrywa opaskę mikrofonem, więc iPhone nie gra wtedy sygnałów.
     var isQuiet = false
     /// Timer, którego test wybrano na ekranie głównym.
@@ -95,6 +97,7 @@ final class MassageSession: NSObject, ObservableObject {
     func resume() async {
         guard !isBusy, let session = running, session.isPaused else { return }
         await run(session)
+        guard running?.isPaused == false else { return }
         haptics.play(.five)
         speaker.say("Wznowiono")
     }
@@ -110,15 +113,10 @@ final class MassageSession: NSObject, ObservableObject {
     }
 
     func stop() {
+        runID = UUID()
         cancelScheduled()
         stopBand()
         clear()
-    }
-
-    /// Główny przycisk i gest VoiceOvera „magiczne stuknięcie”.
-    func toggle(_ preset: TimerPreset, index: Int) async {
-        guard let running else { return await start(preset, index: index) }
-        if running.isPaused { await resume() } else { pause() }
     }
 
     func appBecameActive() {
@@ -164,6 +162,8 @@ final class MassageSession: NSObject, ObservableObject {
     private func run(_ planned: RunningSession) async {
         isBusy = true
         defer { isBusy = false }
+        let id = UUID()
+        runID = id
         previewTask?.cancel()
         sounds.stop()
 
@@ -269,6 +269,11 @@ final class MassageSession: NSObject, ObservableObject {
         // Znak na opasce, że zegar ruszył.
         if bandPulses, free > 0 { await addPulse(id: "band-start", at: Date().addingTimeInterval(1.5), text: "Rozpoczęto") }
 
+        guard runID == id else {
+            cancelScheduled()
+            // Zegar odzyskuje swoje powiadomienia zapasowe.
+            return ClockEngine.shared.sessionChanged(isRunning: false)
+        }
         save(session)
         ScreenAwake.set(.session, preset.keepScreenOn)
         watchForEnd()
@@ -319,15 +324,15 @@ final class MassageSession: NSObject, ObservableObject {
     /// Próbny sygnał z prawdziwą liczbą wibracji, pierwsza po 10 sekundach. Zwraca komunikat dla użytkownika.
     func sendBandTest(_ signal: BandSignal, _ band: BandSettings) async -> String {
         guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else {
-            return "Powiadomienia tiny timer są wyłączone w Ustawieniach iPhone'a"
+            return "Powiadomienia tricky timer są wyłączone w Ustawieniach iPhone'a"
         }
         // Opaska dostaje tylko to, co iPhone pokazuje w Centrum powiadomień.
         let settings = await center.notificationSettings()
         if settings.notificationCenterSetting != .enabled || settings.lockScreenSetting != .enabled {
-            return "W Ustawieniach iPhone'a, w powiadomieniach tiny timer, włącz ekran blokady i centrum powiadomień"
+            return "W Ustawieniach iPhone'a, w powiadomieniach tricky timer, włącz ekran blokady i centrum powiadomień"
         }
         if settings.scheduledDeliverySetting == .enabled {
-            return "Powiadomienia tiny timer trafiają do podsumowania. Ustaw w Ustawieniach iPhone'a dostarczanie natychmiastowe"
+            return "Powiadomienia tricky timer trafiają do podsumowania. Ustaw w Ustawieniach iPhone'a dostarczanie natychmiastowe"
         }
         let ids = (0..<6).map { "band-test-\($0)" }
         center.removePendingNotificationRequests(withIdentifiers: ids)

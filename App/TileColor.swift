@@ -56,11 +56,26 @@ enum TileColor: String, CaseIterable, Codable {
 
     var inverse: [Double] { rgb.map { 1 - $0 } }
 
-    /// Ten sam kolor na czarnym tle, w razie potrzeby rozjaśniony, aż będzie wyraźny.
+    /// Ten sam kolor na czarnym tle, w razie potrzeby rozjaśniony. Po odwróceniu kolorów na iPhonie jest równie wyraźny na białym.
     var onBlack: [Double] {
         var result = rgb
-        while Self.contrast(result, [0, 0, 0]) < 3 { result = result.map { $0 + (1 - $0) * 0.05 } }
+        while !Self.isClear(result, on: [0, 0, 0]) { result = result.map { $0 + (1 - $0) * 0.05 } }
         return result
+    }
+
+    /// Ten sam kolor na białym tle, w razie potrzeby przyciemniony.
+    var onWhite: [Double] {
+        var result = rgb
+        while !Self.isClear(result, on: [1, 1, 1]) { result = result.map { $0 * 0.95 } }
+        return result
+    }
+
+    /// Główny przycisk: biały tekst jest na nim czytelny, a po odwróceniu kolorów czarny.
+    static let accent = [0, 0.42, 0.45]
+
+    /// Kontrast co najmniej 3 przed odwróceniem kolorów i po nim. Odwrócenie zmienia go nierówno.
+    static func isClear(_ rgb: [Double], on ground: [Double]) -> Bool {
+        contrast(rgb, ground) >= 3 && contrast(rgb.map { 1 - $0 }, ground.map { 1 - $0 }) >= 3
     }
 
     /// Kolejno: trzy ekrany timerów i timer dyktowany.

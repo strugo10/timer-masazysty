@@ -34,7 +34,10 @@ struct BandMeasureView: View {
             } footer: {
                 Text("Połóż iPhone'a na zdjętej opasce i poczekaj na melodię.")
             }
-            Section { button("Test automatyczny", .auto) }
+            Section {
+                button("Test automatyczny", .auto)
+                NavigationLink("Test przycisków i ruchów opaski") { BandInputView() }.disabled(measure.kind != nil)
+            }
             if !measure.results.isEmpty {
                 Section("Wyniki, od najnowszego") {
                     ForEach(Array(measure.results.enumerated()), id: \.offset) { Text($0.element) }

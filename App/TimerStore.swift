@@ -21,7 +21,7 @@ final class TimerStore: ObservableObject {
     }
 
     static let stopwatchPage = TimerPreset.pages
-    private static let names = ["tiny timer", "Praca", "Kuchnia", "Stopery"]
+    private static let names = ["tricky timer", "Praca", "Kuchnia", "Stopery"]
 
     var selected: Int {
         get { selections[page] }
@@ -67,7 +67,8 @@ final class TimerStore: ObservableObject {
             selections = [min(max(0, main), TimerPreset.count - 1)] + starts.dropFirst()
         }
         let names = defaults.stringArray(forKey: "pageNames") ?? []
-        pageNames = names.count == Self.names.count ? names : Self.names
+        // Do wersji 4.3 aplikacja nazywała się inaczej, a nazwa zapisywała się razem z innymi ekranami.
+        pageNames = names.count == Self.names.count ? names.map { $0 == "tiny timer" ? Self.names[0] : $0 } : Self.names
         hasDictated = defaults.bool(forKey: "hasDictated")
     }
 

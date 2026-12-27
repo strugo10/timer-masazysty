@@ -125,7 +125,7 @@ final class ClockEngine: ObservableObject {
         utterance.voice = settings.voice.flatMap { AVSpeechSynthesisVoice(identifier: $0) } ?? AVSpeechSynthesisVoice(language: "pl-PL")
         utterance.rate = AVSpeechUtteranceMinimumSpeechRate
             + Float(settings.rate) / 100 * (AVSpeechUtteranceMaximumSpeechRate - AVSpeechUtteranceMinimumSpeechRate)
-        utterance.volume = Float(settings.volume) / 100
+        utterance.volume = Float(settings.speech) / 100
         speech.speak(utterance)
     }
 

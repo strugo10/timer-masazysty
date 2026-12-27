@@ -6,6 +6,7 @@ struct SettingsPage: View {
     @EnvironmentObject private var session: MassageSession
     let index: Int
     @State private var choosingTime = false
+    @AppStorage(Appearance.key) private var appearance = Appearance.dark
     @AppStorage(ProgressDirection.key) private var direction = ProgressDirection.down
 
     private static let names = ["pierwszy", "drugi", "trzeci"]
@@ -62,6 +63,9 @@ struct SettingsPage: View {
                 }
                 Toggle("Nie wygaszaj ekranu", isOn: binding(\.keepScreenOn))
             }
+            Section("Cała aplikacja") {
+                ChoiceRow(title: "Kolory aplikacji", options: Appearance.allCases, selection: $appearance) { $0.name }
+            }
             GestureRows(item: .timer(index))
             if index == TimerPreset.dictated { GestureRows(item: .dictation) }
         }
@@ -81,7 +85,7 @@ struct SettingsPage: View {
             HStack {
                 Text("Czas").foregroundStyle(Color.primary)
                 Spacer()
-                Text(preset.text).foregroundStyle(.secondary)
+                Text(preset.text).foregroundStyle(Color.secondary)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -90,10 +94,13 @@ struct SettingsPage: View {
         .accessibilityHint("Stuknij dwukrotnie, aby ustawić godziny, minuty i sekundy")
         .accessibilityAction { choosingTime = true }
         .accessibilityAdjustableAction { direction in
-            let minutes = preset.minutes
+            let minutes = preset.minutes, seconds = preset.totalSeconds
             switch direction {
             case .increment: store.presets[index].setTime(min(TimerPreset.longest / 5 * 5, (minutes / 5 + 1) * 5) * 60)
-            case .decrement: store.presets[index].setTime(max(5, (minutes - 1) / 5 * 5) * 60)
+            // Poniżej pięciu minut co minutę, bo skok do pięciu wydłużałby krótki timer.
+            case .decrement:
+                let part = seconds > 300 ? 300 : 60
+                if seconds > 60 { store.presets[index].setTime((seconds - 1) / part * part) }
             @unknown default: break
             }
         }

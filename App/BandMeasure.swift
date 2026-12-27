@@ -151,16 +151,7 @@ final class BandMeasure: ObservableObject {
         recorder.stop()
         ringing = false
         ScreenAwake.set(.measure, false)
-        restoreAudio()
-    }
-
-    private func restoreAudio() {
-        let audio = AVAudioSession.sharedInstance()
-        if KeepAlive.isOn {
-            try? audio.setCategory(.playback, mode: .default, options: .mixWithOthers)
-        } else {
-            try? audio.setCategory(.ambient, mode: .default)
-        }
+        KeepAlive.restoreAudio()
     }
 
     func stop() {
@@ -176,7 +167,7 @@ final class BandMeasure: ObservableObject {
         link.listener = nil
         recorder.stop()
         KeepAlive.recording = false
-        restoreAudio()
+        KeepAlive.restoreAudio()
         GestureMonitor.shared.unsuspend()
         ScreenAwake.set(.measure, false)
         kind = nil
@@ -766,15 +757,8 @@ final class BandMeasure: ObservableObject {
     /// Mówi i czeka do końca wypowiedzi, żeby głos nie trafił do mikrofonu.
     private func announce(_ text: String) async throws {
         status = text
-        var finished = false
-        let observer = NotificationCenter.default.addObserver(forName: UIAccessibility.announcementDidFinishNotification, object: nil, queue: .main) { _ in
-            finished = true
-        }
-        defer { NotificationCenter.default.removeObserver(observer) }
-        speaker.say(text, after: 0.5)
-        guard UIAccessibility.isVoiceOverRunning else { return try await pause(1) }
-        for _ in 0..<40 where !finished { try await pause(0.2) }
-        try await pause(0.3)
+        await speaker.sayAndWait(text)
+        try check()
     }
 
     // MARK: Warunki
@@ -783,7 +767,7 @@ final class BandMeasure: ObservableObject {
     private func conditions() async -> String {
         let monitor = NWPathMonitor()
         let path = await withCheckedContinuation { (done: CheckedContinuation<NWPath, Never>) in
-            var answered = false
+            nonisolated(unsafe) var answered = false
             monitor.pathUpdateHandler = { path in
                 guard !answered else { return }
                 answered = true

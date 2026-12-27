@@ -12,7 +12,7 @@ enum GitHubReport {
     ]
 
     /// Strona tworzenia tokenu z wypełnionymi polami; zostaje wybór repozytorium.
-    static let tokenPage = URL(string: "https://github.com/settings/personal-access-tokens/new?name=tiny+timer&description=Wyniki+test%C3%B3w+opaski&target_name=strugo10&expires_in=90&issues=write")!
+    static let tokenPage = URL(string: "https://github.com/settings/personal-access-tokens/new?name=tricky+timer&description=Wyniki+test%C3%B3w+opaski&target_name=strugo10&expires_in=90&issues=write")!
 
     static var token: String? {
         var result: CFTypeRef?
@@ -72,9 +72,14 @@ enum GitHubReport {
         return await flush()
     }
 
-    @discardableResult
+    @MainActor private static var isFlushing = false
+
+    @MainActor @discardableResult
     static func flush() async -> Bool {
-        guard token != nil else { return false }
+        guard token != nil, !isFlushing else { return false }
+        // Dwa wysyłania naraz dodałyby to samo zgłoszenie dwa razy i zgubiły następne.
+        isFlushing = true
+        defer { isFlushing = false }
         while let next = (UserDefaults.standard.array(forKey: unsentKey) as? [[String]])?.first, next.count == 2 {
             guard let body = try? JSONEncoder().encode(["title": next[0], "body": next[1]]),
                   await request("/issues", body: body, expecting: 201) != nil else { return false }

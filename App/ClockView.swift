@@ -39,15 +39,30 @@ struct ClockView: View {
                         Toggle("Wybijanie liczby godzin", isOn: $clock.settings.strikes)
                     }
                 }
+                if usesSounds {
+                    ChoiceRow(title: "Głośność dźwięków", options: ClockSettings.volumes,
+                              selection: Binding(get: { clock.settings.volume }, set: {
+                                  // Głos zachowuje swoją głośność, także gdy dotąd była wspólna.
+                                  clock.settings.voiceVolume = clock.settings.speech
+                                  clock.settings.volume = $0
+                                  listen(after: 1.5)
+                              }), hint: Self.hint, activate: { listen() }) { "\($0) procent" }
+                }
                 if usesVoice {
                     ChoiceRow(title: "Głos", options: [nil] + voices.map { Optional($0.identifier) }, selection: choice(\.voice), hint: Self.hint, activate: { listen() }) { name(of: $0) }
                     ChoiceRow(title: "Prędkość głosu", options: ClockSettings.rates, selection: choice(\.rate), hint: Self.hint, activate: { listen() }) { "\($0) procent" }
+                    ChoiceRow(title: "Głośność głosu", options: ClockSettings.volumes,
+                              selection: Binding(get: { clock.settings.speech }, set: {
+                                  clock.settings.voiceVolume = $0
+                                  listen(after: 1.5)
+                              }), hint: Self.hint, activate: { listen() }) { "\($0) procent" }
                     ChoiceRow(title: "Sposób mówienia", options: ClockSettings.Style.allCases, selection: choice(\.style), hint: Self.hint, activate: { listen() }) { $0.name }
                     ChoiceRow(title: "Zegar", options: [true, false], selection: choice(\.is24h), hint: Self.hint, activate: { listen() }) { $0 ? "24-godzinny" : "12-godzinny" }
                 }
                 if clock.settings.way != .band {
-                    ChoiceRow(title: "Głośność", options: ClockSettings.volumes, selection: choice(\.volume), hint: Self.hint, activate: { listen() }) { "\($0) procent" }
-                    Button("Posłuchaj pełnej godziny") { clock.preview(hour: 15, minute: 0, clock.settings, after: 0) }
+                    Button("Posłuchaj siódmej rano") { clock.preview(hour: 7, minute: 0, clock.settings, after: 0) }
+                    Button("Posłuchaj siódmej wieczorem") { clock.preview(hour: 19, minute: 0, clock.settings, after: 0) }
+                    Button("Posłuchaj dwunastej w południe") { clock.preview(hour: 12, minute: 0, clock.settings, after: 0) }
                     Button("Posłuchaj kwadransa") { listen(after: 0) }
                 }
             }

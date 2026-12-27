@@ -12,16 +12,17 @@ struct ContentView: View {
     @State private var route: Route?
     @State private var newName: String?
     @State private var speaker = Speaker()
+    @AppStorage(Appearance.key) private var appearance = Appearance.dark
 
     enum Route: Hashable {
-        case timer(Int), stopwatch(Int), clock, band, advanced, measure, gestures, gestureTest
+        case timer(Int), stopwatch(Int), clock, band, advanced, measure, bandInput, gestures, gestureTest
     }
 
     init() {
         // Argumenty uruchomienia pozwalają zrobić zrzuty ekranów w symulatorze.
         let arguments = ProcessInfo.processInfo.arguments
         let routes: [String: Route] = ["-diagnostyka": .gestures, "-testGestow": .gestureTest, "-opaska": .band, "-zaawansowane": .advanced,
-                                       "-pomiar": .measure, "-zegar": .clock, "-ustawienia": .timer(1), "-stoperUstawienia": .stopwatch(0)]
+                                       "-pomiar": .measure, "-przyciski": .bandInput, "-zegar": .clock, "-ustawienia": .timer(1), "-stoperUstawienia": .stopwatch(0)]
         _route = State(initialValue: arguments.compactMap { routes[$0] }.first)
         _page = State(initialValue: arguments.contains("-kuchnia") ? 2 : arguments.contains("-stopery") ? TimerStore.stopwatchPage : 0)
     }
@@ -58,6 +59,10 @@ struct ContentView: View {
             }
             .onChange(of: page) { _, new in pageChanged(new) }
         }
+        .preferredColorScheme(appearance.scheme)
+        // Kafelki z czasem same odbierają te gesty, bo są elementami UIKit.
+        .onAppear { connectGestures() }
+        .onChange(of: page) { connectGestures() }
         .accessibilityAction(.magicTap) { magicTap() }
         .accessibilityAction(.escape) { page = 0 }
         .task { if ProcessInfo.processInfo.arguments.contains("-panel") { GestureControl.shared.openPanel() } }
@@ -87,6 +92,7 @@ struct ContentView: View {
         case .band: BandView()
         case .advanced: BandAdvancedView()
         case .measure: BandMeasureView()
+        case .bandInput: BandInputView()
         case .gestures: GestureMonitorView()
         case .gestureTest: GestureTestView()
         }
@@ -103,6 +109,11 @@ struct ContentView: View {
             if case .timer(let index)? = commands.focused, index / TimerPreset.count == page { return commands.start(index) }
             commands.start(store.selected)
         }
+    }
+
+    private func connectGestures() {
+        commands.magicTap = { magicTap() }
+        commands.escape = { page = 0 }
     }
 
     private func pageChanged(_ page: Int) {
@@ -183,7 +194,6 @@ struct TimerButton: View {
     let index: Int
     let size: Size
     let open: (ContentView.Route) -> Void
-    @AccessibilityFocusState private var isFocused: Bool
 
     private var preset: TimerPreset { store.presets[index] }
     private var isSelected: Bool { store.isSelected(index) }
@@ -194,30 +204,29 @@ struct TimerButton: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: running?.isPaused == false ? 1 : 3600)) { context in
             let now = max(context.date, .now)
-            Button(action: tap) {
-                TimerFace(style: store.style(index), color: store.color(index), progress: running?.progress(at: now), isSelected: isSelected,
-                          direction: index == TimerPreset.dictated ? .right : nil, tick: running?.left(at: now) ?? 0) {
-                    face(running?.left(at: now))
-                }
+            TimerFace(style: store.style(index), color: store.color(index), progress: running?.progress(at: now), isSelected: isSelected,
+                      direction: index == TimerPreset.dictated ? .right : nil, tick: running?.left(at: now) ?? 0) {
+                face(running?.left(at: now))
             }
-            .buttonStyle(.plain)
-            .contextMenu { actions }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(preset.name.map { "\($0), \(shown.spoken)" } ?? shown.spoken)
-            .accessibilityValue(running?.status(at: now) ?? "")
-            .accessibilityHint(running.map { "Stuknij dwukrotnie, aby \($0.isPaused ? "wznowić" : "wstrzymać")" } ?? "")
-            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-            .accessibilityAction { tap() }
-            .accessibilityActions { actions }
-            .accessibilityFocused($isFocused)
-            .onChange(of: isFocused) { if isFocused { commands.focused = .timer(index) } }
         }
-        .task {
-            // Po starcie przycisk zmienia miejsce, więc fokus idzie za nim.
-            guard size == .hero, commands.focused == .timer(index) || commands.focused == .dictation && index == TimerPreset.dictated else { return }
-            try? await Task.sleep(for: .milliseconds(400))
-            isFocused = true
-        }
+        .accessibilityHidden(true)
+        .overlay { element }
+    }
+
+    private var element: some View {
+        let store = store, session = session, commands = commands, index = index
+        // Po starcie przycisk zmienia miejsce, więc fokus idzie za nim.
+        let wasFocused = commands.focused == .timer(index) || commands.focused == .dictation && index == TimerPreset.dictated
+        return LiveElement(
+            label: {
+                let preset = store.presets[index]
+                let shown = session.running?.index == index ? session.running?.preset ?? preset : preset
+                return preset.name.map { "\($0), \(shown.spoken)" } ?? shown.spoken
+            },
+            value: { session.running?.index == index ? session.running?.status(at: Date()) ?? "" : "" },
+            hint: running.map { "Stuknij dwukrotnie, aby \($0.isPaused ? "wznowić" : "wstrzymać")" } ?? "",
+            isSelected: isSelected, actions: actions, activate: tap,
+            onFocus: { commands.focused = .timer(index) }, takesFocus: size == .hero && wasFocused)
     }
 
     private func face(_ left: Int?) -> some View {
@@ -240,19 +249,27 @@ struct TimerButton: View {
         }
     }
 
-    @ViewBuilder private var actions: some View {
+    private var actions: [TileAction] {
+        var list: [TileAction] = []
         if let running {
-            RunningActions(running: running)
+            let commands = commands
+            list = [
+                TileAction(running.isPaused ? "Wznów" : "Wstrzymaj") { commands.toggle(running.index) },
+                TileAction("Zatrzymaj bez potwierdzania") { commands.stop() },
+                TileAction("Zakończ") { commands.confirmsStop = true },
+                TileAction("Dodaj minutę") { commands.extend(60) }
+            ]
         } else {
-            Button("Rozpocznij") { commands.start(index) }
+            list.append(TileAction("Rozpocznij") { commands.start(index) })
             if session.running == nil, BandSettings.current.mode == .direct {
-                Button("Test") {
+                list.append(TileAction("Test") {
                     select()
                     session.testRequest = index
-                }
+                })
             }
         }
-        Button("Ustawienia timera") { open(.timer(index)) }
+        list.append(TileAction("Ustawienia timera") { open(.timer(index)) })
+        return list
     }
 
     private func tap() { if running == nil { select() } else { commands.toggle(index) } }
@@ -260,19 +277,6 @@ struct TimerButton: View {
     private func select() {
         store.selected = index
         commands.focused = .timer(index)
-    }
-}
-
-/// Czynności trwającego timera.
-private struct RunningActions: View {
-    @EnvironmentObject private var commands: Commands
-    let running: RunningSession
-
-    var body: some View {
-        Button(running.isPaused ? "Wznów" : "Wstrzymaj") { commands.toggle(running.index) }
-        Button("Zatrzymaj bez potwierdzania") { commands.stop() }
-        Button("Zakończ") { commands.confirmsStop = true }
-        Button("Dodaj minutę") { commands.extend(60) }
     }
 }
 
@@ -285,40 +289,40 @@ private struct ClockButton: View {
 
     var body: some View {
         TimelineView(.everyMinute) { context in
-            let now = Calendar.current.dateComponents([.hour, .minute], from: max(context.date, .now))
-            Button { commands.toggleClock() } label: {
-                VStack(spacing: 6) {
-                    ClockFaceView(face: clock.settings.face ?? .analog, date: max(context.date, .now))
-                    if !isSmall {
-                        Label(clock.settings.isOn ? "Zapowiedzi włączone" : "Zapowiedzi wyłączone",
-                              systemImage: clock.settings.isOn ? "bell.fill" : "bell.slash").font(.headline)
-                    }
+            VStack(spacing: 6) {
+                ClockFaceView(face: clock.settings.face ?? .analog, date: max(context.date, .now))
+                if !isSmall {
+                    Label(clock.settings.isOn ? "Zapowiedzi włączone" : "Zapowiedzi wyłączone",
+                          systemImage: clock.settings.isOn ? "bell.fill" : "bell.slash").font(.headline)
                 }
-                .foregroundStyle(Color.primary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .contextMenu { actions }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Zegar, \(ClockPlan.digits(hour: now.hour ?? 0, minute: now.minute ?? 0))")
-            .accessibilityValue(clock.settings.isOn ? "Zapowiedzi włączone" : "Zapowiedzi wyłączone")
-            .accessibilityHint(clock.settings.isOn ? "Stuknij dwukrotnie, aby wyłączyć" : "Stuknij dwukrotnie, aby włączyć")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { commands.toggleClock() }
-            .accessibilityActions { actions }
+            .foregroundStyle(Color.primary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .accessibilityHidden(true)
+        .overlay {
+            LiveElement(
+                label: {
+                    let now = Calendar.current.dateComponents([.hour, .minute], from: Date())
+                    return "Zegar, \(ClockPlan.digits(hour: now.hour ?? 0, minute: now.minute ?? 0))"
+                },
+                value: { ClockEngine.shared.settings.isOn ? "Zapowiedzi włączone" : "Zapowiedzi wyłączone" },
+                hint: clock.settings.isOn ? "Stuknij dwukrotnie, aby wyłączyć" : "Stuknij dwukrotnie, aby włączyć",
+                actions: actions, activate: { commands.toggleClock() })
         }
     }
 
-    @ViewBuilder private var actions: some View {
-        Button("Podaj godzinę") { clock.tellNow() }
-        Button("Zmień tarczę") {
-            let all = ClockSettings.Face.allCases, now = all.firstIndex(of: clock.settings.face ?? .analog) ?? 0
-            let next = all[(now + 1) % all.count]
-            clock.settings.face = next
-            commands.say("Tarcza: \(next.name)")
-        }
-        Button("Ustawienia zegara") { open(.clock) }
+    private var actions: [TileAction] {
+        [
+            TileAction("Podaj godzinę") { clock.tellNow() },
+            TileAction("Zmień tarczę") {
+                let all = ClockSettings.Face.allCases, now = all.firstIndex(of: clock.settings.face ?? .analog) ?? 0
+                let next = all[(now + 1) % all.count]
+                clock.settings.face = next
+                commands.say("Tarcza: \(next.name)")
+            },
+            TileAction("Ustawienia zegara") { open(.clock) }
+        ]
     }
 }
 
@@ -418,7 +422,7 @@ struct TimePickerView: View {
                     Text("Zatwierdź").font(.title2.bold()).frame(maxWidth: .infinity, minHeight: 60)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(Color(red: 0, green: 0.42, blue: 0.45))
+                .tint(Color(TileColor.accent))
                 .disabled(hours == 0 && minutes == 0 && seconds == 0)
             }
             .padding()

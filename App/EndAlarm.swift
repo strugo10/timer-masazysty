@@ -23,7 +23,7 @@ enum EndAlarm {
         let attributes = AlarmAttributes(
             presentation: AlarmPresentation(alert: AlarmPresentation.Alert(title: "Koniec sesji")),
             metadata: MassageAlarmMetadata(),
-            tintColor: Color.teal)
+            tintColor: Color(TileColor.accent))
         let configuration = AlarmManager.AlarmConfiguration.alarm(
             schedule: .fixed(date),
             attributes: attributes,

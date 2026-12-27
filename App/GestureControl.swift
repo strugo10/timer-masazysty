@@ -58,7 +58,7 @@ final class GestureControl: ObservableObject {
         var name: String {
             switch self {
             case .open: "Tylko przy otwartej aplikacji"
-            case .afterLock: "Także po zablokowaniu, jeśli tiny timer był na wierzchu"
+            case .afterLock: "Także po zablokowaniu, jeśli tricky timer był na wierzchu"
             case .always: "Zawsze, także w innych aplikacjach"
             }
         }
@@ -179,6 +179,7 @@ final class GestureControl: ObservableObject {
         let window = UIWindow(windowScene: scene), host = UIHostingController(rootView: FingerPanel())
         host.view.accessibilityViewIsModal = true
         window.windowLevel = .alert + 1
+        window.overrideUserInterfaceStyle = Appearance.current.style
         window.rootViewController = host
         window.makeKeyAndVisible()
         panelWindow = window
@@ -317,7 +318,7 @@ struct GestureRows: View {
             Text(title)
         } footer: {
             switch item {
-            case .focused: Text("Dotyczą timera, który trwa, a gdy żaden nie trwa, tego, na którym ostatnio był fokus. Jeśli ostatnio był to stoper, dotyczą stopera.")
+            case .focused: Text("Podaj czas mówi o wszystkim, co trwa: o timerze i stoperach. Pozostałe dotyczą stopera, jeśli ostatnio był na nim fokus, a jeśli nie, trwającego timera.")
             case .panel: Text("Na panelu wykonuje się gesty z jednym palcem lub kilkoma.")
             default: Text("Na liście są tylko wolne gesty. Gesty z palcami wykonuje się na panelu palców, który otwiera: \(control.panelGesture).")
             }

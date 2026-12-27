@@ -13,13 +13,13 @@ struct FingerPanel: View {
             }
             .padding(.horizontal)
             TouchPad(onChange: { count, _ in control.touched(count) }, onScrub: { control.closePanel() })
-                .background(Color.black)
+                .background(Color(.secondarySystemBackground))
                 .overlay {
                     VStack(spacing: 12) {
                         Text("\(control.fingers)").font(.system(size: 120, weight: .bold, design: .rounded))
                         Text(control.fingers == 0 ? "Połóż palce i wykonaj gest" : Gesture.fingersName(control.fingers)).font(.title2.bold())
                     }
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(Color.primary)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 }
