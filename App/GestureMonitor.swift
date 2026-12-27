@@ -159,21 +159,14 @@ extension MotionSample {
 }
 
 struct GestureMonitorView: View {
-    @ObservedObject private var monitor = GestureMonitor.shared
-    @ObservedObject private var disabled = DisabledGestures.shared
     @ObservedObject private var control = GestureControl.shared
-    @Environment(\.openURL) private var openURL
-    @State private var confirmClear = false
-
-    /// Gest częstszy niż raz na godzinę przeszkadza w codziennym używaniu.
-    private static let oftenPerHour = 1.0
-
-    private var often: [String] {
-        monitor.stats.ranking.filter { $0.perHour > Self.oftenPerHour }.map(\.id)
-    }
 
     var body: some View {
         List {
+            Section {
+                NavigationLink("Mimowolne gesty, diagnostyka", value: Route.diagnostics)
+                NavigationLink("Wszystkie testy", value: Route.tests)
+            }
             Section {
                 if control.list.isEmpty { Text("Brak. Gesty przypisuje się w ustawieniach timera, stopera, zegara i dyktowania.") }
                 ForEach(control.list, id: \.id) { entry in
@@ -203,10 +196,34 @@ struct GestureMonitorView: View {
                 Text("Próba sprawdza, ile palców dociera do aplikacji. Gesty pięcioma palcami pojawią się na listach dopiero po udanym zsunięciu lub rozsunięciu.")
             }
             if BandSettings.current.mode == .direct { BandButtonRows() }
+        }
+        .navigationTitle("Gesty")
+        .navigationBarTitleDisplayMode(.inline)
+        .contextHelp(.gestures)
+    }
+}
+
+/// Diagnostyka mimowolnych gestów: włącznik, raport i wyłączanie gestów, które przeszkadzają.
+struct DiagnosticsView: View {
+    @ObservedObject private var monitor = GestureMonitor.shared
+    @ObservedObject private var disabled = DisabledGestures.shared
+    @Environment(\.openURL) private var openURL
+    @State private var confirmClear = false
+
+    /// Gest częstszy niż raz na godzinę przeszkadza w codziennym używaniu.
+    private static let oftenPerHour = 1.0
+
+    private var often: [String] {
+        monitor.stats.ranking.filter { $0.perHour > Self.oftenPerHour }.map(\.id)
+    }
+
+    var body: some View {
+        List {
             Section {
                 Toggle("Diagnostyka mimowolnych gestów", isOn: Binding(
                     get: { monitor.isOn }, set: { $0 ? monitor.start() : monitor.stop() }))
-                NavigationLink("Test gestów", value: Route.gestureTest)
+            } footer: {
+                Text("Włącz na kilka godzin i używaj telefonu jak zwykle. Aplikacja policzy gesty, które wywołują się same.")
             }
             if monitor.stats.seconds > 0 {
                 Section {
@@ -240,9 +257,9 @@ struct GestureMonitorView: View {
                 }
             }
         }
-        .navigationTitle("Gesty")
+        .navigationTitle("Mimowolne gesty")
         .navigationBarTitleDisplayMode(.inline)
-        .contextHelp(.gestures)
+        .contextHelp(.diagnostics)
     }
 
     /// Raport z tyloma pomiarami, ile zmieści się w jednym zgłoszeniu.

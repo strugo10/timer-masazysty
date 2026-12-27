@@ -4,8 +4,10 @@ import SwiftUI
 enum Route: Hashable {
     case timer(Int), stopwatch(Int), clock, band, advanced, measure, bandInput, gestures, gestureTest
     case appSettings, signing
-    /// Test timera wybrany na ekranie głównym; rusza od razu.
-    case timerTest
+    /// Wszystkie testy w jednym miejscu, ze wspólnym wysyłaniem wyników.
+    case tests, padTest, diagnostics
+    /// Test wibracji timera albo zegara; rusza od razu.
+    case timerTest, clockTest
 }
 
 /// Wspólna nawigacja, żeby menu działało tak samo na każdym ekranie.
@@ -45,9 +47,8 @@ struct AppMenu: View {
                 Button("Panel palców") { GestureControl.shared.openPanel() }
             }
             Section("Testy") {
-                item("Przyciski i ruchy opaski", .bandInput)
-                item("Pomiary opaski", .measure)
-                item("Test gestów", .gestureTest)
+                item("Wszystkie testy i wysyłanie wyników", .tests)
+                item("Mimowolne gesty, diagnostyka", .diagnostics)
             }
             Section("Aplikacja") {
                 item("Ustawienia aplikacji", .appSettings)

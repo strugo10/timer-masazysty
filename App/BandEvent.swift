@@ -149,7 +149,7 @@ enum BandRequest {
 
 /// Rozpoznaje machanie ręką po liczniku kroków. Jeden ciąg ruchu, także marsz, daje jeden sygnał.
 struct WaveTracker {
-    static let stepOptions = [6, 10, 15, 20]
+    static let stepOptions = [2, 3, 4, 5, 6, 10, 15, 20]
     /// Tyle sekund bez nowych kroków kończy ciąg ruchu.
     static let rest = 8.0
 

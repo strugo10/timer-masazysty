@@ -111,8 +111,7 @@ final class GestureControl: ObservableObject {
     private var lockWatch: Task<Void, Never>?
     private var panelTimeout: Task<Void, Never>?
     /// Osobne okno, żeby panel otwierał się nad każdym ekranem, także nad pomocą i oknami wyboru.
-    private var panelWindow: UIWindow?
-    private weak var previousWindow: UIWindow?
+    private let panel = PanelWindow()
 
     private init() {
         let defaults = UserDefaults.standard
@@ -194,18 +193,7 @@ final class GestureControl: ObservableObject {
     func togglePanel() { if isPanelOpen { closePanel() } else { openPanel() } }
 
     func openPanel() {
-        guard !isPanelOpen, !inBackground,
-              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState != .background })
-        else { return }
-        previousWindow = scene.keyWindow
-        let window = UIWindow(windowScene: scene), host = UIHostingController(rootView: FingerPanel())
-        host.view.accessibilityViewIsModal = true
-        window.windowLevel = .alert + 1
-        window.overrideUserInterfaceStyle = Appearance.current.style
-        window.rootViewController = host
-        window.makeKeyAndVisible()
-        panelWindow = window
-        UIAccessibility.post(notification: .screenChanged, argument: nil)
+        guard !isPanelOpen, !inBackground, panel.show(FingerPanel()) else { return }
         isPanelOpen = true
         fingers = 0
         most = 0
@@ -221,10 +209,7 @@ final class GestureControl: ObservableObject {
         isPanelOpen = false
         tellsFingers = false
         fingers = 0
-        panelWindow?.isHidden = true
-        panelWindow = nil
-        previousWindow?.makeKey()
-        UIAccessibility.post(notification: .screenChanged, argument: nil)
+        panel.hide()
         panelTimeout?.cancel()
         speaker.stop()
         sounds.play("panelWylaczony")

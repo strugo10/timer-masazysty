@@ -7,7 +7,7 @@ import SwiftUI
 @MainActor
 final class BandMeasure: ObservableObject {
     enum Kind: String {
-        case place = "Szukanie miejsca", all = "Pomiar rytmu", session = "Test prawdziwej sesji", auto = "Test automatyczny"
+        case place = "Szukanie miejsca", all = "Pomiar rytmu", session = "Test wibracji timera", clock = "Test wibracji zegara", auto = "Test automatyczny"
     }
 
     enum Sensor: String, CaseIterable, Codable {
@@ -23,6 +23,25 @@ final class BandMeasure: ObservableObject {
 
         func allows(_ channel: VibrationChannel) -> Bool {
             self == .automatic || (self == .motion) == (channel == .motion)
+        }
+    }
+
+    /// Jak iPhone i opaska są ułożone. Trafia do raportu, żeby dało się porównać oba sposoby.
+    enum Placement: String, CaseIterable {
+        case under, strapped
+
+        var name: String {
+            switch self {
+            case .under: "iPhone leży na opasce"
+            case .strapped: "Opaska zapięta na iPhonie"
+            }
+        }
+
+        var request: String {
+            switch self {
+            case .under: "Połóż iPhone'a na opasce i nie dotykaj"
+            case .strapped: "Połóż iPhone'a z zapiętą opaską na miękkim, ekranem do góry, i nie dotykaj"
+            }
         }
     }
 
@@ -52,6 +71,8 @@ final class BandMeasure: ObservableObject {
     /// Położenie progu między tłem a wibracją. Zero oznacza dobór automatyczny.
     @Published var position: Double { didSet { UserDefaults.standard.set(position, forKey: "measurePosition2") } }
 
+    @Published var placement: Placement { didSet { UserDefaults.standard.set(placement.rawValue, forKey: "measurePlacement") } }
+
     static let positions = [0, 0.7, 0.6, 0.5, 0.4, 0.3]
     static let legend = "Bzyknięcia: początek od potwierdzenia opaski lub od startu próby + długość, w ms. "
         + "Przebieg: R=ruch, M=mikrofon, co 50 ms cyfra 0-9, po 4 dB nad tłem."
@@ -76,8 +97,9 @@ final class BandMeasure: ObservableObject {
 
     init() {
         let defaults = UserDefaults.standard
-        lines = defaults.stringArray(forKey: "measureLog") ?? []
+        lines = defaults.stringArray(forKey: TestLog.measureKey) ?? []
         sensor = defaults.string(forKey: "measureSensor").flatMap { Sensor(rawValue: $0) } ?? .automatic
+        placement = defaults.string(forKey: "measurePlacement").flatMap { Placement(rawValue: $0) } ?? .under
         position = defaults.object(forKey: "measurePosition2") as? Double ?? 0
         calibration = defaults.data(forKey: "measureCalibration").flatMap { try? JSONDecoder().decode(VibrationCalibration.self, from: $0) }
         refreshURLs()
@@ -105,6 +127,7 @@ final class BandMeasure: ObservableObject {
                 case .place: try await findPlace()
                 case .all: try await measureAll()
                 case .session: try await checkSession(preset ?? TimerPreset(minutes: 30), speed: speed, session).text
+                case .clock: try await checkClock()
                 case .auto: try await runPlans(preset ?? TimerPreset(minutes: 30), session)
                 }
             } catch let failure as Failure {
@@ -118,6 +141,7 @@ final class BandMeasure: ObservableObject {
             // Kto sam zatrzymał pomiar, ma telefon pod ręką.
             if end != .stopped, !Task.isCancelled { await ring(good: end == .good) }
             speaker.say(message)
+            // Wyniki pojedynczych testów czekają na wspólne wysłanie z ekranu Testy.
             guard kind == .auto, end != .stopped, GitHubReport.token == nil else { return }
             // Najpierw wynik ma wybrzmieć.
             try? await Task.sleep(for: .seconds(2 + Double(message.count) * 0.07))
@@ -196,10 +220,11 @@ final class BandMeasure: ObservableObject {
         hasMicrophone = recorder.start(microphone: hasMicrophone)
         log("Czujnik: \(sensor.name), mikrofon: \(hasMicrophone ? "działa" : "nie działa"), próg \(position > 0 ? "\(position)" : "automatyczny")")
         log("Warunki: \(await conditions())")
+        log("Ułożenie: \(placement.name)")
         if sensor == .microphone, !hasMicrophone { throw Failure(text: "Mikrofon nie działa") }
         try await announce(kind == .place
-            ? "Połóż iPhone'a na opasce i nie dotykaj. Po dwóch sekundach ciszy zacznie się szukanie"
-            : "Połóż iPhone'a na opasce i nie dotykaj. Zacznę, gdy będzie leżał spokojnie")
+            ? "\(placement.request). Po dwóch sekundach ciszy zacznie się szukanie"
+            : "\(placement.request). Zacznę, gdy będzie leżał spokojnie")
     }
 
     private func check() throws {
@@ -236,7 +261,7 @@ final class BandMeasure: ObservableObject {
                 status = "Wstrzymano, czekam na spokój"
                 beep([600, 450])
                 try await pause(0.4)
-                try await announce("Wstrzymano. Połóż iPhone'a na opasce, a pomiar sam ruszy dalej")
+                try await announce("Wstrzymano. \(placement.request), a pomiar sam ruszy dalej")
             }
         }
     }
@@ -321,7 +346,7 @@ final class BandMeasure: ObservableObject {
             if link.state != .ready { break }
         }
         guard best.strength > 0 else { return "Nie słychać wibracji. Przyłóż opaskę do dolnej krawędzi iPhone'a, przy mikrofonie, i spróbuj ponownie" }
-        return "Najlepsza siła \(best.strength) na 100, \(best.channel.name). Ostatnia \(last)"
+        return "Najlepsza siła \(best.strength) na 100, \(best.channel.name). Ostatnia \(last). \(placement.name)"
     }
 
     // MARK: Czułość
@@ -621,6 +646,26 @@ final class BandMeasure: ObservableObject {
         return TestScore(good: good, total: names.count, extras: added, disturbed: disturbed + noisy, text: text)
     }
 
+    // MARK: Zegar
+
+    /// Godziny i kwadranse, które razem zawierają każdy rodzaj sygnału zegara.
+    private static let clockTimes = [(1, 0), (5, 0), (7, 0), (10, 0), (12, 0), (7, 15), (7, 30), (7, 45)]
+
+    /// Gra sygnały zegara tak, jak o danej godzinie, i liczy bzyknięcia.
+    private func checkClock() async throws -> String {
+        var total = TestScore(), wrong: [String] = []
+        for (hour, minute) in Self.clockTimes {
+            let time = ClockPlan.digits(hour: hour, minute: minute)
+            log("Zegar \(time)")
+            // Przed prawdziwą zapowiedzią opaska też ma przerwę.
+            let score = try await checkBeats(ClockPlan.beats(hour: hour, minute: minute, .current), times: 1, rest: 5)
+            if !score.isPerfect { wrong.append(score.disturbed > 0 ? "\(time) zakłócona" : time) }
+            total = total + score
+        }
+        return "Test zegara: dobrze \(total.good) z \(total.total) sygnałów" + (wrong.isEmpty ? "" : ". Do sprawdzenia: \(wrong.joined(separator: ", "))")
+            + (total.extras > 0 ? ". Dodatkowe wibracje: \(total.extras)" : "")
+    }
+
     // MARK: Plan testów
 
     /// Wykonuje plan z repozytorium, wysyła wyniki i czeka na następny, dopóki plan tego chce.
@@ -798,13 +843,13 @@ final class BandMeasure: ObservableObject {
     func clear() {
         lines = []
         results = []
-        UserDefaults.standard.removeObject(forKey: "measureLog")
+        UserDefaults.standard.removeObject(forKey: TestLog.measureKey)
         refreshURLs()
     }
 
     private func log(_ line: String) {
         lines = lines.suffix(600) + [line]
-        UserDefaults.standard.set(lines, forKey: "measureLog")
+        UserDefaults.standard.set(lines, forKey: TestLog.measureKey)
     }
 
     /// Data pomiaru w tytule pozwala sprawdzić, czy właśnie ten raport dotarł na GitHub.

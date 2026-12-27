@@ -58,6 +58,16 @@ struct SettingsPage: View {
                 }
                 Toggle("Nie wygaszaj ekranu", isOn: binding(\.keepScreenOn))
             }
+            if BandSettings.current.mode == .direct, session.running == nil {
+                Section {
+                    Button("Test wibracji, iPhone na opasce") {
+                        store.selected = index
+                        session.testRequest = index
+                    }
+                } footer: {
+                    Text("Połóż iPhone'a na zdjętej opasce. Timer pobiegnie szybciej, a aplikacja policzy bzyknięcia i powie, czy się zgadzają.")
+                }
+            }
             GestureRows(item: .timer(index))
             if index == TimerPreset.dictated { GestureRows(item: .dictation) }
         }
@@ -80,34 +90,31 @@ struct SettingsPage: View {
                 Text(preset.text).foregroundStyle(Color.secondary)
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Czas")
-        .accessibilityValue(preset.spoken)
-        .accessibilityHint("Stuknij dwukrotnie, aby ustawić godziny, minuty i sekundy")
-        .accessibilityAction { choosingTime = true }
-        .accessibilityAdjustableAction { direction in
+        .liveValue("Czas", hint: "Stuknij dwukrotnie, aby ustawić godziny, minuty i sekundy", activate: { choosingTime = true },
+                   value: { preset.spoken }, adjust: { step in
             let minutes = preset.minutes, seconds = preset.totalSeconds
-            switch direction {
-            case .increment: store.presets[index].setTime(min(TimerPreset.longest / 5 * 5, (minutes / 5 + 1) * 5) * 60)
-            // Poniżej pięciu minut co minutę, bo skok do pięciu wydłużałby krótki timer.
-            case .decrement:
+            if step > 0 {
+                store.presets[index].setTime(min(TimerPreset.longest / 5 * 5, (minutes / 5 + 1) * 5) * 60)
+            } else {
+                // Poniżej pięciu minut co minutę, bo skok do pięciu wydłużałby krótki timer.
                 let part = seconds > 300 ? 300 : 60
-                if seconds > 60 { store.presets[index].setTime((seconds - 1) / part * part) }
-            @unknown default: break
+                guard seconds > 60 else { return nil }
+                store.presets[index].setTime((seconds - 1) / part * part)
             }
-        }
+            return preset.spoken
+        })
     }
 
     @ViewBuilder private func interval(_ slot: Int) -> some View {
         let current = preset.validIntervals[slot]
         ChoiceRow(title: "Interwał \(Self.names[slot])", options: preset.intervalOptions(slot),
-                  selection: Binding(get: { current.minutes }, set: {
+                  selection: Binding(get: { preset.validIntervals[slot].minutes }, set: {
                       store.presets[index].intervals[slot].minutes = $0
                       if $0 > 0 { session.preview(marks($0), sound: .none, after: 0.5) }
                   })) { $0 == 0 ? "Brak" : "Co \($0) min" }
         if current.minutes > 0 {
             ChoiceRow(title: "Dźwięk interwału \(Self.namesOf[slot])", options: SignalSound.allCases,
-                      selection: Binding(get: { current.sound }, set: {
+                      selection: Binding(get: { preset.validIntervals[slot].sound }, set: {
                           store.presets[index].intervals[slot].sound = $0
                           session.preview(marks(current.minutes), sound: $0, after: 1)
                       }),

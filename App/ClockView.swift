@@ -63,6 +63,7 @@ struct ClockView: View {
                 if clock.settings.band, BandSettings.current.mode == .direct {
                     Button("Wypróbuj godzinę siódmą") { vibrate(hour: 7, minute: 0) }
                     Button("Wypróbuj trzeci kwadrans") { vibrate(hour: 7, minute: 45) }
+                    NavigationLink("Test wibracji, iPhone na opasce", value: Route.clockTest)
                 }
             } header: {
                 Text("Opaska")

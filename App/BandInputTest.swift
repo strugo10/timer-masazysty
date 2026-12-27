@@ -40,7 +40,7 @@ final class BandInputTest: ObservableObject {
                 "Opaska stuknie raz i pokaże wiadomość. Dotknij środka jej ekranu, potem przesuń palcem z dołu do góry i stuknij w dolną część. "
                     + "Na koniec przesuń palcem w bok, żeby usunąć wiadomość."
             case .wear:
-                "Zdejmij opaskę z ręki i połóż ją na stole ekranem do góry. Policz do dziesięciu, a potem załóż ją z powrotem. iPhone powie, gdy zauważy każdą zmianę."
+                "Zdejmij opaskę z ręki i połóż ją na stole ekranem do góry. Poczekaj, aż iPhone powie, że nie ma tętna, albo policz do trzydziestu. Potem załóż opaskę z powrotem i poczekaj, aż powie, że tętno wróciło."
             case .wave:
                 "Opaska ma być na ręce. Po sygnale machaj tą ręką w przód i w tył, jak przy szybkim marszu, przez dwadzieścia sekund. Przy każdej zmianie licznika iPhone zagra dźwięk."
             case .touch:
@@ -65,7 +65,7 @@ final class BandInputTest: ObservableObject {
             switch self {
             case .call: 40
             case .message: 30
-            case .wear: 45
+            case .wear: 90
             case .wave: 25
             case .touch: 25
             // Ten krok ma własny przebieg.
@@ -82,10 +82,9 @@ final class BandInputTest: ObservableObject {
     /// Co odebrano w każdym wykonanym kroku. Pusta lista oznacza, że nic nie przyszło.
     @Published private(set) var results: [Step: [String]] = [:]
     /// Raport zbiera wszystkie kroki, aż do wysłania albo wyczyszczenia, także po wyjściu z ekranu.
-    @Published private(set) var lines: [String] = UserDefaults.standard.stringArray(forKey: BandInputTest.linesKey) ?? [] {
-        didSet { UserDefaults.standard.set(lines, forKey: Self.linesKey) }
+    @Published private(set) var lines: [String] = UserDefaults.standard.stringArray(forKey: TestLog.bandInputKey) ?? [] {
+        didSet { UserDefaults.standard.set(lines, forKey: TestLog.bandInputKey) }
     }
-    private static let linesKey = "bandInputLog"
 
     var isOn: Bool { task != nil }
 
@@ -98,7 +97,7 @@ final class BandInputTest: ObservableObject {
     private var wantsNext = false, wantsRepeat = false
     private var began = Date()
     private var isCalling = false
-    private var worn: Bool?, wearChanges = 0
+    private var worn: Bool?, hasPulse: Bool?, wearChanges = 0
     private var arrived = 0
     private var live: BandLive?, startSteps: Int?
     private var volume: NSKeyValueObservation?
@@ -143,11 +142,6 @@ final class BandInputTest: ObservableObject {
         BandControl.shared.linkReady()
     }
 
-    func clear() {
-        lines = []
-        results = [:]
-    }
-
     // MARK: Przebieg
 
     private func run(_ steps: [Step]) async -> String {
@@ -178,6 +172,7 @@ final class BandInputTest: ObservableObject {
         wantsNext = false
         results[current] = []
         wearChanges = 0
+        hasPulse = nil
         live = nil
         startSteps = nil
         log("--- \(current.title)")
@@ -232,7 +227,10 @@ final class BandInputTest: ObservableObject {
         switch step {
         case .call: isCalling = await link.beginCall() != nil
         case .message: link.showMessage("Dotknij mnie albo przesuń")
-        case .wear: link.request(.state)
+        case .wear:
+            link.request(.state)
+            // Opaska może nie zgłaszać zdjęcia, ale na stole traci tętno.
+            link.request(.live(true))
         case .wave: link.request(.live(true))
         case .music, .free:
             remote.start { [weak self] in self?.add("\(BandEvent.key($0).name), przez iOS") }
@@ -267,9 +265,9 @@ final class BandInputTest: ObservableObject {
         case .wave:
             link.request(.live(false))
             if let first = startSteps, let last = live?.steps, last > first { results[.wave] = ["kroki, przybyło \(last - first)"] }
-        case .taps: link.request(.live(false))
+        case .taps, .wear: link.request(.live(false))
         case .music, .free: remote.stop()
-        case .wear, .touch, .find: break
+        case .touch, .find: break
         }
         sounds.play("panelWylaczony")
         await pause(0.6)
@@ -326,6 +324,21 @@ final class BandInputTest: ObservableObject {
 
     private func received(_ new: BandLive) {
         defer { live = new }
+        if step == .wear, let pulse = new.pulse {
+            // Do raportu trafia tylko to, czy tętno jest, bez jego wartości.
+            let has = pulse > 0
+            if hasPulse == nil {
+                // Czujnik potrzebuje kilku sekund, więc zmiany liczą się od pierwszego odczytu tętna.
+                if has {
+                    hasPulse = true
+                    log("Tętno: jest")
+                }
+            } else if hasPulse != has {
+                hasPulse = has
+                wearChanges += 1
+                add(has ? "tętno wróciło" : "tętna nie ma")
+            }
+        }
         if step == .taps, let old = live, new.steps != old.steps || new.activity != old.activity {
             arrived += 1
             log("Kroki: \(new.steps ?? 0), ruch: \(new.activity ?? 0)")
@@ -360,25 +373,7 @@ final class BandInputTest: ObservableObject {
         }
     }
 
-    // MARK: Raport
-
-    var header: String { "\(AppInfo.header), opaska \(link.model ?? "nieznana")\nTest przycisków i ruchów opaski. Czas w sekundach od początku." }
-    var report: String { ([header] + lines).joined(separator: "\n") }
-    var issueURL: URL? {
-        var part = lines
-        while true {
-            if let url = GestureLog.issueURL(header: header, lines: part, title: "Test przycisków opaski") { return url }
-            if part.isEmpty { return nil }
-            part = Array(part.suffix(part.count * 3 / 4))
-        }
-    }
-
-    func send() async {
-        say("Wysyłam")
-        let sent = await GitHubReport.send(title: "Test przycisków opaski", header: header, lines: lines)
-        if sent { lines = [] }
-        say(sent ? "Wyniki wysłane" : "Wyniki wyślę, gdy wróci internet")
-    }
+    // MARK: Zapis
 
     private func log(_ line: String) {
         let time = String(format: "%.1f", Date().timeIntervalSince(began))
@@ -445,7 +440,6 @@ struct BandInputView: View {
     @EnvironmentObject private var session: MassageSession
     @ObservedObject private var link = BandLink.shared
     @StateObject private var test = BandInputTest()
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         Form {
@@ -454,13 +448,15 @@ struct BandInputView: View {
                 Section(step.title) { Text(step.instruction) }
             }
             stepList
-            if !test.lines.isEmpty, !test.isOn { sending }
+            if !test.isOn {
+                Section { Button("Wyniki i wysyłanie: ekran Testy") { Navigator.shared.open(.tests) } }
+            }
             BandButtonRows()
         }
         .navigationTitle("Przyciski i ruchy opaski")
         .navigationBarTitleDisplayMode(.inline)
         .contextHelp(.bandInput)
-        .accessibilityAction(.magicTap) {
+        .magicTap {
             let steps: [BandInputTest.Step] = session.running == nil ? BandInputTest.Step.guided : [.free]
             if test.isOn { test.next() } else { test.start(steps) }
         }
@@ -501,24 +497,6 @@ struct BandInputView: View {
                 }
                 .disabled(test.isOn || session.running != nil)
             }
-        }
-    }
-
-    private var sending: some View {
-        Section {
-            Button("Wyślij wyniki na GitHub") {
-                if GitHubReport.token != nil { Task { await test.send() } } else if let url = test.issueURL {
-                    UIPasteboard.general.string = test.report
-                    openURL(url)
-                }
-            }
-            Button("Kopiuj wyniki") { UIPasteboard.general.string = test.report }
-            ShareLink("Udostępnij wyniki", item: test.report)
-            Button("Wyczyść wyniki", role: .destructive) { test.clear() }
-        } header: {
-            Text("Wyniki")
-        } footer: {
-            Text("Raport zbiera wszystkie wykonane kroki, więc wystarczy wysłać go raz, na końcu. Zgłoszenie na GitHubie jest publiczne. Bez tokenu trzeba je zatwierdzić na stronie przyciskiem Create.")
         }
     }
 }

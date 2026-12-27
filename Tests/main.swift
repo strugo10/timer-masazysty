@@ -619,4 +619,96 @@ check(stats.ranking.prefix(2).map(\.id) == ["0L90", "0DG"] && stats.ranking.coun
 check(GestureStats.describe(stats.ranking[0]) == "3 razy, 1,5 na godzinę, na zablokowanym ekranie 1", "opis w raporcie")
 print(stats.report(disabled: ["0L90"]))
 
+// Gesty palcami z listy TalkBacka.
+func path(_ points: [(Double, Double)], steps: Int = 12) -> [CGPoint] {
+    zip(points, points.dropFirst()).flatMap { a, b in
+        (0...steps).map { step in
+            let part = Double(step) / Double(steps)
+            return CGPoint(x: a.0 + (b.0 - a.0) * part, y: a.1 + (b.1 - a.1) * part)
+        }
+    }
+}
+
+/// Palce przyłożone jeden po drugim, prowadzone tą samą drogą i oderwane jeden po drugim.
+func touch(_ tracker: inout TouchGestureTracker, fingers: Int, _ points: [CGPoint], from time: Double, lasting: Double) -> TouchGestureTracker.Outcome? {
+    func at(_ finger: Int, _ point: CGPoint) -> CGPoint { CGPoint(x: point.x + CGFloat(finger * 70), y: point.y + CGFloat(finger % 2 * 20)) }
+    for finger in 0..<fingers { tracker.began(finger, at: at(finger, points[0]), time: time + Double(finger) * 0.02) }
+    for point in points { for finger in 0..<fingers { tracker.moved(finger, to: at(finger, point)) } }
+    var outcome: TouchGestureTracker.Outcome?
+    for finger in 0..<fingers { outcome = tracker.ended(finger, at: at(finger, points[points.count - 1]), time: time + lasting + Double(finger) * 0.02) ?? outcome }
+    return outcome
+}
+
+func ends(_ directions: [TouchGesture.Direction], length: Double) -> [(Double, Double)] {
+    var points = [(200.0, 400.0)]
+    for direction in directions {
+        let last = points[points.count - 1]
+        switch direction {
+        case .up: points.append((last.0 + 8, last.1 - length))
+        case .down: points.append((last.0 - 8, last.1 + length))
+        case .left: points.append((last.0 - length, last.1 + 10))
+        case .right: points.append((last.0 + length, last.1 - 10))
+        }
+    }
+    return points
+}
+
+for gesture in TouchGesture.all {
+    var tracker = TouchGestureTracker(), found: TouchGesture?
+    switch gesture.shape {
+    case .swipe(let directions):
+        if case .recognized(let result)? = touch(&tracker, fingers: gesture.fingers, path(ends(directions, length: 120)), from: 0, lasting: 0.3) { found = result }
+    case .tap(let count, let hold):
+        for number in 1...count {
+            let start = Double(number) * 0.3, isLast = number == count
+            check(tracker.tick(time: start) == nil, "stuknięcie nie kończy się za wcześnie: \(gesture.name)")
+            if case .recognized(let result)? = touch(&tracker, fingers: gesture.fingers, path([(200, 400), (204, 397)]), from: start, lasting: hold && isLast ? 0.8 : 0.1) { found = result }
+        }
+        if found == nil { found = tracker.tick(time: 5) }
+    }
+    check(found == gesture, "gest palcami: \(gesture.name), wyszło \(found?.name ?? "nic")")
+}
+check(Set(TouchGesture.all.map(\.id) + Gesture.all.map(\.id) + Gesture.pinches.map(\.id)).count == TouchGesture.all.count + Gesture.all.count + Gesture.pinches.count
+      && Set(TouchGesture.all.map(\.name)).count == TouchGesture.all.count, "różne kody i nazwy gestów")
+var zigzag = TouchGestureTracker()
+check(touch(&zigzag, fingers: 2, path([(100, 300), (250, 300), (100, 300), (250, 300), (100, 300)]), from: 0, lasting: 0.8) == .unclear, "zygzak to nie przesunięcie")
+var held = TouchGestureTracker()
+held.began(1, at: CGPoint(x: 0, y: 0), time: 0)
+held.cancel()
+check(held.ended(1, at: CGPoint(x: 0, y: 0), time: 1) == nil && held.tick(time: 5) == nil, "palce trzymane podczas obrotu telefonu")
+
+// Litery: same wzory, a potem krzywo napisane, w innym miejscu, wielkości i proporcjach.
+for sample in LetterRecognizer.samples {
+    check(LetterRecognizer.recognize(sample.strokes).letter == sample.letter, "wzór litery \(sample.letter)")
+}
+var letterTotal = 0, letterGood = 0
+var letterErrors: [String] = []
+for sample in LetterRecognizer.samples {
+    for (angle, slant, width) in [(-8.0, 0.1, 0.7), (6.0, -0.12, 0.9), (0.0, 0.2, 0.6), (9.0, 0.0, 1.1), (-5.0, 0.15, 0.8)] {
+        let turn = angle * .pi / 180
+        let written = sample.strokes.enumerated().map { index, stroke in
+            stroke.map { point -> CGPoint in
+                let y = Double(point.y) * 2 + Double(index) * 8, x = Double(point.x) * 2 * width + slant * y + 5 * sin(y / 30)
+                return CGPoint(x: 60 + x * cos(turn) - y * sin(turn), y: 250 + x * sin(turn) + y * cos(turn))
+            }
+        }
+        let letter = LetterRecognizer.recognize(written).letter
+        letterTotal += 1
+        if letter == sample.letter { letterGood += 1 } else { letterErrors.append("\(sample.letter)>\(letter.map(String.init) ?? "-")") }
+    }
+}
+print("Litery: \(letterGood) z \(letterTotal), pomyłki: \(letterErrors.joined(separator: " "))")
+check(Double(letterGood) >= Double(letterTotal) * 0.9, "krzywo napisane litery")
+check(LetterRecognizer.recognize([path([(0, 0), (90, 40), (10, 80), (100, 120), (0, 160), (90, 200), (0, 240)])]).letter.map { $0 != "A" } ?? true, "zygzak to nie A")
+check(LetterRecognizer.recognize([]).letter == nil && LetterRecognizer.spoken("A") == "A jak Adam" && LetterRecognizer.spoken("X") == "X", "brak litery i nazwy")
+check(LetterRecognizer.log([[CGPoint(x: 10, y: 10), CGPoint(x: 10, y: 110)]]) == "0,0 0,99 0,99", "litera w logu")
+
+// Machanie z małymi progami.
+for needed in WaveTracker.stepOptions {
+    var waves = WaveTracker(needed: needed)
+    _ = waves.add(steps: 100, time: 0)
+    let fired = (1...25).first { waves.add(steps: 100 + $0, time: Double($0) * 0.6) }
+    check(fired == needed, "próg machania \(needed)")
+}
+
 exit(failures == 0 ? 0 : 1)
