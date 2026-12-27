@@ -67,9 +67,8 @@ final class TimerStore: ObservableObject {
             selections = [min(max(0, main), TimerPreset.count - 1)] + starts.dropFirst()
         }
         let names = defaults.stringArray(forKey: "pageNames") ?? []
-        pageNames = names.count == Self.names.count ? names : Self.names
         // Do wersji 4.3 aplikacja nazywała się inaczej, a nazwa zapisywała się razem z innymi ekranami.
-        if pageNames[0] == "tiny timer" { pageNames[0] = Self.names[0] }
+        pageNames = names.count == Self.names.count ? names.map { $0 == "tiny timer" ? Self.names[0] : $0 } : Self.names
         hasDictated = defaults.bool(forKey: "hasDictated")
     }
 

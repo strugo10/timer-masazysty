@@ -146,7 +146,11 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Zmiana ustawienia odtwarza próbkę, a podwójne stuknięcie ją powtarza.
             # Dźwięki
             - Kwadranse mają coraz dłuższą melodię: jeden, dwa lub trzy powtórzenia.
-            - Pełna godzina ma własną melodię, a po niej tyle uderzeń, która jest godzina. Uderzenia można wyłączyć.
+            - Pełna godzina ma własną melodię, a po niej uderzenia, które można wyłączyć. Układają się jak rzymskie cyfry, od największej.
+            - Dziesięć: trzy szybkie nuty w górę.
+            - Pięć: dwie szybkie nuty w dół.
+            - Jeden: pojedyncze niskie uderzenie.
+            - Przykłady: siódma to pięć, jeden, jeden. Dwunasta to dziesięć, jeden, jeden. Dziewiąta to pięć i cztery razy jeden.
             # Wibracje opaski
             Godziny są liczone od 1 do 12, tak samo jak minuty w timerze.
             - Najpierw piątki: wibracja na pięć minut oznacza pięć godzin.

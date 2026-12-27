@@ -459,11 +459,13 @@ clock.quarters = .none
 check(times(clock, 1).isEmpty, "zegar bez godzin")
 check(ClockPlan.beats(hour: 19, minute: 0, band) == [.buzzes(2), .short, .short] && ClockPlan.beats(hour: 0, minute: 0, band) == [.buzzes(2), .buzzes(2), .short, .short]
       && ClockPlan.beats(hour: 7, minute: 45, band) == [.short, .buzzes(3)], "zegar na opasce")
+check([1, 4, 5, 7, 9, 10, 12, 19, 0].map(ClockPlan.strikes) == [[1], [1, 1, 1, 1], [5], [5, 1, 1], [5, 1, 1, 1, 1], [10], [10, 1, 1], [5, 1, 1], [10, 1, 1]], "uderzenia jak rzymskie cyfry")
+check(ClockSound.kuranty.parts(hour: 12, minute: 0, strikes: true) == ["zegar-kuranty-g", "zegar-kuranty-10", "zegar-kuranty-b", "zegar-kuranty-k"], "dwunasta dźwiękami")
 for sound in ClockSound.allCases {
-    for (hour, minute) in [(12, 0), (1, 0), (7, 15), (7, 30), (7, 45)] {
+    for (hour, minute) in [(12, 0), (1, 0), (5, 0), (9, 0), (10, 0), (7, 15), (7, 30), (7, 45)] {
         let files = sound.parts(hour: hour, minute: minute, strikes: true).compactMap { FileManager.default.contents(atPath: "App/Sounds/\($0).wav") }
         let joined = Wav.joined(files)
-        check(files.count == (minute == 0 ? hour + 1 : 1) && joined.map { Wav.seconds($0) < 29 } == true, "dźwięk zegara \(sound.rawValue) \(hour):\(minute)")
+        check(files.count == (minute == 0 ? ClockPlan.strikes(hour).count + 1 : 1) && joined.map { Wav.seconds($0) < 29 } == true, "dźwięk zegara \(sound.rawValue) \(hour):\(minute)")
     }
 }
 check(JSONValue.merged(ClockSettings(), .object(["rate": .number(50)])).map { $0.rate == 50 && $0.from == 7 } == true, "zapis zegara")

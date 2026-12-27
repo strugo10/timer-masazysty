@@ -68,7 +68,7 @@ struct ClockSettings: Codable, Equatable {
     var style = Style.natural
     var is24h = true
     var sound = ClockSound.kominkowy
-    /// Po melodii tyle uderzeń, która jest godzina.
+    /// Po melodii uderzenia, które mówią, która jest godzina.
     var strikes = true
     var volume = 100
     var band = true
@@ -108,15 +108,19 @@ enum ClockSound: String, CaseIterable, Codable {
     func parts(hour: Int, minute: Int, strikes: Bool) -> [String] {
         guard minute / 15 == 0 else { return ["zegar-\(rawValue)-\(minute / 15)"] }
         guard strikes else { return ["zegar-\(rawValue)-g"] }
-        let count = ClockPlan.hour12(hour)
-        return ["zegar-\(rawValue)-g"] + Array(repeating: "zegar-\(rawValue)-b", count: count - 1) + ["zegar-\(rawValue)-k"]
+        let marks = ClockPlan.strikes(hour)
+        return ["zegar-\(rawValue)-g"] + marks.enumerated().map { index, mark in
+            // Ostatnie uderzenie ma pełne wybrzmienie.
+            let isLast = index == marks.count - 1
+            return "zegar-\(rawValue)-" + (mark == 1 ? (isLast ? "k" : "b") : "\(mark)\(isLast ? "k" : "")")
+        }
     }
 
     /// Tworzy plik dla odtwarzacza i powiadomienia, i zwraca jego nazwę.
     func prepare(hour: Int, minute: Int, strikes: Bool) -> String? {
         let parts = parts(hour: hour, minute: minute, strikes: strikes)
         guard parts.count > 1 else { return parts[0] + ".wav" }
-        let name = "zegar-\(rawValue)-godzina-\(ClockPlan.hour12(hour)).wav"
+        let name = "zegar-\(rawValue)-rzymska-\(ClockPlan.hour12(hour)).wav"
         if FileManager.default.fileExists(atPath: SoundFolder.url.appendingPathComponent(name).path) { return name }
         let files = parts.compactMap { part in
             Bundle.main.url(forResource: part, withExtension: "wav").flatMap { try? Data(contentsOf: $0) }
@@ -135,6 +139,13 @@ enum ClockPlan {
     }
 
     static func hour12(_ hour: Int) -> Int { hour % 12 == 0 ? 12 : hour % 12 }
+
+    /// Uderzenia jak rzymskie cyfry, od największej: 12 to dziesięć, jeden, jeden, a 7 to pięć, jeden, jeden.
+    /// Bez odejmowania, więc 9 to pięć i cztery razy jeden.
+    static func strikes(_ hour: Int) -> [Int] {
+        let count = hour12(hour), rest = count % 10
+        return Array(repeating: 10, count: count / 10) + Array(repeating: 5, count: rest / 5) + Array(repeating: 1, count: rest % 5)
+    }
 
     static func isActive(hour: Int, minute: Int, _ settings: ClockSettings) -> Bool {
         switch minute {
