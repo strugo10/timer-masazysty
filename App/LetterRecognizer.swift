@@ -23,7 +23,7 @@ enum LetterRecognizer {
 
     static let letters = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
     /// Kształt mniej podobny do każdego wzoru nie jest literą.
-    static let limit = 0.42
+    static let limit = 0.55
     /// Krótsza kreska to przypadkowe dotknięcie.
     static let smallest = 40.0
 

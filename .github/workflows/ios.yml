@@ -73,22 +73,22 @@ jobs:
           # Co elementy oddają VoiceOverowi: ustawienia po machnięciu i timer po zatrzymaniu.
           sprawdz() {
             xcrun simctl launch --console "$ID" pl.strugo10.timermasazysty -sprawdzVO "$@" > "vo.txt" 2>&1 &
-            for i in $(seq 1 60); do sleep 2; grep -q "VO koniec" vo.txt && break; done
-            grep "VO " vo.txt || cat vo.txt
+            for i in $(seq 1 60); do sleep 2; grep -aq "VO koniec" vo.txt && break; done
+            grep -a "VO " vo.txt || cat vo.txt
           }
           for EKRAN in ustawienia zegar aplikacja gesty; do
             sprawdz "-$EKRAN"
-            grep -q "VO koniec" vo.txt && ! grep -q "VO ŹLE" vo.txt || BLAD=1
+            grep -aq "VO koniec" vo.txt && ! grep -aq "VO ŹLE" vo.txt || BLAD=1
             xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
           done
           # Próba zmieniła ustawienia, więc aplikacja zaczyna od nowa.
           xcrun simctl uninstall "$ID" pl.strugo10.timermasazysty
           xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/TrickyTimer.app
-          sprawdz $(python3 Tests/zapis-sesji.py 1-ring)
+          sprawdz $(python3 Tests/zapis-sesji.py 1-ring-trwa)
           xcrun simctl io "$ID" screenshot ekran-zatrzymany.png
           xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
           swift Tests/tekst-na-ekranie.swift ekran-zatrzymany.png | tee tekst.txt
-          CZAS=$(sed -n 's/^VO zatrzymany: \[\([0-9]*\) min \([0-9]*\) s\].*/\1 \2/p' vo.txt | awk '{printf "%d:%02d", $1, $2}')
+          CZAS=$(LC_ALL=C sed -n 's/^VO zatrzymany: \[\([0-9]*\) min \([0-9]*\) s\].*/\1 \2/p' vo.txt | awk '{printf "%d:%02d", $1, $2}')
           echo "VoiceOver: $CZAS"
           test -n "$CZAS" && grep -q "$CZAS" tekst.txt || BLAD=1
           for EKRAN in start gesty testy testPanelu diagnostyka testGestow pomiar przyciski ustawienia zegar opaska; do

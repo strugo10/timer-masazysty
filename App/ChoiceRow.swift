@@ -4,18 +4,30 @@ import SwiftUI
 /// (następna) lub w dół (poprzednia), a bez niego wybiera z menu.
 struct ChoiceRow<Value: Hashable>: View {
     let title: String
-    let options: [Value]
-    @Binding var selection: Value
-    var hint = ""
+    /// Liczone dopiero w chwili użycia, bo wiersz spoza ekranu może nie wiedzieć o zmianie w innym.
+    private let options: () -> [Value]
+    @Binding private var selection: Value
+    private let hint: String
     /// Podwójne stuknięcie z VoiceOverem, np. odtworzenie dźwięku.
-    var activate: (() -> Void)?
-    let text: (Value) -> String
+    private let activate: (() -> Void)?
+    private let text: (Value) -> String
+
+    init(title: String, options: @autoclosure @escaping () -> [Value], selection: Binding<Value>, hint: String = "",
+         activate: (() -> Void)? = nil, text: @escaping (Value) -> String) {
+        self.title = title
+        self.options = options
+        _selection = selection
+        self.hint = hint
+        self.activate = activate
+        self.text = text
+    }
 
     var body: some View {
         Picker(title, selection: $selection) {
-            ForEach(options, id: \.self) { Text(text($0)).tag($0) }
+            ForEach(options(), id: \.self) { Text(text($0)).tag($0) }
         }
         .liveValue(title, hint: hint, activate: activate, value: { text(selection) }, adjust: { step in
+            let options = options()
             guard let index = options.firstIndex(of: selection), options.indices.contains(index + step) else { return nil }
             selection = options[index + step]
             return text(options[index + step])

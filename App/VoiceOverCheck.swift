@@ -9,11 +9,7 @@ enum VoiceOverCheck {
         guard ProcessInfo.processInfo.arguments.contains("-sprawdzVO") else { return }
         try? await Task.sleep(for: .seconds(5))
         for element in elements() where element.accessibilityTraits.contains(.adjustable) { await adjust(element) }
-        // Trwający timer: wznowienie, trzy sekundy i zatrzymanie. Ostatni wiersz porównuje się ze zrzutem ekranu.
-        guard let timer = elements().first(where: { $0.accessibilityValue?.hasPrefix("wstrzymany") == true }) else { return report("koniec") }
-        report("przed: \(describe(timer))")
-        _ = timer.accessibilityActivate()
-        try? await Task.sleep(for: .seconds(3.4))
+        // Trwający timer zatrzymuje się podwójnym stuknięciem. Ostatni wiersz porównuje się ze zrzutem ekranu.
         if let running = elements().first(where: { $0.accessibilityValue?.hasPrefix("trwa") == true }) {
             report("biegnie: \(describe(running))")
             _ = running.accessibilityActivate()
