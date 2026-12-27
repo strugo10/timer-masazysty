@@ -21,11 +21,11 @@ struct BandView: View {
             if settings.mode == .notifications { notifications }
             if settings.mode == .direct {
                 direct
-                Section { NavigationLink("Test przycisków i ruchów opaski") { BandInputView() } }
+                Section { NavigationLink("Test przycisków i ruchów opaski", value: Route.bandInput) }
                 BandButtonRows()
             }
             Section {
-                NavigationLink("Sterowanie przez Bluetooth") { BandAdvancedView() }
+                NavigationLink("Sterowanie przez Bluetooth", value: Route.advanced)
             }
         }
         .navigationTitle("Opaska")

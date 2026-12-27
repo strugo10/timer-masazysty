@@ -122,10 +122,7 @@ final class ClockEngine: ObservableObject {
 
     private func say(_ text: String, _ settings: ClockSettings) {
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = settings.voice.flatMap { AVSpeechSynthesisVoice(identifier: $0) } ?? AVSpeechSynthesisVoice(language: "pl-PL")
-        utterance.rate = AVSpeechUtteranceMinimumSpeechRate
-            + Float(settings.rate) / 100 * (AVSpeechUtteranceMaximumSpeechRate - AVSpeechUtteranceMinimumSpeechRate)
-        utterance.volume = Float(settings.speech) / 100
+        settings.applyVoice(to: utterance)
         speech.speak(utterance)
     }
 
@@ -186,5 +183,15 @@ final class ClockEngine: ObservableObject {
         guard left > 0 else { return }
         try? await center.add(UNNotificationRequest(identifier: id, content: content,
                                                     trigger: UNTimeIntervalNotificationTrigger(timeInterval: left, repeats: false)))
+    }
+}
+
+extension ClockSettings {
+    /// Głos z ustawień aplikacji, wspólny dla zegara i wszystkich komunikatów syntezatora.
+    func applyVoice(to utterance: AVSpeechUtterance) {
+        utterance.voice = voice.flatMap { AVSpeechSynthesisVoice(identifier: $0) } ?? AVSpeechSynthesisVoice(language: "pl-PL")
+        utterance.rate = AVSpeechUtteranceMinimumSpeechRate
+            + Float(rate) / 100 * (AVSpeechUtteranceMaximumSpeechRate - AVSpeechUtteranceMinimumSpeechRate)
+        utterance.volume = Float(speech) / 100
     }
 }

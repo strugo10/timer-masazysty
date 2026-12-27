@@ -8,34 +8,34 @@ struct ContentView: View {
     @EnvironmentObject private var stopwatches: StopwatchStore
     @EnvironmentObject private var commands: Commands
 
-    @State private var page: Int
-    @State private var route: Route?
+    @ObservedObject private var navigator = Navigator.shared
     @State private var newName: String?
     @State private var speaker = Speaker()
     @AppStorage(Appearance.key) private var appearance = Appearance.dark
 
-    enum Route: Hashable {
-        case timer(Int), stopwatch(Int), clock, band, advanced, measure, bandInput, gestures, gestureTest
-    }
+    private var page: Int { navigator.page }
 
     init() {
         // Argumenty uruchomienia pozwalają zrobić zrzuty ekranów w symulatorze.
         let arguments = ProcessInfo.processInfo.arguments
+        guard arguments.count > 1 else { return }
         let routes: [String: Route] = ["-diagnostyka": .gestures, "-testGestow": .gestureTest, "-opaska": .band, "-zaawansowane": .advanced,
-                                       "-pomiar": .measure, "-przyciski": .bandInput, "-zegar": .clock, "-ustawienia": .timer(1), "-stoperUstawienia": .stopwatch(0)]
-        _route = State(initialValue: arguments.compactMap { routes[$0] }.first)
+                                       "-pomiar": .measure, "-przyciski": .bandInput, "-zegar": .clock, "-ustawienia": .timer(1), "-stoperUstawienia": .stopwatch(0),
+                                       "-aplikacja": .appSettings]
+        if let route = arguments.compactMap({ routes[$0] }).first { Navigator.shared.path = [route] }
+        if arguments.contains("-kuchnia") { Navigator.shared.page = 2 }
+        if arguments.contains("-stopery") { Navigator.shared.page = TimerStore.stopwatchPage }
         if let name = UserDefaults.standard.string(forKey: "tarcza"), let face = ClockSettings.Face(rawValue: name) { ClockEngine.shared.settings.face = face }
-        _page = State(initialValue: arguments.contains("-kuchnia") ? 2 : arguments.contains("-stopery") ? TimerStore.stopwatchPage : 0)
     }
 
     var body: some View {
-        NavigationStack {
-            TabView(selection: $page) {
-                MainPage(open: { route = $0 }).tag(0)
+        NavigationStack(path: $navigator.path) {
+            TabView(selection: $navigator.page) {
+                MainPage(open: { navigator.open($0) }).tag(0)
                 ForEach(1..<TimerPreset.pages, id: \.self) { number in
-                    TimersPage(page: number, open: { route = $0 }).tag(number)
+                    TimersPage(page: number, open: { navigator.open($0) }).tag(number)
                 }
-                StopwatchPage(settings: { route = .stopwatch($0) }).tag(TimerStore.stopwatchPage)
+                StopwatchPage(settings: { navigator.open(.stopwatch($0)) }).tag(TimerStore.stopwatchPage)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .navigationTitle(store.pageNames[page])
@@ -48,16 +48,11 @@ struct ContentView: View {
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityHint("Stuknij dwukrotnie, aby zmienić nazwę ekranu")
                 }
-                if page == 0 {
-                    ToolbarItem(placement: .topBarLeading) { Button("Opaska") { route = .band } }
-                    ToolbarItem(placement: .topBarTrailing) { Button("Gesty") { route = .gestures } }
-                }
             }
             .contextHelp(page == TimerStore.stopwatchPage ? .stopwatch : .main)
-            .navigationDestination(item: $route) { destination($0) }
-            .navigationDestination(isPresented: Binding(get: { session.testRequest != nil }, set: { if !$0 { session.testRequest = nil } })) {
-                BandMeasureView(startsTest: true)
-            }
+            .navigationDestination(for: Route.self) { destination($0) }
+            .onChange(of: session.testRequest) { _, new in if new != nil { navigator.open(.timerTest) } }
+            .onChange(of: navigator.path) { _, new in if !new.contains(.timerTest) { session.testRequest = nil } }
             .onChange(of: page) { _, new in pageChanged(new) }
         }
         .preferredColorScheme(appearance.scheme)
@@ -66,7 +61,7 @@ struct ContentView: View {
         .onAppear { connectGestures() }
         .onChange(of: page) { connectGestures() }
         .accessibilityAction(.magicTap) { magicTap() }
-        .accessibilityAction(.escape) { page = 0 }
+        .accessibilityAction(.escape) { navigator.page = 0 }
         .task { if ProcessInfo.processInfo.arguments.contains("-panel") { GestureControl.shared.openPanel() } }
         .alert("Nazwa ekranu", isPresented: Binding(get: { newName != nil }, set: { if !$0 { newName = nil } })) {
             TextField("Nazwa", text: Binding(get: { newName ?? "" }, set: { newName = $0 }))
@@ -97,6 +92,9 @@ struct ContentView: View {
         case .bandInput: BandInputView()
         case .gestures: GestureMonitorView()
         case .gestureTest: GestureTestView()
+        case .appSettings: AppSettingsView()
+        case .signing: HelpContent(page: .signing).appMenu()
+        case .timerTest: BandMeasureView(startsTest: true)
         }
     }
 
@@ -115,7 +113,7 @@ struct ContentView: View {
 
     private func connectGestures() {
         commands.magicTap = { magicTap() }
-        commands.escape = { page = 0 }
+        commands.escape = { navigator.page = 0 }
     }
 
     private func pageChanged(_ page: Int) {
@@ -127,7 +125,7 @@ struct ContentView: View {
 /// Trzy timery w rzędzie, zegar i dyktowanie. Trwający timer, także z innego ekranu, zajmuje środek.
 struct MainPage: View {
     @EnvironmentObject private var session: MassageSession
-    let open: (ContentView.Route) -> Void
+    let open: (Route) -> Void
 
     var body: some View {
         let running = session.running?.index
@@ -153,7 +151,7 @@ struct MainPage: View {
 struct TimersPage: View {
     @EnvironmentObject private var session: MassageSession
     let page: Int
-    let open: (ContentView.Route) -> Void
+    let open: (Route) -> Void
 
     var body: some View {
         let all = (0..<TimerPreset.count).map { page * TimerPreset.count + $0 }
@@ -195,7 +193,7 @@ struct TimerButton: View {
     @EnvironmentObject private var commands: Commands
     let index: Int
     let size: Size
-    let open: (ContentView.Route) -> Void
+    let open: (Route) -> Void
 
     private var preset: TimerPreset { store.presets[index] }
     private var isSelected: Bool { store.isSelected(index) }
@@ -287,7 +285,7 @@ private struct ClockButton: View {
     @ObservedObject private var clock = ClockEngine.shared
     /// Obok trwającego timera zostaje tylko mała tarcza.
     let isSmall: Bool
-    let open: (ContentView.Route) -> Void
+    let open: (Route) -> Void
 
     var body: some View {
         TimelineView(.everyMinute) { context in
@@ -337,7 +335,7 @@ private struct DictationButton: View {
     @EnvironmentObject private var session: MassageSession
     @EnvironmentObject private var commands: Commands
     @EnvironmentObject private var dictation: Dictation
-    let open: (ContentView.Route) -> Void
+    let open: (Route) -> Void
     @AccessibilityFocusState private var isFocused: Bool
 
     private var preset: TimerPreset { store.presets[TimerPreset.dictated] }

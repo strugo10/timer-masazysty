@@ -183,10 +183,10 @@ struct GestureMonitorView: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
-                ChoiceRow(title: "Kiedy działają gesty bez palców", options: GestureControl.Scope.allCases, selection: $control.scope) { $0.name }
                 if !control.list.isEmpty {
                     Button("Usuń wszystkie przypisania", role: .destructive) { control.clear() }
                 }
+                NavigationLink("Kiedy działają gesty: ustawienia aplikacji", value: Route.appSettings)
             } header: {
                 Text("Przypisane gesty")
             }
@@ -205,7 +205,7 @@ struct GestureMonitorView: View {
             Section {
                 Toggle("Diagnostyka mimowolnych gestów", isOn: Binding(
                     get: { monitor.isOn }, set: { $0 ? monitor.start() : monitor.stop() }))
-                NavigationLink("Test gestów") { GestureTestView() }
+                NavigationLink("Test gestów", value: Route.gestureTest)
             }
             if monitor.stats.seconds > 0 {
                 Section {
