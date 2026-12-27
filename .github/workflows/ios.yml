@@ -19,7 +19,7 @@ jobs:
           F=$1
           OTHERS=$(ls App/*.swift | grep -v "/$F.swift" | tr '\n' ' ')
           START=$(date +%s)
-          perl -e 'alarm 150; exec @ARGV' xcrun swift-frontend -typecheck -sdk "$SDK" -target x86_64-apple-ios26.1-simulator -swift-version 5 -module-name T -warn-long-expression-type-checking=1500 -primary-file App/$F.swift $OTHERS > out-$F.txt 2>&1
+          perl -e 'alarm 60; exec @ARGV' xcrun swift-frontend -c -o $F.o -sdk "$SDK" -target x86_64-apple-ios26.1-simulator -swift-version 5 -module-name T -warn-long-expression-type-checking=1500 -primary-file App/$F.swift $OTHERS > out-$F.txt 2>&1
           echo "WYNIK $F kod $? czas $(( $(date +%s) - START ))"
           grep -E "error|took" out-$F.txt | sort -u | head -5 | sed "s/^/WYNIK   /"
           K
@@ -28,5 +28,5 @@ jobs:
           START=$(date +%s)
           perl -e 'alarm 150; exec @ARGV' xcrun actool App/Assets.xcassets --compile ikona --platform iphoneos --minimum-deployment-target 26.1 --app-icon AppIcon --output-partial-info-plist ikona/i.plist > ikona.txt 2>&1
           echo "WYNIK actool kod $? czas $(( $(date +%s) - START ))"
-          (perl -e 'alarm 200; exec @ARGV' bash jeden.sh AppInfo)
-          printf '%s\n' BandEvent BandControl BandInputTest BandLink ContentView TimerArt TimerTile ClockView ClockPlan SettingsPage BandView BandMeasure MassageSession Speaker TimerStore HelpText | xargs -P 4 -n 1 bash jeden.sh
+          xcrun swift-frontend -typecheck -sdk "$SDK" -target x86_64-apple-ios26.1-simulator -swift-version 5 -module-name T App/*.swift >/dev/null 2>&1
+          printf '%s\n' $(cd App; ls *.swift | sed "s,.swift,,") | xargs -P 4 -n 1 bash jeden.sh
