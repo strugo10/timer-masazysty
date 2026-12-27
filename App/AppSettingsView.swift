@@ -10,6 +10,7 @@ struct AppSettingsView: View {
     @AppStorage(Appearance.key) private var appearance = Appearance.dark
     @AppStorage(ProgressDirection.key) private var direction = ProgressDirection.down
     @State private var voices: [AVSpeechSynthesisVoice] = []
+    @State private var names: [String] = []
     @State private var hasToken = GitHubReport.token != nil
     @State private var speaker = Speaker()
 
@@ -36,9 +37,13 @@ struct AppSettingsView: View {
                 Text("Tym głosem mówi zegar, a także stoper i gesty, gdy ekran jest zablokowany albo VoiceOver wyłączony. Głos VoiceOvera zmienia się w Ustawieniach iPhone'a.")
             }
             Section {
-                ForEach(store.pageNames.indices, id: \.self) { index in
+                ForEach(names.indices, id: \.self) { index in
+                    // Tekst z pola zostaje osobno, bo zapisana nazwa traci spację na końcu i w trakcie pisania by ją zjadała.
                     NameField(title: "Ekran \(index + 1)", placeholder: store.pageNames[index],
-                              name: Binding(get: { store.pageNames[index] }, set: { store.rename(index, to: $0 ?? "") }))
+                              name: Binding(get: { names[index].isEmpty ? nil : names[index] }, set: {
+                                  names[index] = $0 ?? ""
+                                  store.rename(index, to: $0 ?? "")
+                              }))
                 }
             } header: {
                 Text("Nazwy ekranów")
@@ -72,7 +77,10 @@ struct AppSettingsView: View {
         .navigationTitle("Ustawienia aplikacji")
         .navigationBarTitleDisplayMode(.inline)
         .contextHelp(.appSettings)
-        .onAppear { voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("pl") }.sorted { $0.name < $1.name } }
+        .onAppear {
+            names = store.pageNames
+            voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("pl") }.sorted { $0.name < $1.name }
+        }
         .onDisappear { clock.stopSound() }
     }
 
