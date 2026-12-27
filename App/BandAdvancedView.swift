@@ -64,7 +64,7 @@ struct BandAdvancedView: View {
         }
         if hasKey {
             Section {
-                NavigationLink("Pomiary i testy", value: Route.measure)
+                NavigationLink("Pomiar wibracji, iPhone na opasce", value: Route.measure)
             }
         }
     }

@@ -26,8 +26,14 @@ struct LiveElement: UIViewRepresentable {
     var onFocus: () -> Void = {}
     /// Przesunięcie trzema palcami: 1 w lewo, czyli następna wartość, -1 w prawo. Bez tego przewija się ekran.
     var onScroll: ((Int) -> String)?
+    /// Machnięcie w górę (1) lub w dół (-1). Zwraca nową wartość albo nic, gdy dalej już się nie da.
+    var onAdjust: ((Int) -> String?)?
+    /// Czas stoi, a VoiceOver ma go co chwilę odczytywać od nowa, zamiast pamiętać wartość sprzed zatrzymania.
+    /// Przy biegnącym czasie zostaje wyłączone, bo VoiceOver mówiłby bez przerwy.
+    var isPaused = false
     /// Czy zaraz po pokazaniu przejąć fokus.
     var takesFocus = false
+    @Environment(\.screenMagicTap) private var screenMagicTap
 
     func makeUIView(context: Context) -> ElementView {
         let view = ElementView()
@@ -51,7 +57,13 @@ struct LiveElement: UIViewRepresentable {
         view.commands = commands
         view.onScroll = onScroll
         view.accessibilityHint = hint
-        view.accessibilityTraits = isSelected ? [.button, .selected] : .button
+        view.onAdjust = onAdjust
+        view.magicTap = screenMagicTap
+        view.adjusted = nil
+        var traits: UIAccessibilityTraits = onAdjust == nil ? .button : .adjustable
+        if isSelected { traits.insert(.selected) }
+        if isPaused { traits.insert(.updatesFrequently) }
+        view.accessibilityTraits = traits
         view.set(actions)
     }
 
@@ -67,6 +79,11 @@ struct LiveElement: UIViewRepresentable {
                 right.isEnabled = onScroll != nil
             }
         }
+        var onAdjust: ((Int) -> String?)?
+        /// Wartość po machnięciu, dopóki ekran się nie odświeży. VoiceOver pyta o nią od razu.
+        var adjusted: String?
+        /// Czynność ekranu ustawień; bez niej działa ta z ekranu głównego.
+        var magicTap: (() -> Void)?
         weak var commands: Commands?
         private var actions: [TileAction] = []
         private let left = UISwipeGestureRecognizer(), right = UISwipeGestureRecognizer()
@@ -119,7 +136,19 @@ struct LiveElement: UIViewRepresentable {
         }
 
         override var accessibilityLabel: String? { get { label() } set {} }
-        override var accessibilityValue: String? { get { value() } set {} }
+        override var accessibilityValue: String? { get { adjusted ?? value() } set {} }
+
+        override func accessibilityIncrement() { adjust(1) }
+        override func accessibilityDecrement() { adjust(-1) }
+
+        private func adjust(_ step: Int) {
+            guard let new = onAdjust?(step) else { return }
+            adjusted = new
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                if self?.adjusted == new { self?.adjusted = nil }
+            }
+        }
 
         override func accessibilityActivate() -> Bool {
             activate()
@@ -142,12 +171,17 @@ struct LiveElement: UIViewRepresentable {
         }
 
         override func accessibilityPerformMagicTap() -> Bool {
-            guard let magicTap = commands?.magicTap else { return false }
+            guard let magicTap = magicTap ?? commands?.magicTap else { return false }
             magicTap()
             return true
         }
 
         override func accessibilityPerformEscape() -> Bool {
+            // Na ekranie ustawień potarcie dwoma palcami cofa o jeden ekran.
+            if !Navigator.shared.path.isEmpty {
+                Navigator.shared.path.removeLast()
+                return true
+            }
             guard let escape = commands?.escape else { return false }
             escape()
             return true
@@ -159,5 +193,23 @@ struct LiveElement: UIViewRepresentable {
                 UIMenu(children: (self?.actions ?? []).map { action in UIAction(title: action.title) { _ in action.run() } })
             }
         }
+    }
+}
+
+private struct ScreenMagicTap: EnvironmentKey {
+    static let defaultValue: (() -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var screenMagicTap: (() -> Void)? {
+        get { self[ScreenMagicTap.self] }
+        set { self[ScreenMagicTap.self] = newValue }
+    }
+}
+
+extension View {
+    /// Dwa stuknięcia dwoma palcami na całym ekranie, także z fokusem na elementach UIKit.
+    func magicTap(_ action: @escaping () -> Void) -> some View {
+        accessibilityAction(.magicTap, action).environment(\.screenMagicTap, action)
     }
 }

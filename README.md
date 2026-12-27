@@ -24,8 +24,8 @@ Pozycja „Opaska” w menu, które jest na każdym ekranie.
 - Bezpośrednio przez Bluetooth, dla opasek Xiaomi z usługą FE95 (sprawdzone na Redmi Band Pro). Sygnały zapisuje się krótkim stuknięciem i seriami bzyknięć, a liczbę bzyknięć minuty, pięciu i dziesięciu minut, finiszu i końca można ustawić. Wymaga klucza opaski, który aplikacja znajduje w folderze Mi Fitness w Plikach iPhone'a albo przyjmuje ze schowka. Protokół odtworzono na podstawie projektu Gadgetbridge.
 - Opaska steruje timerem: machaniem ręką, zdjęciem i założeniem, stuknięciem w dół lub w górę ekranu podczas bzyczenia, szukaniem telefonu i muzyką. Prowadzony głosem test na żywo sprawdza, co opaska przysyła do iPhone'a.
 - Pomoc na każdym ekranie objaśnia jego pozycje. Ma nagłówki, po których można skakać VoiceOverem.
-- Pomiary i testy: iPhone położony na opasce liczy jej bzyknięcia mikrofonem i czujnikiem ruchu, sam ustala rytm i wysyła wyniki jako zgłoszenie. Zegar można przyspieszyć do 5 razy.
-- Czynność „Test” przy timerze na ekranie głównym wykonuje plan z pliku `plan.json` w gałęzi `testy`, wybiera najlepsze ustawienia opaski i wysyła wyniki. Zmiana planu nie wymaga nowej wersji aplikacji.
+- Test wibracji timera i zegara: iPhone położony na opasce albo spięty z nią paskiem liczy jej bzyknięcia mikrofonem i czujnikiem ruchu. Zaczyna się z czynności timera i zegara na ekranie głównym albo z ich ustawień.
+- Pełny test automatyczny wykonuje plan z pliku `plan.json` w gałęzi `testy`, wybiera najlepsze ustawienia opaski i wysyła wyniki. Zmiana planu nie wymaga nowej wersji aplikacji.
 - Rozpoczęcie i wznowienie sesji opaska potwierdza jedną wibracją.
 
 ## Instalacja z Windows
@@ -40,9 +40,18 @@ Z darmowym Apple ID podpis trzeba odnawiać co 7 dni. Jak robić to na samym iPh
 
 Pozycja „Gesty” w menu. Działa niezależnie od timera.
 
-- Diagnostyka przez wiele godzin liczy gesty, które wywołują się same, i układa z nich raport. Każdy gest można wyłączyć.
+- Mimowolne gesty: diagnostyka przez wiele godzin liczy gesty, które wywołują się same, i układa z nich raport. Każdy gest można wyłączyć.
 - Zsuwanie i rozsuwanie 2-5 palców na panelu, a bez VoiceOvera dwoma palcami w całej aplikacji. Rozpoznawanie jest w `App/PinchTracker.swift`.
-- Test gestów rozpoznaje obroty (90 i 180 stopni, z 0-3 palcami), odchylenia z pozycji pionowej i dźgnięcia. Log można wysłać jako publiczne zgłoszenie; jest spakowany (xz, base64url).
+
+## Testy
+
+Pozycja „Wszystkie testy i wysyłanie wyników” w menu. Zbiera próby ze wszystkich testów w jeden raport, który można wysłać jako publiczne zgłoszenie. Bez tokenu jest spakowany (xz, base64url).
+
+- Panel dotykowy: obroty i dźgnięcia z palcami na ekranie, zsuwanie i rozsuwanie, 41 gestów znanych z TalkBacka (`App/TouchGestures.swift`) i pisanie liter od A do Z palcem (`App/LetterRecognizer.swift`).
+- Ruchy telefonu: obroty, odchylenia i dźgnięcia bez palców.
+- Przyciski i ruchy opaski oraz jej wibracje.
+
+Elementy z wartością odpowiadają VoiceOverowi same (`App/LiveElement.swift`), bo SwiftUI przekazuje mu zmiany z opóźnieniem. Sprawdza to `App/VoiceOverCheck.swift` w symulatorze.
 
 W tle aplikację utrzymuje cicha pętla dźwięku. Rozpoznawanie jest w `App/GestureRecognizer.swift`, a testy w `Tests/main.swift`.
 

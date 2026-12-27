@@ -27,6 +27,11 @@ struct TimerApp: App {
                 .environmentObject(stopwatches)
                 .environmentObject(commands)
                 .environmentObject(commands.dictation)
+                .task {
+                    #if DEBUG
+                    await VoiceOverCheck.runIfAsked()
+                    #endif
+                }
                 .onChange(of: scenePhase) { old, phase in
                     if phase == .background {
                         gestureTest.enteredBackground()

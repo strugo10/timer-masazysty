@@ -14,8 +14,8 @@ struct BandMeasureView: View {
     @State private var speaker = Speaker()
     /// Część raportu otwarta w przeglądarce, która po powrocie ma być już na GitHubie.
     @State private var opened: Int?
-    /// Test wybrany na ekranie głównym rusza od razu.
-    var startsTest = false
+    /// Test wybrany na innym ekranie rusza od razu.
+    var starts: BandMeasure.Kind?
 
     private var preset: TimerPreset { store.presets[store.selected] }
 
@@ -31,11 +31,14 @@ struct BandMeasureView: View {
                     Button("Zatrzymaj", role: .destructive) { measure.stop() }
                 }
             } footer: {
-                Text("Połóż iPhone'a na zdjętej opasce i poczekaj na melodię.")
+                Text(measure.placement == .under ? "Połóż iPhone'a na zdjętej opasce i poczekaj na melodię."
+                     : "Zapnij opaskę wokół iPhone'a, około dwóch centymetrów nad dolną krawędzią, tarczą na plecach telefonu. Połóż go na miękkim i poczekaj na melodię.")
             }
             Section {
-                button("Test automatyczny", .auto)
-                NavigationLink("Test przycisków i ruchów opaski", value: Route.bandInput).disabled(measure.kind != nil)
+                ChoiceRow(title: "Ułożenie", options: BandMeasure.Placement.allCases, selection: $measure.placement) { $0.name }
+                button("Test timera \(preset.text), \(speedText(speed).lowercased())", .session)
+                button("Test zegara, godziny i kwadranse", .clock)
+                button("Pełny test automatyczny", .auto)
             }
             if !measure.results.isEmpty {
                 Section("Wyniki, od najnowszego") {
@@ -46,11 +49,10 @@ struct BandMeasureView: View {
             Section {
                 DisclosureGroup("Więcej pomiarów") {
                     button("Szukaj najlepszego miejsca", .place)
-                    button("Test sesji \(preset.text), \(speedText(speed).lowercased())", .session)
                     button("Zmierz rytm opaski", .all)
                 }
                 DisclosureGroup("Ustawienia pomiarów") {
-                    ChoiceRow(title: "Tempo testu sesji", options: [1, 2, 3, 4, 5], selection: $speed) { speedText($0) }
+                    ChoiceRow(title: "Tempo testu timera", options: [1, 2, 3, 4, 5], selection: $speed) { speedText($0) }
                     ChoiceRow(title: "Tempo zegara na ekranie głównym", options: [1, 2, 3, 4, 5], selection: $session.testSpeed) { speedText($0) }
                     ChoiceRow(title: "Czujnik", options: BandMeasure.Sensor.allCases, selection: $measure.sensor) { $0.name }
                     ChoiceRow(title: "Czułość", options: BandMeasure.positions, selection: $measure.position) { Self.sensitivity($0) }
@@ -58,19 +60,19 @@ struct BandMeasureView: View {
                 NavigationLink("Wysyłanie bez zatwierdzania: ustawienia aplikacji", value: Route.appSettings)
             }
         }
-        .navigationTitle("Pomiary i testy")
+        .navigationTitle("Wibracje opaski")
         .navigationBarTitleDisplayMode(.inline)
         .contextHelp(.measure)
-        .accessibilityAction(.magicTap) { start(last) }
+        .magicTap { start(last) }
         .task {
             if BandSettings.current.mode == .direct { link.connect() }
-            guard startsTest, measure.kind == nil else { return }
+            guard let starts, measure.kind == nil else { return }
             for _ in 0..<40 where link.state != .ready { try? await Task.sleep(for: .milliseconds(250)) }
-            if !Task.isCancelled { start(.auto) }
+            if !Task.isCancelled { start(starts) }
         }
         .onDisappear { measure.stop() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background, measure.kind != .session, measure.kind != .auto { measure.stop() }
+            if phase == .background, measure.kind == .place || measure.kind == .all { measure.stop() }
             if phase == .active, let part = opened {
                 opened = nil
                 Task { await confirm(part) }
@@ -145,7 +147,7 @@ struct BandMeasureView: View {
 
     private func start(_ kind: BandMeasure.Kind) {
         if measure.kind != nil || measure.ringing { return measure.stop() }
-        guard session.running == nil else { return }
+        guard session.running == nil else { return speaker.say("Trwa timer. Zakończ go, a potem zacznij test") }
         last = kind
         measure.start(kind, preset: preset, speed: speed, in: session)
     }

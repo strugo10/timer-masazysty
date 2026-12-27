@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Testy gestów, interwałów i dźwięków
         run: |
-          swiftc App/Gesture.swift App/GestureRecognizer.swift App/PinchTracker.swift App/GestureLog.swift App/GestureStats.swift App/TimerPreset.swift App/SignalPlan.swift App/BandPlan.swift App/BandProtocol.swift App/BandEvent.swift App/BandKeyFile.swift App/VibrationSignal.swift App/TestPlan.swift App/ClockPlan.swift App/VoiceCommand.swift App/TileColor.swift App/TileStyle.swift App/Stopwatch.swift App/HelpText.swift App/SignalSound.swift App/EndSound.swift Tests/main.swift -o "$RUNNER_TEMP/testy"
+          swiftc App/Gesture.swift App/GestureRecognizer.swift App/PinchTracker.swift App/TouchGestures.swift App/LetterRecognizer.swift App/GestureLog.swift App/GestureStats.swift App/TimerPreset.swift App/SignalPlan.swift App/BandPlan.swift App/BandProtocol.swift App/BandEvent.swift App/BandKeyFile.swift App/VibrationSignal.swift App/TestPlan.swift App/ClockPlan.swift App/VoiceCommand.swift App/TileColor.swift App/TileStyle.swift App/Stopwatch.swift App/HelpText.swift App/SignalSound.swift App/EndSound.swift Tests/main.swift -o "$RUNNER_TEMP/testy"
           "$RUNNER_TEMP/testy"
       - name: Projekt Xcode
         run: |
@@ -70,29 +70,43 @@ jobs:
           ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if 'iPhone' in x['name']][-1])")
           xcrun simctl bootstatus "$ID" -b
           xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/TrickyTimer.app
-          for EKRAN in start kuchnia stopery panel ustawienia stoperUstawienia opaska pomoc zegar zaawansowane pomiar przyciski diagnostyka testGestow aplikacja; do
+          # Co elementy oddają VoiceOverowi: ustawienia po machnięciu i timer po zatrzymaniu.
+          sprawdz() {
+            xcrun simctl launch --console "$ID" pl.strugo10.timermasazysty -sprawdzVO "$@" > "vo.txt" 2>&1 &
+            for i in $(seq 1 60); do sleep 2; grep -q "VO koniec" vo.txt && break; done
+            grep "VO " vo.txt || cat vo.txt
+          }
+          for EKRAN in ustawienia zegar aplikacja gesty; do
+            sprawdz "-$EKRAN"
+            grep -q "VO koniec" vo.txt && ! grep -q "VO ŹLE" vo.txt || BLAD=1
+            xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
+          done
+          # Próba zmieniła ustawienia, więc aplikacja zaczyna od nowa.
+          xcrun simctl uninstall "$ID" pl.strugo10.timermasazysty
+          xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/TrickyTimer.app
+          sprawdz $(python3 Tests/zapis-sesji.py 1-ring)
+          xcrun simctl io "$ID" screenshot ekran-zatrzymany.png
+          xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
+          swift Tests/tekst-na-ekranie.swift ekran-zatrzymany.png | tee tekst.txt
+          CZAS=$(sed -n 's/^VO zatrzymany: \[\([0-9]*\) min \([0-9]*\) s\].*/\1 \2/p' vo.txt | awk '{printf "%d:%02d", $1, $2}')
+          echo "VoiceOver: $CZAS"
+          test -n "$CZAS" && grep -q "$CZAS" tekst.txt || BLAD=1
+          for EKRAN in start gesty testy testPanelu diagnostyka testGestow pomiar przyciski ustawienia zegar opaska; do
             xcrun simctl launch "$ID" pl.strugo10.timermasazysty "-$EKRAN"
-            sleep 30
+            sleep 15
             xcrun simctl io "$ID" screenshot "ekran-$EKRAN.png"
             xcrun simctl spawn "$ID" launchctl list | grep timermasazysty
             xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
           done
+          xcrun simctl launch "$ID" pl.strugo10.timermasazysty -testPanelu -panelTestu
+          sleep 15
+          xcrun simctl io "$ID" screenshot ekran-panelTestu.png
+          xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
           # Jasne kolory.
-          xcrun simctl launch "$ID" pl.strugo10.timermasazysty -appearance light
-          sleep 20
+          xcrun simctl launch "$ID" pl.strugo10.timermasazysty -testy -appearance light
+          sleep 15
           xcrun simctl io "$ID" screenshot ekran-jasny.png
           xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
-          # Kolorowe tarcze zegara.
-          for TARCZA in rainbow meadow sunset neon; do
-            xcrun simctl launch "$ID" pl.strugo10.timermasazysty -tarcza $TARCZA
-            sleep 15
-            xcrun simctl io "$ID" screenshot "ekran-$TARCZA.png"
-            xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
-            xcrun simctl launch "$ID" pl.strugo10.timermasazysty -tarcza $TARCZA -appearance light
-            sleep 15
-            xcrun simctl io "$ID" screenshot "ekran-jasna-$TARCZA.png"
-            xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
-          done
           # Trwające timery z zapisu, w różnych wyglądach.
           for TIMER in 1-hourglass; do
             ZAPIS=$(python3 Tests/zapis-sesji.py "$TIMER")
@@ -101,11 +115,12 @@ jobs:
             xcrun simctl io "$ID" screenshot "ekran-trwa$TIMER.png"
             xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
           done
-          for EKRAN in start jasny opaska diagnostyka przyciski rainbow jasna-rainbow meadow jasna-meadow sunset jasna-sunset neon jasna-neon trwa1-hourglass; do
+          for EKRAN in start jasny gesty testy testPanelu panelTestu diagnostyka testGestow pomiar przyciski zatrzymany; do
             sips -Z 700 -s format jpeg -s formatOptions 45 "ekran-$EKRAN.png" --out "maly-$EKRAN.jpg" >/dev/null
             echo "OBRAZ $EKRAN $(base64 -i "maly-$EKRAN.jpg" | tr -d '\n')"
           done
           swift Tests/tekst-na-ekranie.swift ekran-*.png || true
+          test -z "$BLAD"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

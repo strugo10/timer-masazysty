@@ -2,7 +2,7 @@ import Foundation
 
 /// Pomoc do ekranów, pisana jak w Markdownie: „# ” to nagłówek, „- ” punkt, „> ” link, a reszta to akapity.
 enum HelpPage: String, CaseIterable, Identifiable {
-    case main, timer, stopwatch, clock, band, bandInput, bluetooth, measure, gestures, gestureTest, appSettings, signing
+    case main, timer, stopwatch, clock, band, bandInput, bluetooth, measure, gestures, tests, padTest, gestureTest, diagnostics, appSettings, signing
 
     enum Block: Equatable {
         case heading(String), item(String), paragraph(String), link(String, URL)
@@ -21,9 +21,12 @@ enum HelpPage: String, CaseIterable, Identifiable {
         case .band: "Pomoc: opaska"
         case .bandInput: "Pomoc: przyciski i ruchy opaski"
         case .bluetooth: "Pomoc: sterowanie przez Bluetooth"
-        case .measure: "Pomoc: pomiary i testy"
+        case .measure: "Pomoc: wibracje opaski"
         case .gestures: "Pomoc: gesty"
-        case .gestureTest: "Pomoc: test gestów"
+        case .gestureTest: "Pomoc: ruchy telefonu"
+        case .tests: "Pomoc: testy"
+        case .padTest: "Pomoc: panel dotykowy"
+        case .diagnostics: "Pomoc: mimowolne gesty"
         }
     }
 
@@ -53,6 +56,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Bez VoiceOvera przytrzymaj timer i wybierz Rozpocznij.
             Naraz działa jeden timer. Stopery działają niezależnie od niego.
             # Czynności trwającego timera
+            VoiceOver najpierw podaje pozostały czas, ten sam co na ekranie, a potem stan i ustawioną długość.
             - Wstrzymaj lub Wznów.
             - Zatrzymaj bez potwierdzania: kończy od razu.
             - Zakończ: najpierw pyta.
@@ -285,7 +289,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             # Kroki bez wzroku
             - Połączenie: opaska bzyczy, a Ty szukasz palcem przycisku na dole jej ekranu.
             - Wiadomość: dotykasz jej i przesuwasz.
-            - Zdjęcie i założenie opaski.
+            - Zdjęcie i założenie opaski: aplikacja sprawdza też, czy znika i wraca tętno. Samej wartości nie zapisuje.
             - Machanie ręką: opaska przysyła licznik kroków, więc liczy się rytmiczny ruch.
             - Dotykanie ekranu: sprawdza zwykłe stuknięcia jednym i dwoma palcami.
             # Kroki, w których przydaje się wzrok
@@ -303,11 +307,12 @@ enum HelpPage: String, CaseIterable, Identifiable {
             # Machanie ręką
             Opaska liczy machnięcia jak kroki. Dlatego początek marszu też działa jak machanie, a pojedyncze machnięcie nie wystarczy.
             - Zwykle machanie działa tylko wtedy, gdy trwa timer lub stoper. Odczyt przez cały czas szybciej zużywa baterię opaski.
+            - Pierwszy odczyt przychodzi po dwóch, trzech sekundach i zwykle od razu pokazuje około sześciu machnięć. Dlatego wartości od 2 do 5 reagują najwcześniej, ale podobnie do siebie.
             - Gdy pytanie pojawia się samo, zwiększ liczbę machnięć albo wybierz inną czynność.
             # Czego opaska nie przysyła
             Ma czujnik obrotów, ale znany protokół nie udostępnia jego odczytów. Dlatego obrót nadgarstka i pojedyncze machnięcie nie dotrą do iPhone'a.
             # Wyniki
-            Raport zbiera wszystkie kroki, także robione osobno. Po testach wybierz Wyślij wyniki na GitHub. Raport jest publiczny. Zawiera odebrane sygnały i przyrost kroków, bez tętna i bez klucza.
+            Raport zbiera wszystkie kroki, także robione osobno. Wysyła się go z ekranu Testy. Raport jest publiczny. Zawiera odebrane sygnały i przyrost kroków, bez tętna i bez klucza.
             """
         case .bluetooth: """
             # Do czego służy ten ekran
@@ -331,25 +336,32 @@ enum HelpPage: String, CaseIterable, Identifiable {
             # Przygotowanie
             - Zdejmij opaskę i połóż ją na czymś miękkim, na przykład na złożonym ręczniku.
             - Zamknij Mi Fitness, wstrzymaj muzykę i zadbaj o ciszę.
-            - Wybierz Test automatyczny i połóż iPhone'a na opasce.
-            # Test przycisków i ruchów opaski
-            To osobny ekran. Sprawdza, co iPhone odbiera z opaski, i ma własną pomoc.
+            - Wybierz ułożenie, potem test i połóż iPhone'a na miejscu.
+            # Trzy testy
+            - Test timera: przyspieszona sesja timera, który jest wybrany na ekranie głównym. Możesz go też zacząć z ustawień timera albo z czynności timera, pozycją Test wibracji.
+            - Test zegara: opaska gra osiem sygnałów, od pierwszej do dwunastej i trzy kwadranse. Zaczyna się też z ustawień zegara i z czynności zegara na ekranie głównym.
+            - Pełny test automatyczny: sprawdza też pojedyncze sygnały według planu i wysyła wyniki.
+            # Ułożenie
+            - iPhone leży na opasce: opaska zdjęta, rozłożona na miękkim, tarczą do góry. Dolny brzeg iPhone'a, tam gdzie port ładowania, leży na tarczy.
+            - Opaska zapięta na iPhonie: zapnij ją jak na nadgarstku, około dwóch centymetrów nad dolnym brzegiem telefonu, tarczą na jego plecach. Pasek nie może zakrywać portu ani otworów obok niego, bo jest tam mikrofon. Połóż telefon na miękkim, ekranem do góry.
+            - Pasek na ekranie może wywoływać przypadkowe dotknięcia. Jeśli VoiceOver mówi sam, wróć do pierwszego ułożenia.
+            - Żeby porównać oba sposoby, przy każdym uruchom Szukaj najlepszego miejsca. Wynik podaje siłę od 0 do 100.
             # Podczas testu
-            - Niczego nie musisz dotykać. Test trwa zwykle do pół godziny.
+            - Niczego nie musisz dotykać. Pełny test trwa zwykle do pół godziny, test zegara kilka minut.
             - Gdy weźmiesz iPhone'a do ręki, pomiar się wstrzyma. Po odłożeniu ruszy dalej.
             - Stuknięcie ekranu dwa razy dwoma palcami zatrzymuje pomiar.
             # Po teście
             - Gra melodia: rosnąca, gdy się udało, opadająca, gdy nie. Milknie, gdy podniesiesz iPhone'a.
-            - Potem słychać wynik i otwiera się strona GitHuba z gotowym raportem. Zatwierdź go przyciskiem Create.
+            - Potem słychać wynik. Po pełnym teście otwiera się strona GitHuba z gotowym raportem. Zatwierdź go przyciskiem Create.
+            - Wyniki testu timera i zegara czekają na wysłanie z ekranu Testy.
             - Po powrocie do aplikacji usłyszysz, czy raport dotarł.
             # Co jest w raporcie
             Zgłoszenie jest publiczne. Zawiera pomiary, model iPhone'a i opaski oraz wersję iOS. Nie ma w nim klucza ani nazw urządzeń.
             # Więcej pomiarów
             - Szukaj najlepszego miejsca: im wyższy ton, tym lepiej leży iPhone. Podwójny ton to najlepsze miejsce do tej pory, a niski oznacza ruch.
-            - Test sesji: przyspieszona sesja timera wybranego na ekranie głównym.
             - Zmierz rytm opaski: przydaje się przy nowej opasce.
             # Ustawienia pomiarów
-            - Tempo testu sesji: ile razy szybciej biegnie zegar w teście sesji.
+            - Tempo testu timera: ile razy szybciej biegnie czas w teście timera.
             - Tempo zegara na ekranie głównym: przyspiesza zwykłe sesje na próbę. Wyłącza się po zamknięciu aplikacji.
             - Czujnik i czułość: zostaw automatyczne, chyba że pomiary się nie udają.
             # Wysyłanie bez zatwierdzania
@@ -367,13 +379,13 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - W innym wypadku dotyczą trwającego timera, a gdy żaden nie trwa, wskazanego timera albo biegnącego stopera.
             # Panel palców
             Gesty z jednym palcem lub kilkoma wykonuje się na panelu, bo resztę ekranu obsługuje VoiceOver.
-            - Odchyl telefon w tył i wróć do pionu. Panel otworzy się nad każdym ekranem aplikacji. Wyjątkiem są test gestów i pomiar opaski.
+            - Odchyl telefon w tył i wróć do pionu. Panel otworzy się nad każdym ekranem aplikacji. Wyjątkiem są ekrany testów.
             - Połóż palce i wykonaj gest. Dźwięk mówi, ile palców widzi aplikacja.
             - Panel zostaje otwarty do następnych gestów. Zamyka go potarcie dwoma palcami, przycisk Zamknij, ten sam ruch w tył albo minuta bez dotyku.
             # Zsuwanie i rozsuwanie palców
             - Przyłóż palce, chwilę odczekaj i zsuń je razem albo rozsuń. Jeden gest na jedno przyłożenie.
             - Z VoiceOverem te gesty działają tylko na panelu, bo poza nim dotyk należy do VoiceOvera.
-            - Bez VoiceOvera zsunięcie i rozsunięcie dwóch palców działa na każdym ekranie aplikacji, bez otwierania panelu. Wyjątkiem są test gestów i pomiar opaski.
+            - Bez VoiceOvera zsunięcie i rozsunięcie dwóch palców działa na każdym ekranie aplikacji, bez otwierania panelu. Wyjątkiem są ekrany testów.
             - Na początku nie mają przypisanej czynności.
             # Próba liczby palców
             Gesty od dwóch do czterech palców są na listach od razu. Pięć palców nie na każdym iPhonie dociera do aplikacji, więc ich gesty pojawiają się dopiero po udanej próbie.
@@ -381,27 +393,75 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Przyłóż pięć palców i oderwij je. Usłyszysz, ile palców dotarło i czy system przerwał dotyk.
             - Przyłóż pięć palców jeszcze raz i rozsuń je. Gdy usłyszysz nazwę gestu, próba się udała.
             - Zamknij panel potarciem dwoma palcami.
-            # Diagnostyka
-            Sprawdza, które gesty wykonywane telefonem zdarzają się same podczas zwykłego używania.
+            # Testy i mimowolne gesty
+            Są na osobnych ekranach. Przejdziesz do nich z początku tego ekranu albo z Menu.
+            """
+        case .tests: """
+            # Do czego służy ten ekran
+            Zbiera wszystkie testy i jedno wysyłanie wyników.
+            # Jak używać
+            - Wybierz test i wykonaj go. Wyniki zapisują się same.
+            - Wróć tutaj i zrób następny test, jeśli chcesz.
+            - Na końcu stuknij Wyślij wszystkie wyniki na GitHub. Przycisk jest w ostatniej części ekranu, pod nagłówkiem Wyniki.
+            # Wysyłanie bez tokenu
+            - Otworzy się strona GitHuba z gotowym raportem. Znajdź na niej przycisk Create i stuknij go.
+            - Gdy raport jest długi, przycisków jest kilka: Wyślij część 1, część 2 i tak dalej. Wyślij każdą.
+            - Wróć do aplikacji i stuknij Wyczyść wyniki, żeby następnym razem nie wysyłać tego samego.
+            # Wysyłanie z tokenem
+            Raport wysyła się od razu, a lista sama się czyści. Token dodaje się w ustawieniach aplikacji.
+            # Co jest w raporcie
+            Zgłoszenie jest publiczne. Zawiera próby, model iPhone'a i opaski oraz wersję iOS. Nie ma w nim tętna ani klucza opaski.
+            """
+        case .padTest: """
+            # Do czego służy ten ekran
+            Sprawdza gesty palcami: obroty telefonu z trzymanymi palcami, zsuwanie i rozsuwanie, gesty TalkBacka z Androida i pisanie liter.
+            # Jak zacząć
+            - Wybierz pozycję z listy i stuknij dwukrotnie. Otworzy się panel na cały ekran, a aplikacja powie, co zrobić.
+            - Na samej górze panelu są przyciski Zamknij i Następny. Cała reszta ekranu to panel, na którym dotyk trafia prosto do aplikacji.
+            - Wykonaj gest. Usłyszysz Dobrze albo Wyszło i nazwę tego, co aplikacja odczytała.
+            - Możesz powtarzać ten sam gest albo wybrać Następny, żeby przejść całą listę po kolei.
+            # Zamykanie panelu
+            Przycisk Zamknij jest w lewym górnym rogu. Poza pisaniem liter panel zamyka też potarcie dwoma palcami.
+            # Obroty i dźgnięcia z palcami
+            - Połóż tyle palców, ile podaje nazwa. Usłyszysz tyle stuknięć, ile palców widzi aplikacja.
+            - Nie odrywając ich, obróć telefon i wróć do pozycji początkowej.
+            # Zsuwanie i rozsuwanie
+            Przyłóż palce, chwilę odczekaj i dopiero wtedy je zsuń albo rozsuń.
+            # Gesty TalkBacka
+            - Przy gestach, które coś znaczą w TalkBacku, jest podane ich zwykłe działanie. Tutaj aplikacja tylko mówi, co rozpoznała.
+            - Przesunięcie pod kątem, na przykład w górę, potem w prawo, wykonuje się jednym ruchem, bez odrywania palca.
+            - Stuknięcia aplikacja ogłasza po krótkiej chwili, bo czeka, czy nie będzie następnego.
+            - Cztery palce mogą uruchomić gest systemu iPhone'a. Usłyszysz wtedy, że system przerwał dotyk.
+            # Pisanie liter
+            - Pisz jednym palcem, dużą literę lub małą pisaną. Najlepiej na dużą część ekranu.
+            - Literę można pisać kilkoma kreskami. Sekunda bez dotyku kończy literę.
+            - Dowolna litera: aplikacja mówi, co rozpoznała, na przykład A jak Adam.
+            - Litery po kolei: aplikacja podaje literę do napisania i od razu przechodzi do następnej. Ta próba najbardziej pomaga poprawić rozpoznawanie.
+            - Polskich znaków, na przykład Ą i Ł, jeszcze nie ma.
+            """
+        case .diagnostics: """
+            # Do czego służy ten ekran
+            Sprawdza, które ruchy telefonu, używane jako gesty, zdarzają się same podczas zwykłego dnia.
             # Jak używać
             - Włącz diagnostykę na kilka godzin i używaj telefonu jak zwykle.
             - Nie zamykaj aplikacji w przełączniku aplikacji. Diagnostyka zużywa baterię.
+            - Wróć tutaj i przeczytaj raport.
             # Raport
             Gesty są ułożone od najczęstszych. Przełącznik przy geście decyduje, czy aplikacja ma na niego reagować.
             # Wysyłanie
-            Zgłoszenie na GitHubie jest publiczne. Zawiera raport i pomiary ruchów, bez godzin.
+            Wyślij raport na GitHub wysyła wyniki razem z pomiarami ruchów, bez godzin. Wspólny raport z ekranu Testy zawiera same liczby. Zgłoszenie jest publiczne.
             """
         case .gestureTest: """
             # Do czego służy ten ekran
-            Sprawdza, czy aplikacja dobrze rozpoznaje gesty, które wykonujesz celowo.
+            Sprawdza, czy aplikacja dobrze rozpoznaje ruchy telefonu bez palców na ekranie. Ruchy z palcami są w teście Panel dotykowy.
             # Jak używać
             - Włącz test i wybierz jeden gest albo Wszystkie gesty.
             - Kalibruj pozycję pionową, trzymając telefon tak, jak zwykle.
             - Wykonuj gesty. Liczba prób jest przy każdym z nich.
             # Praca w tle
-            Na zablokowanym ekranie działają gesty bez palców, dopóki nie wyłączysz testu. Zużywa to baterię, a dźwięki słychać także w trybie cichym.
-            # Log
-            Zgłoszenie jest publiczne. Zawiera ruchy telefonu, jego model i wersję iOS. Gdyby opis na stronie był pusty, wklej go, bo log jest w schowku.
+            Na zablokowanym ekranie test działa dalej, dopóki go nie wyłączysz. Zużywa to baterię, a dźwięki słychać także w trybie cichym.
+            # Wyniki
+            Wysyła się je z ekranu Testy, razem z wynikami innych testów.
             """
         }
     }

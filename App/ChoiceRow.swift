@@ -15,18 +15,40 @@ struct ChoiceRow<Value: Hashable>: View {
         Picker(title, selection: $selection) {
             ForEach(options, id: \.self) { Text(text($0)).tag($0) }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(text(selection))
-        .accessibilityHint(hint)
-        .accessibilityAction { activate?() }
-        .accessibilityAdjustableAction { direction in
-            guard let index = options.firstIndex(of: selection) else { return }
-            switch direction {
-            case .increment: if index + 1 < options.count { selection = options[index + 1] }
-            case .decrement: if index > 0 { selection = options[index - 1] }
-            @unknown default: break
+        .liveValue(title, hint: hint, activate: activate, value: { text(selection) }, adjust: { step in
+            guard let index = options.firstIndex(of: selection), options.indices.contains(index + step) else { return nil }
+            selection = options[index + step]
+            return text(options[index + step])
+        })
+    }
+}
+
+extension View {
+    /// Z VoiceOverem wiersz zakrywa element, który sam oddaje bieżącą wartość.
+    /// SwiftUI przekazuje ją z opóźnieniem, więc po zmianie słychać było poprzednią.
+    func liveValue(_ title: String, hint: String, activate: (() -> Void)?, value: @escaping () -> String, adjust: @escaping (Int) -> String?) -> some View {
+        modifier(LiveValue(title: title, hint: hint, activate: activate, value: value, adjust: adjust))
+    }
+}
+
+private struct LiveValue: ViewModifier {
+    /// W symulatorze nie ma VoiceOvera, a element trzeba sprawdzić.
+    private static let isTested = ProcessInfo.processInfo.arguments.contains("-sprawdzVO")
+
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    let title: String
+    let hint: String
+    let activate: (() -> Void)?
+    let value: () -> String
+    let adjust: (Int) -> String?
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if voiceOver || Self.isTested {
+            content.accessibilityHidden(true).overlay {
+                LiveElement(label: { title }, value: value, hint: hint, activate: { activate?() }, onAdjust: adjust)
             }
+        } else {
+            content
         }
     }
 }

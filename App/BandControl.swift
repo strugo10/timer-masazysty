@@ -183,7 +183,7 @@ struct BandButtonRows: View {
         } header: {
             Text("Opaska: ruch i noszenie")
         } footer: {
-            Text("Opaska liczy machnięcia jak kroki, więc początek marszu też działa jak machanie.")
+            Text("Opaska liczy machnięcia jak kroki, więc początek marszu też działa jak machanie. Pierwszy odczyt przychodzi po 2-3 sekundach i zwykle od razu pokazuje około 6, więc wartości od 2 do 5 działają podobnie do siebie.")
         }
         Section {
             rows(BandButton.answers)

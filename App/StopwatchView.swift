@@ -51,7 +51,7 @@ private struct StopwatchButton: View {
             value: { Self.value(store.watches[index]) },
             hint: watch.isRunning ? "Stuknij dwukrotnie, aby zatrzymać" : "Stuknij dwukrotnie, aby uruchomić",
             actions: actions, activate: { store.toggle(index) },
-            onFocus: { commands.focused = .stopwatch(index) })
+            onFocus: { commands.focused = .stopwatch(index) }, isPaused: !watch.isRunning)
     }
 
     private static func value(_ watch: Stopwatch) -> String {
