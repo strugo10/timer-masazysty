@@ -37,6 +37,9 @@ struct TimerFace<Content: View>: View {
                     // Inteligentna inwersja zostawia rysunek w naturalnych barwach, jak zdjęcie. Zwykła odwraca wszystko.
                     .accessibilityIgnoresInvertColors()
                 content().foregroundStyle(Color.primary).fixedSize(horizontal: false, vertical: true)
+                    // Miejsce na linię wyboru.
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 5)
             }
             .modifier(Card(color: color, isSelected: isSelected && progress == nil))
         }

@@ -455,7 +455,7 @@ struct BandInputView: View {
                     VStack(alignment: .leading) {
                         Text(step.title + (step.needsSight ? ", potrzebny wzrok" : ""))
                         if let found = test.results[step], test.step != step {
-                            Text(found.isEmpty ? "Nic nie przyszło" : "Działa: \(found.joined(separator: ", "))").font(.subheadline).foregroundStyle(.secondary)
+                            Text(found.isEmpty ? "Nic nie przyszło" : "Działa: \(found.joined(separator: ", "))").font(.subheadline).foregroundStyle(Color.secondary)
                         }
                     }
                 }

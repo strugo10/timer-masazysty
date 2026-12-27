@@ -85,7 +85,7 @@ struct SettingsPage: View {
             HStack {
                 Text("Czas").foregroundStyle(Color.primary)
                 Spacer()
-                Text(preset.text).foregroundStyle(.secondary)
+                Text(preset.text).foregroundStyle(Color.secondary)
             }
         }
         .accessibilityElement(children: .ignore)
