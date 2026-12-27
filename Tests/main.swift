@@ -673,9 +673,9 @@ check(Set(TouchGesture.all.map(\.id) + Gesture.all.map(\.id) + Gesture.pinches.m
 var zigzag = TouchGestureTracker()
 check(touch(&zigzag, fingers: 2, path([(100, 300), (250, 300), (100, 300), (250, 300), (100, 300)]), from: 0, lasting: 0.8) == .unclear, "zygzak to nie przesunięcie")
 var held = TouchGestureTracker()
-held.began(1, at: .zero, time: 0)
+held.began(1, at: CGPoint(x: 0, y: 0), time: 0)
 held.cancel()
-check(held.ended(1, at: .zero, time: 1) == nil && held.tick(time: 5) == nil, "palce trzymane podczas obrotu telefonu")
+check(held.ended(1, at: CGPoint(x: 0, y: 0), time: 1) == nil && held.tick(time: 5) == nil, "palce trzymane podczas obrotu telefonu")
 
 // Litery: same wzory, a potem krzywo napisane, w innym miejscu, wielkości i proporcjach.
 for sample in LetterRecognizer.samples {
