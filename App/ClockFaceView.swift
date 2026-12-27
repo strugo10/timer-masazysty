@@ -91,7 +91,8 @@ private struct AnalogFace: View {
                     context.stroke(arc, with: shading(rainbow(hour)), lineWidth: radius * 0.09)
                 }
             } else {
-                context.stroke(Path(ellipseIn: rim), with: shading(colors?.ring), lineWidth: radius * (colors == nil ? 0.05 : 0.07))
+                let width = radius * (colors == nil ? 0.05 : 0.07)
+                context.stroke(Path(ellipseIn: rim.insetBy(dx: width / 2, dy: width / 2)), with: shading(colors?.ring), lineWidth: width)
             }
             for hour in 1...12 {
                 let turn = Double(hour) / 12, tint = rainbow(hour) ?? colors?.text

@@ -34,7 +34,11 @@ final class Haptics {
     }
 
     /// Test gestów: tyle lekkich stuknięć, ile palców leży na panelu.
+    /// Pięć palców to stuknięcie i długa wibracja, bo pięć stuknięć łatwo pomylić z czterema.
     func playFingers(_ count: Int) {
+        if count >= 5 {
+            return perform([Self.buzz(at: 0, duration: 0.05, intensity: 0.7, sharpness: 0.5), Self.buzz(at: 0.12, duration: 0.35, intensity: 0.9, sharpness: 0.3)])
+        }
         perform((0..<count).map { index in
             CHHapticEvent(eventType: .hapticTransient, parameters: [
                 CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.7),

@@ -345,6 +345,18 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Odchyl telefon w tył i wróć do pionu. Panel otworzy się nad każdym ekranem aplikacji. Wyjątkiem są test gestów i pomiar opaski.
             - Połóż palce i wykonaj gest. Dźwięk mówi, ile palców widzi aplikacja.
             - Panel zostaje otwarty do następnych gestów. Zamyka go potarcie dwoma palcami, przycisk Zamknij, ten sam ruch w tył albo minuta bez dotyku.
+            # Zsuwanie i rozsuwanie palców
+            - Przyłóż palce, chwilę odczekaj i zsuń je razem albo rozsuń. Jeden gest na jedno przyłożenie.
+            - Z VoiceOverem te gesty działają tylko na panelu, bo poza nim dotyk należy do VoiceOvera.
+            - Bez VoiceOvera zsunięcie i rozsunięcie dwóch palców działa na każdym ekranie aplikacji, bez otwierania panelu. Wyjątkiem są test gestów i pomiar opaski.
+            - Na początku nie mają przypisanej czynności.
+            # Próba liczby palców
+            Nie każdy iPhone przekazuje aplikacji cztery i pięć palców. Dlatego ich gesty pojawiają się na listach dopiero po udanej próbie.
+            - Stuknij Próba liczby palców na panelu.
+            - Przyłóż cztery palce i oderwij je. Usłyszysz, ile palców dotarło i czy system przerwał dotyk.
+            - Przyłóż cztery palce jeszcze raz i rozsuń je. Gdy usłyszysz nazwę gestu, próba się udała.
+            - Zrób to samo z pięcioma palcami.
+            - Zamknij panel potarciem dwoma palcami.
             # Diagnostyka
             Sprawdza, które gesty wykonywane telefonem zdarzają się same podczas zwykłego używania.
             # Jak używać

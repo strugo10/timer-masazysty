@@ -61,6 +61,7 @@ struct ContentView: View {
             .onChange(of: page) { _, new in pageChanged(new) }
         }
         .preferredColorScheme(appearance.scheme)
+        .background(WindowPinch().accessibilityHidden(true))
         // Kafelki z czasem same odbierają te gesty, bo są elementami UIKit.
         .onAppear { connectGestures() }
         .onChange(of: page) { connectGestures() }
