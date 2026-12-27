@@ -64,10 +64,17 @@ final class StopwatchStore: ObservableObject {
         say("Przywrócono \(Stopwatch.spoken(watches[index].elapsed))")
     }
 
-    func tell(_ index: Int) {
+    func tell(_ index: Int) { say(text(index)) }
+
+    /// Np. Stoper 1, 2 minuty 5,3 sekundy.
+    func text(_ index: Int) -> String {
         let watch = watches[index]
-        say("\(title(index)), \(Stopwatch.spoken(watch.time(at: Date())))\(watch.isRunning ? "" : ", zatrzymany")")
+        return "\(title(index)), \(Stopwatch.spoken(watch.time(at: Date())))\(watch.isRunning ? "" : ", zatrzymany")"
     }
+
+    var running: [Int] { watches.indices.filter { watches[$0].isRunning } }
+    /// Stoper, którego dotyczy czynność bez wskazania: ostatnio używany, jeśli biegnie, albo pierwszy z biegnących.
+    var active: Int? { running.contains(selected) ? selected : running.first }
 
     private func say(_ text: String) { speaker.say(text, always: true) }
 

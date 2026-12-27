@@ -27,6 +27,7 @@ final class Speaker {
                 // 70 procent pełnej prędkości.
                 utterance.rate = AVSpeechUtteranceMinimumSpeechRate
                     + 0.7 * (AVSpeechUtteranceMaximumSpeechRate - AVSpeechUtteranceMinimumSpeechRate)
+                utterance.volume = Float(ClockSettings.current.speech) / 100
                 speech.speak(utterance)
             }
         }

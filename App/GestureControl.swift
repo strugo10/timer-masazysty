@@ -318,7 +318,7 @@ struct GestureRows: View {
             Text(title)
         } footer: {
             switch item {
-            case .focused: Text("Dotyczą timera, który trwa, a gdy żaden nie trwa, tego, na którym ostatnio był fokus. Jeśli ostatnio był to stoper, dotyczą stopera.")
+            case .focused: Text("Podaj czas mówi o wszystkim, co trwa: o timerze i stoperach. Pozostałe dotyczą stopera, jeśli ostatnio był na nim fokus, a jeśli nie, trwającego timera.")
             case .panel: Text("Na panelu wykonuje się gesty z jednym palcem lub kilkoma.")
             default: Text("Na liście są tylko wolne gesty. Gesty z palcami wykonuje się na panelu palców, który otwiera: \(control.panelGesture).")
             }

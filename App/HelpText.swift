@@ -143,6 +143,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             # Głos
             - Na liście są polskie głosy zainstalowane w iPhonie. Nowe pobiera się w Ustawieniach: Dostępność, VoiceOver, Mowa. Głosów Siri iOS aplikacjom nie udostępnia.
             - Prędkość 70 procent to ustawienie domyślne.
+            - Głośność głosu i głośność dźwięków ustawia się osobno. Głośność głosu dotyczy też głosu stopera i gestów, gdy ekran jest zablokowany. Głośność VoiceOvera zmienia się w iPhonie.
             - Zmiana ustawienia odtwarza próbkę, a podwójne stuknięcie ją powtarza.
             # Dźwięki
             - Kwadranse mają coraz dłuższą melodię: jeden, dwa lub trzy powtórzenia.
@@ -266,7 +267,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             Nie ma poleceń ani limitu kroków. Robisz z opaską, co chcesz, a iPhone mówi, co odebrał, i od razu wykonuje przypisane czynności. Działa też podczas trwania timera.
             # Przyciski opaski sterują aplikacją
             - Machnij na przycisku w górę lub w dół, żeby wybrać czynność.
-            - Na początku działa tylko Szukanie telefonu: podaje czas timera.
+            - Na początku działa tylko Szukanie telefonu: podaje czas timera i stoperów.
             - Odrzucenie i wyciszenie działają, gdy opaska bzyczy sygnał timera. Dotknięcie kończy też samo bzyczenie.
             - Przyciski muzyki sterują wtedy timerem, a nie muzyką.
             - Czynności działają, dopóki opaska jest połączona. Głos na zablokowanym ekranie słychać, gdy trwa timer albo działa zegar.
@@ -333,7 +334,10 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Zawsze: działają także w innych aplikacjach.
             Dyktowanie i gesty z palcami zawsze wymagają otwartej aplikacji. Nie zamykaj jej w przełączniku aplikacji.
             # Gesty uniwersalne
-            Jeden gest dla wszystkich timerów i stoperów. Najpierw dotyczy timera, który trwa. Gdy żaden nie trwa, dotyczy tego, na którym ostatnio był fokus VoiceOvera, także po zablokowaniu. Jeśli ostatnio był to stoper, dotyczy stopera.
+            Jeden gest dla wszystkich timerów i stoperów.
+            - Podaj czas mówi o wszystkim, co trwa: najpierw o timerze, potem o każdym biegnącym stoperze.
+            - Pozostałe gesty dotyczą stopera, jeśli to na nim był ostatnio fokus VoiceOvera, także po zablokowaniu.
+            - W innym wypadku dotyczą trwającego timera, a gdy żaden nie trwa, wskazanego timera albo biegnącego stopera.
             # Panel palców
             Gesty z jednym palcem lub kilkoma wykonuje się na panelu, bo resztę ekranu obsługuje VoiceOver.
             - Odchyl telefon w tył i wróć do pionu. Panel otworzy się nad każdym ekranem aplikacji. Wyjątkiem są test gestów i pomiar opaski.

@@ -14,6 +14,9 @@ final class Commands: ObservableObject {
     @Published var confirmsStop = false
     /// Timer, stoper lub dyktowanie, na którym ostatnio był fokus VoiceOvera. Dotyczą go gesty uniwersalne.
     var focused: GestureTarget.Item?
+    /// Gesty VoiceOvera na kafelkach z czasem, ustawiane przez ekran główny.
+    var magicTap: (() -> Void)?
+    var escape: (() -> Void)?
 
     let dictation = Dictation()
     private let store: TimerStore
@@ -60,8 +63,27 @@ final class Commands: ObservableObject {
     }
 
     func tellLeft() {
-        guard let running = session.running else { return say("Żaden timer nie trwa") }
-        say("\(running.isPaused ? "Wstrzymany, pozostało" : "Pozostało") \(spokenTime(running.left(at: Date())))")
+        guard let text = leftText else { return say("Żaden timer nie trwa") }
+        say(text)
+    }
+
+    private var leftText: String? {
+        session.running.map { "\($0.isPaused ? "Wstrzymany, pozostało" : "Pozostało") \(spokenTime($0.left(at: Date())))" }
+    }
+
+    /// Czas wszystkiego, co trwa: najpierw timera, potem stoperów. Wskazany stoper jest pierwszy, także zatrzymany.
+    func tellAll() {
+        var watches = stopwatches.running, texts: [String] = []
+        if case .stopwatch(let index)? = focused {
+            watches.removeAll { $0 == index }
+            texts.append(stopwatches.text(index))
+        }
+        // Sam timer nie wymaga nazwy, ale obok stopera już tak.
+        if let running = session.running, let left = leftText {
+            texts.append(watches.isEmpty && texts.isEmpty ? left : "\(store.title(running.index)): \(left.prefix(1).lowercased() + left.dropFirst())")
+        }
+        texts += watches.map { stopwatches.text($0) }
+        say(texts.isEmpty ? "Żaden timer ani stoper nie trwa" : texts.joined(separator: ". "))
     }
 
     func extend(_ seconds: Int) {
@@ -97,7 +119,7 @@ final class Commands: ObservableObject {
         case .stop: stop()
         case .pause: if session.running?.isPaused == false { session.pause() } else { tellLeft() }
         case .resume: if session.running?.isPaused == true { Task { await session.resume() } } else { tellLeft() }
-        case .left: tellLeft()
+        case .left: tellAll()
         case .clock: ClockEngine.shared.tellNow()
         }
     }
@@ -120,7 +142,8 @@ final class Commands: ObservableObject {
         switch (target.item, target.action) {
         case (.timer(let index), .toggle): toggle(index)
         case (.timer(let index), .stop): if session.running?.index == index { stop() }
-        case (.timer(let index), .tell): if session.running?.index == index { tellLeft() }
+        // Gdy ten timer nie trwa, gest nie milczy, tylko podaje to, co trwa.
+        case (.timer(let index), .tell): if session.running?.index == index, stopwatches.running.isEmpty { tellLeft() } else { tellAll() }
         case (.stopwatch(let index), .toggle): stopwatches.toggle(index)
         case (.stopwatch(let index), .lap): stopwatches.lap(index)
         case (.stopwatch(let index), .tell): stopwatches.tell(index)
@@ -134,28 +157,26 @@ final class Commands: ObservableObject {
         }
     }
 
-    /// Trwający timer ma pierwszeństwo, bo jest tylko jeden. Stoper tylko wtedy, gdy ostatnio był wskazany.
+    /// Wskazany stoper ma pierwszeństwo, potem trwający timer, a potem biegnący stoper. Czas podaje wszystko, co trwa.
     private func performFocused(_ action: GestureTarget.Action) {
+        if action == .tell { return tellAll() }
         if case .stopwatch(let index)? = focused {
             switch action {
-            case .toggle: stopwatches.toggle(index)
             case .stop: if stopwatches.watches[index].isRunning { stopwatches.toggle(index) } else { stopwatches.tell(index) }
             case .lap: stopwatches.lap(index)
-            default: stopwatches.tell(index)
+            default: stopwatches.toggle(index)
             }
             return
         }
         switch action {
         case .toggle:
             if let running = session.running { return toggle(running.index) }
-            switch focused {
-            case .timer(let index): start(index)
-            case .dictation: dictate()
-            default: start(store.selected)
-            }
-        case .stop: stop()
-        case .lap: stopwatches.lap(stopwatches.selected)
-        default: tellLeft()
+            if case .timer(let index)? = focused { return start(index) }
+            if let watch = stopwatches.active { return stopwatches.toggle(watch) }
+            if focused == .dictation { dictate() } else { start(store.selected) }
+        case .stop:
+            if session.running == nil, let watch = stopwatches.active { stopwatches.toggle(watch) } else { stop() }
+        default: stopwatches.lap(stopwatches.active ?? stopwatches.selected)
         }
     }
 

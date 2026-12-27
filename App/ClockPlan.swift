@@ -70,7 +70,11 @@ struct ClockSettings: Codable, Equatable {
     var sound = ClockSound.kominkowy
     /// Po melodii uderzenia, które mówią, która jest godzina.
     var strikes = true
+    /// Głośność dźwięków, w procentach.
     var volume = 100
+    /// Głośność głosu syntezatora. Brak oznacza taką samą jak dźwięków, bo do wersji 4.3 była wspólna.
+    var voiceVolume: Int?
+    var speech: Int { voiceVolume ?? volume }
     var band = true
 
     static let rates = Array(stride(from: 20, through: 100, by: 5))

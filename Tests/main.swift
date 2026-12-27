@@ -472,6 +472,9 @@ for sound in ClockSound.allCases {
 }
 check(JSONValue.merged(ClockSettings(), .object(["rate": .number(50)])).map { $0.rate == 50 && $0.from == 7 } == true, "zapis zegara")
 
+check(ClockSettings().speech == 100 && JSONValue.merged(ClockSettings(), .object(["volume": .number(40)]))?.speech == 40
+      && JSONValue.merged(ClockSettings(), .object(["volume": .number(40), "voiceVolume": .number(90)])).map { $0.speech == 90 && $0.volume == 40 } == true, "osobna głośność głosu")
+
 // Polecenia głosowe.
 for (text, seconds) in [("Ustaw timer na 1 godzinę i 35 minut", 5700), ("ustaw timer na godzinę", 3600), ("półtorej godziny", 5400),
                         ("trzydzieści pięć minut", 2100), ("kwadrans", 900), ("trzy kwadranse", 2700), ("pół godziny", 1800),

@@ -19,7 +19,6 @@ struct StopwatchPage: View {
 private struct StopwatchButton: View {
     @EnvironmentObject private var store: StopwatchStore
     @EnvironmentObject private var commands: Commands
-    @AccessibilityFocusState private var isFocused: Bool
     let index: Int
     let settings: () -> Void
 
@@ -28,8 +27,8 @@ private struct StopwatchButton: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: watch.isRunning ? 0.1 : 3600)) { context in
             let time = watch.time(at: max(context.date, .now))
-            Button { store.toggle(index) } label: {
-                TimerTile(color: store.color(index), progress: nil, isActive: watch.isRunning) { VStack(spacing: 4) {
+            TimerTile(color: store.color(index), progress: nil, isActive: watch.isRunning) {
+                VStack(spacing: 4) {
                     Label(store.title(index), systemImage: "stopwatch").font(.title3.bold()).lineLimit(1)
                     Text(Stopwatch.text(time)).font(.system(size: 54, weight: .bold, design: .rounded)).monospacedDigit()
                         .minimumScaleFactor(0.4).lineLimit(1)
@@ -38,36 +37,39 @@ private struct StopwatchButton: View {
                         if !watch.laps.isEmpty { Text("Międzyczasy: \(watch.laps.count)") }
                     }
                     .font(.title3.bold())
-                } }
+                }
             }
-            .buttonStyle(.plain)
-            .contextMenu { actions }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(store.title(index))
-            .accessibilityValue(value(time))
-            .accessibilityHint(watch.isRunning ? "Stuknij dwukrotnie, aby zatrzymać" : "Stuknij dwukrotnie, aby uruchomić")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { store.toggle(index) }
-            .accessibilityActions { actions }
-            .accessibilityFocused($isFocused)
-            .onChange(of: isFocused) { if isFocused { commands.focused = .stopwatch(index) } }
         }
+        .accessibilityHidden(true)
+        .overlay { element }
     }
 
-    private func value(_ time: Double) -> String {
-        let laps = watch.laps.isEmpty ? "" : ", międzyczasy: \(watch.laps.count)"
+    private var element: some View {
+        let store = store, commands = commands, index = index
+        return LiveElement(
+            label: { store.title(index) },
+            value: { Self.value(store.watches[index]) },
+            hint: watch.isRunning ? "Stuknij dwukrotnie, aby zatrzymać" : "Stuknij dwukrotnie, aby uruchomić",
+            actions: actions, activate: { store.toggle(index) },
+            onFocus: { commands.focused = .stopwatch(index) })
+    }
+
+    private static func value(_ watch: Stopwatch) -> String {
+        let time = watch.time(at: Date()), laps = watch.laps.isEmpty ? "" : ", międzyczasy: \(watch.laps.count)"
         return watch.isRunning ? "biegnie, \(spokenTime(Int(time)))\(laps)" : watch.isEmpty ? "wyzerowany" : "zatrzymany, \(Stopwatch.spoken(time))\(laps)"
     }
 
-    @ViewBuilder private var actions: some View {
-        Button(watch.isRunning ? "Zatrzymaj" : watch.isEmpty ? "Uruchom" : "Wznów") { store.toggle(index) }
+    private var actions: [TileAction] {
+        let store = store, index = index
+        var list = [TileAction(watch.isRunning ? "Zatrzymaj" : watch.isEmpty ? "Uruchom" : "Wznów") { store.toggle(index) }]
         if watch.isRunning {
-            Button("Międzyczas") { store.lap(index) }
-            Button("Podaj czas") { store.tell(index) }
+            list.append(TileAction("Międzyczas") { store.lap(index) })
+            list.append(TileAction("Podaj czas") { store.tell(index) })
         }
-        if !watch.isEmpty { Button("Wyzeruj") { store.reset(index) } }
-        if watch.past != nil, watch.isEmpty { Button("Cofnij wyzerowanie") { store.undoReset(index) } }
-        Button("Ustawienia i międzyczasy", action: settings)
+        if !watch.isEmpty { list.append(TileAction("Wyzeruj") { store.reset(index) }) }
+        if watch.past != nil, watch.isEmpty { list.append(TileAction("Cofnij wyzerowanie") { store.undoReset(index) }) }
+        list.append(TileAction("Ustawienia i międzyczasy", settings))
+        return list
     }
 }
 
