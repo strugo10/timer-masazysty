@@ -7,26 +7,28 @@ permissions:
   contents: write
 jobs:
   czas:
+    strategy:
+      fail-fast: false
+      matrix:
+        wersja: [calosc, bezIkony, bezFlagi]
+    name: ${{ matrix.wersja }}
     runs-on: macos-26-intel
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Pomiar
-        timeout-minutes: 14
+        timeout-minutes: 12
         run: |
           set +e
-          cat > jeden.sh <<'K'
-          F=$1
-          OTHERS=$(ls App/*.swift | grep -v "/$F.swift" | tr '\n' ' ')
+          curl -sfL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip
+          echo "a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          if [ ${{ matrix.wersja }} = bezIkony ]; then echo '{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' > App/Assets.xcassets/AppIcon.appiconset/Contents.json; rm App/Assets.xcassets/AppIcon.appiconset/icon-dark.png; fi
+          if [ ${{ matrix.wersja }} = bezFlagi ]; then sed -i '' '/OTHER_SWIFT/d' project.yml; fi
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
           START=$(date +%s)
-          perl -e 'alarm 60; exec @ARGV' xcrun swift-frontend -c -o $F.o -sdk "$SDK" -target x86_64-apple-ios26.1-simulator -swift-version 5 -module-name T -warn-long-expression-type-checking=1500 -primary-file App/$F.swift $OTHERS > out-$F.txt 2>&1
-          echo "WYNIK $F kod $? czas $(( $(date +%s) - START ))"
-          grep -E "error|took" out-$F.txt | sort -u | head -5 | sed "s/^/WYNIK   /"
-          K
-          export SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
-          mkdir ikona
-          START=$(date +%s)
-          perl -e 'alarm 150; exec @ARGV' xcrun actool App/Assets.xcassets --compile ikona --platform iphoneos --minimum-deployment-target 26.1 --app-icon AppIcon --output-partial-info-plist ikona/i.plist > ikona.txt 2>&1
-          echo "WYNIK actool kod $? czas $(( $(date +%s) - START ))"
-          xcrun swift-frontend -typecheck -sdk "$SDK" -target x86_64-apple-ios26.1-simulator -swift-version 5 -module-name T App/*.swift >/dev/null 2>&1
-          printf '%s\n' $(cd App; ls *.swift | sed "s,.swift,,") | xargs -P 4 -n 1 bash jeden.sh
+          perl -e 'alarm 420; exec @ARGV' xcodebuild -project TrickyTimer.xcodeproj -scheme TrickyTimer -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > x.txt 2>&1
+          echo "WYNIK kod $? czas $(( $(date +%s) - START ))"
+          tail -12 x.txt | cut -c1-300 | sed 's/^/WYNIK   /'
+          grep -E "error" x.txt | head -5 | sed 's/^/WYNIK E /'
+          ps aux | sort -rnk3 | head -6 | cut -c1-250 | sed 's/^/WYNIK P /'
