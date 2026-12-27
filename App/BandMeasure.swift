@@ -767,7 +767,7 @@ final class BandMeasure: ObservableObject {
     private func conditions() async -> String {
         let monitor = NWPathMonitor()
         let path = await withCheckedContinuation { (done: CheckedContinuation<NWPath, Never>) in
-            var answered = false
+            nonisolated(unsafe) var answered = false
             monitor.pathUpdateHandler = { path in
                 guard !answered else { return }
                 answered = true

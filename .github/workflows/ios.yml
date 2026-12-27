@@ -6,29 +6,97 @@ on:
 permissions:
   contents: write
 jobs:
-  czas:
-    strategy:
-      fail-fast: false
-      matrix:
-        wersja: [calosc, bezIkony, bezFlagi]
-    name: ${{ matrix.wersja }}
+  ipa:
+    name: Plik IPA
     runs-on: macos-26-intel
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: Pomiar
-        timeout-minutes: 12
+      - name: Testy gestów, interwałów i dźwięków
         run: |
-          set +e
+          swiftc App/Gesture.swift App/GestureRecognizer.swift App/GestureLog.swift App/GestureStats.swift App/TimerPreset.swift App/SignalPlan.swift App/BandPlan.swift App/BandProtocol.swift App/BandEvent.swift App/BandKeyFile.swift App/VibrationSignal.swift App/TestPlan.swift App/ClockPlan.swift App/VoiceCommand.swift App/TileColor.swift App/TileStyle.swift App/Stopwatch.swift App/HelpText.swift App/SignalSound.swift App/EndSound.swift Tests/main.swift -o "$RUNNER_TEMP/testy"
+          "$RUNNER_TEMP/testy"
+      - name: Projekt Xcode
+        run: |
           curl -sfL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip
           echo "a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
-          if [ ${{ matrix.wersja }} = bezIkony ]; then echo '{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' > App/Assets.xcassets/AppIcon.appiconset/Contents.json; rm App/Assets.xcassets/AppIcon.appiconset/icon-dark.png; fi
-          if [ ${{ matrix.wersja }} = bezFlagi ]; then sed -i '' '/OTHER_SWIFT/d' project.yml; fi
+          xcodebuild -version
           "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
-          START=$(date +%s)
-          perl -e 'alarm 420; exec @ARGV' xcodebuild -project TrickyTimer.xcodeproj -scheme TrickyTimer -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > x.txt 2>&1
-          echo "WYNIK kod $? czas $(( $(date +%s) - START ))"
-          tail -12 x.txt | cut -c1-300 | sed 's/^/WYNIK   /'
-          grep -E "error" x.txt | head -5 | sed 's/^/WYNIK E /'
-          ps aux | sort -rnk3 | head -6 | cut -c1-250 | sed 's/^/WYNIK P /'
+      - name: Kompilacja bez podpisu
+        run: |
+          # Serwer GitHuba czasem się zawiesza, więc po 12 minutach budowanie rusza od nowa.
+          buduj() { perl -e 'alarm 720; exec @ARGV' xcodebuild -project TrickyTimer.xcodeproj -scheme TrickyTimer -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet "$@" build; }
+          CEL=(-configuration Release -sdk iphoneos -destination 'generic/platform=iOS')
+          buduj "${CEL[@]}" || { rm -rf build; buduj "${CEL[@]}"; }
+      - name: Utworzenie pliku IPA
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/TrickyTimer.app Payload/
+          zip -qry tricky-timer.ipa Payload
+          ls -l Payload/TrickyTimer.app tricky-timer.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipa
+          path: tricky-timer.ipa
+      - name: Publikacja w Releases
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view najnowsza >/dev/null 2>&1 || gh release create najnowsza \
+            --title "tricky timer - najnowsza wersja" --notes "Plik IPA bez podpisu. Zainstaluj go przez Sideloadly."
+          gh release edit najnowsza --title "tricky timer - najnowsza wersja"
+          # Pomoc w wersjach do 4.3 prowadzi do pliku o starej nazwie.
+          cp tricky-timer.ipa tiny-timer.ipa
+          gh release upload najnowsza tricky-timer.ipa tiny-timer.ipa --clobber
+          gh release delete-asset najnowsza TimerMasazysty.ipa --yes || true
+  proba:
+    name: Próbne uruchomienie w symulatorze
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Kompilacja i start
+        run: |
+          curl -sfL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip
+          echo "a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+          # Serwer GitHuba czasem się zawiesza, więc po 12 minutach budowanie rusza od nowa.
+          buduj() { perl -e 'alarm 720; exec @ARGV' xcodebuild -project TrickyTimer.xcodeproj -scheme TrickyTimer -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet "$@" build; }
+          CEL=(-sdk iphonesimulator -destination 'generic/platform=iOS Simulator')
+          buduj "${CEL[@]}" || { rm -rf build; buduj "${CEL[@]}"; }
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if 'iPhone' in x['name']][-1])")
+          xcrun simctl bootstatus "$ID" -b
+          xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/TrickyTimer.app
+          for EKRAN in start kuchnia stopery panel ustawienia stoperUstawienia opaska pomoc zegar zaawansowane pomiar przyciski diagnostyka testGestow; do
+            xcrun simctl launch "$ID" pl.strugo10.timermasazysty "-$EKRAN"
+            sleep 30
+            xcrun simctl io "$ID" screenshot "ekran-$EKRAN.png"
+            xcrun simctl spawn "$ID" launchctl list | grep timermasazysty
+            xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
+          done
+          # Jasne kolory.
+          xcrun simctl launch "$ID" pl.strugo10.timermasazysty -appearance light
+          sleep 20
+          xcrun simctl io "$ID" screenshot ekran-jasny.png
+          xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
+          # Trwające timery z zapisu, w różnych wyglądach.
+          for TIMER in 0-ring 1-hourglass 2-candle 5-disk 3-moon 4-sunset 6-tree 8-water; do
+            ZAPIS=$(python3 Tests/zapis-sesji.py "$TIMER")
+            xcrun simctl launch "$ID" pl.strugo10.timermasazysty $(echo "$ZAPIS")
+            sleep 20
+            xcrun simctl io "$ID" screenshot "ekran-trwa$TIMER.png"
+            xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
+          done
+          for EKRAN in start jasny kuchnia ustawienia przyciski panel trwa0-ring trwa1-hourglass trwa2-candle trwa5-disk trwa3-moon trwa4-sunset trwa6-tree trwa8-water; do
+            sips -Z 700 -s format jpeg -s formatOptions 45 "ekran-$EKRAN.png" --out "maly-$EKRAN.jpg" >/dev/null
+            echo "OBRAZ $EKRAN $(base64 -i "maly-$EKRAN.jpg" | tr -d '\n')"
+          done
+          swift Tests/tekst-na-ekranie.swift ekran-*.png || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ekran
+          path: ekran-*.png
