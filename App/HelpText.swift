@@ -130,6 +130,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             Ekran zostaje włączony przez całą sesję. Zużywa to więcej baterii.
             # Gesty telefonu
             Do każdej czynności można przypisać jeden ruch telefonu, bez palców albo z palcami na panelu. Na liście są tylko gesty, których nie używa nic innego. Całość widać na ekranie Gesty.
+            Jeśli czynność nie ma własnego gestu, ale działa na nią gest uniwersalny, zamiast Brak słychać Uniwersalny i nazwę gestu.
             """
         case .clock: """
             # Do czego służy zegar

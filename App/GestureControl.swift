@@ -129,6 +129,14 @@ final class GestureControl: ObservableObject {
 
     func gesture(for target: GestureTarget) -> String? { targets.first { $0.value == target }?.key }
 
+    /// Gest uniwersalny, który wykonuje tę samą czynność na tym timerze lub stoperze.
+    func universalGesture(for target: GestureTarget) -> String? {
+        switch target.item {
+        case .timer, .stopwatch: gesture(for: GestureTarget(item: .focused, action: target.action))
+        default: nil
+        }
+    }
+
     /// Tylko wolne gesty, żeby przeglądanie listy nie odebrało gestu innej czynności.
     func options(for target: GestureTarget) -> [String?] {
         // Panel służy do gestów z palcami, więc sam otwiera się bez nich.
@@ -305,13 +313,18 @@ struct GestureRows: View {
     let item: GestureTarget.Item
     var title = "Gesty telefonu"
 
+    private var hasUniversal: Bool {
+        item.actions.contains { control.universalGesture(for: GestureTarget(item: item, action: $0)) != nil }
+    }
+
     var body: some View {
         Section {
             ForEach(item.actions, id: \.self) { action in
-                let target = GestureTarget(item: item, action: action)
+                let target = GestureTarget(item: item, action: action), universal = control.universalGesture(for: target)
                 ChoiceRow(title: target.name, options: control.options(for: target),
                           selection: Binding(get: { control.gesture(for: target) }, set: { control.assign($0, to: target) })) {
-                    GestureControl.name($0)
+                    // Brak własnego gestu nie znaczy, że czynność nie ma żadnego.
+                    if $0 == nil, let universal { "Uniwersalny: \(GestureControl.name(universal))" } else { GestureControl.name($0) }
                 }
             }
         } header: {
@@ -320,7 +333,9 @@ struct GestureRows: View {
             switch item {
             case .focused: Text("Podaj czas mówi o wszystkim, co trwa: o timerze i stoperach. Pozostałe dotyczą stopera, jeśli ostatnio był na nim fokus, a jeśli nie, trwającego timera.")
             case .panel: Text("Na panelu wykonuje się gesty z jednym palcem lub kilkoma.")
-            default: Text("Na liście są tylko wolne gesty. Gesty z palcami wykonuje się na panelu palców, który otwiera: \(control.panelGesture).")
+            default:
+                Text((hasUniversal ? "Uniwersalny to gest z ekranu Gesty, wspólny dla timerów i stoperów. Działa też tutaj, a własny gest możesz do niego dodać. " : "")
+                     + "Na liście są tylko wolne gesty. Gesty z palcami wykonuje się na panelu palców, który otwiera: \(control.panelGesture).")
             }
         }
     }
