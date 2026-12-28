@@ -162,6 +162,13 @@ extension MotionSample {
 struct GestureMonitorView: View {
     @ObservedObject private var control = GestureControl.shared
     @ObservedObject private var background = GestureControl.shared.backgroundLog
+    @State private var confirmClear = false
+    @State private var speaker = Speaker()
+
+    private func remove(_ id: String, _ name: String) {
+        control.remove(id)
+        speaker.say("Usunięto: \(name)", after: 0.5)
+    }
 
     var body: some View {
         List {
@@ -170,16 +177,28 @@ struct GestureMonitorView: View {
                 NavigationLink("Wszystkie testy", value: Route.tests)
             }
             Section {
-                if control.list.isEmpty { Text("Brak. Gesty przypisuje się w ustawieniach timera, stopera, zegara i dyktowania.") }
+                if control.list.isEmpty { Text("Brak. Gesty przypisuje się niżej na tym ekranie albo w ustawieniach timera, stopera, zegara i dyktowania.") }
                 ForEach(control.list, id: \.id) { entry in
-                    VStack(alignment: .leading) {
-                        Text(entry.gesture).font(.headline)
-                        Text(entry.action).foregroundStyle(.secondary)
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(entry.gesture).font(.headline)
+                            Text(entry.action).foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAction(named: "Usuń") { remove(entry.id, entry.gesture) }
+                        Spacer()
+                        Button("Usuń", role: .destructive) { remove(entry.id, entry.gesture) }
+                            .buttonStyle(.borderless)
+                            .frame(minHeight: 44)
+                            .accessibilityLabel("Usuń: \(entry.gesture)")
                     }
-                    .accessibilityElement(children: .combine)
                 }
                 if !control.list.isEmpty {
-                    Button("Usuń wszystkie przypisania", role: .destructive) { control.clear() }
+                    Button("Usuń wszystkie przypisania", role: .destructive) { confirmClear = true }
+                        .confirmationDialog("Usunąć wszystkie przypisane gesty?", isPresented: $confirmClear, titleVisibility: .visible) {
+                            Button("Usuń wszystkie", role: .destructive) { control.clear() }
+                            Button("Wróć", role: .cancel) {}
+                        }
                 }
                 NavigationLink("Kiedy działają gesty: ustawienia aplikacji", value: Route.appSettings)
             } header: {
@@ -189,8 +208,14 @@ struct GestureMonitorView: View {
                 Text(control.scope.name)
                 if let last = background.lines.last { Text("Ostatnio: \(last.prefix(1).lowercased() + last.dropFirst())") }
             }
-            GestureRows(item: .focused, title: "Gesty uniwersalne")
+            GestureRows(item: .anyTimer, title: "Gesty wspólne dla timerów")
+            GestureRows(item: .anyStopwatch, title: "Gesty wspólne dla stoperów")
+            GestureRows(item: .focused, title: "Timery i stopery razem")
             GestureRows(item: .panel, title: "Panel palców")
+            GestureRows(item: .testPanel, title: "Panel dotykowy")
+            GestureRows(item: .phone, title: "Szukanie iPhone'a")
+            GestureRows(item: .music, title: "Muzyka")
+            MusicAccessRow()
             Section {
                 Button("Otwórz panel palców") { control.openPanel() }
                 Button("Próba liczby palców na panelu") {
@@ -203,6 +228,7 @@ struct GestureMonitorView: View {
             }
             if BandSettings.current.mode == .direct { BandButtonRows() }
         }
+        .defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("-gestyDol") ? .bottom : .top)
         .navigationTitle("Gesty")
         .navigationBarTitleDisplayMode(.inline)
         .contextHelp(.gestures)

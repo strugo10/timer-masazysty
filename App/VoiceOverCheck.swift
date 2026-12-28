@@ -14,30 +14,26 @@ enum VoiceOverCheck {
             report("\(pads.count == 1 ? "DOBRZE" : "ŹLE") panel dotyku do ustawienia fokusu: \(pads.count)")
         }
         // Trwający timer zatrzymuje się podwójnym stuknięciem. Ostatni wiersz porównuje się ze zrzutem ekranu.
-        if let running = elements().first(where: { $0.accessibilityValue?.hasPrefix("trwa") == true }) {
+        if let running = elements().first(where: { $0.accessibilityValue?.contains(", trwa") == true }) {
             report("biegnie: \(describe(running))")
             await touch(running)
             _ = running.accessibilityActivate()
-            report("\(running.accessibilityValue?.hasPrefix("wstrzymany") == true ? "DOBRZE" : "ŹLE") tuż po zatrzymaniu: \(describe(running))")
+            report("\(running.accessibilityValue?.contains(", wstrzymany") == true ? "DOBRZE" : "ŹLE") tuż po zatrzymaniu: \(describe(running))")
         }
         try? await Task.sleep(for: .seconds(1))
-        report("zatrzymany: \(elements().filter { $0.accessibilityValue?.hasPrefix("wstrzymany") == true }.map(describe).joined(separator: " "))")
+        report("zatrzymany: \(elements().filter { $0.accessibilityValue?.contains(", wstrzymany") == true }.map(describe).joined(separator: " "))")
         report("koniec")
     }
 
-    /// Ponowne dotknięcie elementu, na którym fokus już jest: wartość ma być nowa, a między dotknięciami stać.
+    /// Fokus stoi na elemencie, a czas biegnie: każde pytanie ma dostać nową wartość, także bez dotknięcia.
     private static func touch(_ element: UIView) async {
         LiveElement.ElementView.isTested = true
         element.accessibilityElementDidBecomeFocused()
-        func dotyk() -> String? {
-            _ = element.point(inside: CGPoint(x: 10, y: 10), with: nil)
-            return element.accessibilityLabel
-        }
-        let first = dotyk()
-        try? await Task.sleep(for: .seconds(4))
-        let waiting = element.accessibilityLabel, second = dotyk()
-        report("\(first == waiting && second != first ? "DOBRZE" : "ŹLE") ponowne dotknięcie: \(first ?? "") -> bez dotyku \(waiting ?? "") -> \(second ?? "")")
-        try? await Task.sleep(for: .seconds(2))
+        let first = element.accessibilityValue
+        _ = element.point(inside: CGPoint(x: 10, y: 10), with: nil)
+        try? await Task.sleep(for: .seconds(3))
+        let second = element.accessibilityValue
+        report("\(second != first ? "DOBRZE" : "ŹLE") ponowne dotknięcie: \(first ?? "") -> \(second ?? "")")
     }
 
     private static func adjust(_ element: UIView) async {

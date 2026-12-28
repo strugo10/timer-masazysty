@@ -89,13 +89,13 @@ jobs:
           xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
           grep -aq "DOBRZE ponowne" vo.txt && ! grep -aq "VO ŹLE" vo.txt || BLAD=1
           swift Tests/tekst-na-ekranie.swift ekran-zatrzymany.png | tee tekst.txt
-          CZAS=$(LC_ALL=C sed -n 's/^VO zatrzymany: \[\([0-9]*\) min \([0-9]*\) s\].*/\1 \2/p' vo.txt | awk '{printf "%d:%02d", $1, $2}')
+          CZAS=$(LC_ALL=C sed -n 's/^VO zatrzymany: \[[^]]*\] \[\([0-9]*\) min \([0-9]*\) s,.*/\1 \2/p' vo.txt | awk '{printf "%d:%02d", $1, $2}')
           echo "VoiceOver: $CZAS"
           test -n "$CZAS" && grep -q "$CZAS" tekst.txt || BLAD=1
           sprawdz -testPanelu -panelTestu
           grep -aq "DOBRZE panel" vo.txt || BLAD=1
           xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
-          for EKRAN in start gesty testy testPanelu diagnostyka testGestow pomiar przyciski ustawienia zegar opaska; do
+          for EKRAN in start gesty gestyDol testy testPanelu diagnostyka testGestow pomiar przyciski ustawienia zegar opaska; do
             xcrun simctl launch "$ID" pl.strugo10.timermasazysty "-$EKRAN"
             sleep 15
             xcrun simctl io "$ID" screenshot "ekran-$EKRAN.png"
@@ -119,7 +119,7 @@ jobs:
             xcrun simctl io "$ID" screenshot "ekran-trwa$TIMER.png"
             xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
           done
-          for EKRAN in start jasny gesty testy testPanelu panelTestu diagnostyka testGestow pomiar przyciski zatrzymany; do
+          for EKRAN in start jasny gesty gestyDol testy testPanelu panelTestu diagnostyka testGestow pomiar przyciski zatrzymany; do
             sips -Z 700 -s format jpeg -s formatOptions 45 "ekran-$EKRAN.png" --out "maly-$EKRAN.jpg" >/dev/null
             echo "OBRAZ $EKRAN $(base64 -i "maly-$EKRAN.jpg" | tr -d '\n')"
           done

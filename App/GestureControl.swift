@@ -5,26 +5,35 @@ import SwiftUI
 struct GestureTarget: Codable, Hashable {
     enum Item: Codable, Hashable {
         case timer(Int), stopwatch(Int), dictation, clock
-        /// Element, na którym ostatnio był fokus VoiceOvera, oraz panel do gestów z palcami.
-        case focused, panel
+        /// Wspólne dla wszystkich timerów i osobno dla wszystkich stoperów.
+        case anyTimer, anyStopwatch
+        /// Wszystko, co trwa. Nazwa została z czasu, gdy gesty uniwersalne były jedne dla timerów i stoperów.
+        case focused
+        /// Panel do gestów z palcami i panel testów.
+        case panel, testPanel
+        /// Muzyka w iPhonie i dźwięk, po którym da się go znaleźć.
+        case music, phone
         /// Opaska bzyczy i czeka na jedno z dwóch stuknięć.
         case bandQuestion
 
         var actions: [Action] {
             switch self {
-            case .timer: [.toggle, .stop, .tell]
-            case .stopwatch: [.toggle, .lap, .tell, .reset]
+            case .timer, .anyTimer: [.toggle, .stop, .tell]
+            case .stopwatch, .anyStopwatch: [.toggle, .lap, .tell, .reset]
             case .dictation: [.dictate]
             case .clock: [.tell, .toggle]
-            case .focused: [.toggle, .stop, .tell, .lap]
+            case .focused: [.tell]
             case .panel: [.toggle]
+            case .testPanel: [.toggle, .letters]
+            case .music: [.toggle, .next, .previous]
+            case .phone: [.ring]
             case .bandQuestion: [.ask]
             }
         }
     }
 
     enum Action: String, Codable {
-        case toggle, stop, tell, lap, reset, dictate, ask
+        case toggle, stop, tell, lap, reset, dictate, ask, next, previous, ring, letters
     }
 
     let item: Item
@@ -35,17 +44,33 @@ struct GestureTarget: Codable, Hashable {
         case (.clock, .toggle): "Włącz lub wyłącz zapowiedzi"
         case (.clock, _): "Podaj godzinę"
         case (.panel, _): "Otwórz lub zamknij panel palców"
-        case (.focused, .toggle): "Uruchom, wstrzymaj lub wznów"
-        case (.focused, .lap): "Międzyczas stopera"
-        case (.stopwatch, .toggle): "Uruchom lub zatrzymaj"
+        case (.testPanel, .letters): "Otwórz panel dotykowy do pisania liter"
+        case (.testPanel, _): "Otwórz panel dotykowy, dowolny gest"
+        case (.music, .toggle): "Odtwarzaj lub wstrzymaj muzykę"
+        case (.music, .next): "Następny utwór"
+        case (.music, .previous): "Poprzedni utwór"
+        case (.music, _): "Zapytaj na opasce o muzykę"
+        case (.focused, _): "Podaj czas wszystkiego, co trwa"
+        case (.stopwatch, .toggle), (.anyStopwatch, .toggle): "Uruchom lub zatrzymaj"
         case (_, .toggle): "Rozpocznij, wstrzymaj lub wznów"
         case (_, .stop): "Zatrzymaj bez potwierdzania"
-        case (.timer, .tell): "Podaj pozostały czas"
+        case (.timer, .tell), (.anyTimer, .tell): "Podaj pozostały czas"
         case (_, .tell): "Podaj czas"
         case (_, .lap): "Międzyczas"
         case (_, .reset): "Wyzeruj"
         case (_, .dictate): "Podyktuj timer"
         case (_, .ask): "Zapytaj na opasce"
+        case (_, .ring): "Zadzwoń na iPhonie, żeby go znaleźć"
+        case (_, .next), (_, .previous), (_, .letters): ""
+        }
+    }
+
+    /// Na wspólnej liście czynności trzeba powiedzieć, czego dotyczą.
+    var fullName: String {
+        switch item {
+        case .anyTimer: "Timer: \(name.prefix(1).lowercased() + name.dropFirst())"
+        case .anyStopwatch: "Stoper: \(name.prefix(1).lowercased() + name.dropFirst())"
+        default: name
         }
     }
 }
@@ -68,7 +93,7 @@ final class GestureControl: ObservableObject {
         }
     }
 
-    private static let key = "gestureTargets", scopeKey = "gestureScope", panelKey = "panelGestureSaved", manyKey = "manyFingers"
+    private static let key = "gestureTargets", scopeKey = "gestureScope", panelKey = "panelGestureSaved", splitKey = "gesturesSplit", manyKey = "manyFingers"
     private static let pause = 1.0
     /// Po tylu sekundach bez dotyku panel sam się zamyka.
     private static let panelTime = 60.0
@@ -122,6 +147,12 @@ final class GestureControl: ObservableObject {
     private init() {
         let defaults = UserDefaults.standard
         var saved = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([String: GestureTarget].self, from: $0) } ?? [:]
+        // Wersja 5.6 rozdzieliła gesty timerów i stoperów, a wszystkie dotychczasowe przypisania wyzerowano na życzenie.
+        if !defaults.bool(forKey: Self.splitKey) {
+            defaults.set(true, forKey: Self.splitKey)
+            saved = [:]
+            defaults.removeObject(forKey: Self.key)
+        }
         if !defaults.bool(forKey: Self.panelKey) {
             defaults.set(true, forKey: Self.panelKey)
             let back = Gesture(fingers: 0, motion: .tilt(.back)).id
@@ -150,7 +181,8 @@ final class GestureControl: ObservableObject {
     /// Gest uniwersalny, który wykonuje tę samą czynność na tym timerze lub stoperze.
     func universalGesture(for target: GestureTarget) -> String? {
         switch target.item {
-        case .timer, .stopwatch: gesture(for: GestureTarget(item: .focused, action: target.action))
+        case .timer: gesture(for: GestureTarget(item: .anyTimer, action: target.action))
+        case .stopwatch: gesture(for: GestureTarget(item: .anyStopwatch, action: target.action))
         default: nil
         }
     }
@@ -158,7 +190,7 @@ final class GestureControl: ObservableObject {
     /// Tylko wolne gesty, żeby przeglądanie listy nie odebrało gestu innej czynności.
     func options(for target: GestureTarget) -> [String?] {
         // Panel służy do gestów z palcami, więc sam otwiera się bez nich.
-        let known = Self.gestures.filter { (target.item != .panel || $0.fingers == 0) && ($0.fingers < 5 || manyFingers.contains($0.fingers) || targets[$0.id] == target) }
+        let known = Self.gestures.filter { (![.panel, .testPanel].contains(target.item) || $0.fingers == 0) && ($0.fingers < 5 || manyFingers.contains($0.fingers) || targets[$0.id] == target) }
         let free = known.map(\.id).filter { id in
             targets[id] == target || targets[id] == nil && !DisabledGestures.shared.ids.contains(id)
         }
@@ -171,8 +203,8 @@ final class GestureControl: ObservableObject {
         targets = new
     }
 
-    /// Gest otwierający panel zostaje.
-    func clear() { targets = targets.filter { $0.value.item == .panel } }
+    func remove(_ gesture: String) { targets[gesture] = nil }
+    func clear() { targets = [:] }
 
     static func name(_ id: String?) -> String {
         guard let gesture = id.flatMap(gesture) else { return "Brak" }
@@ -181,17 +213,17 @@ final class GestureControl: ObservableObject {
 
     var panelGesture: String { Self.name(gesture(for: GestureTarget(item: .panel, action: .toggle))) }
 
-    /// Przypisane gesty w stałej kolejności, bez otwierania panelu.
+    /// Przypisane gesty w stałej kolejności.
     var list: [(id: String, gesture: String, action: String)] {
         Self.gestures.compactMap { gesture in
-            guard let target = targets[gesture.id], target.item != .panel else { return nil }
+            guard let target = targets[gesture.id] else { return nil }
             return (gesture.id, Self.name(gesture.id), "\(title?(target.item) ?? ""): \(target.name)")
         }
     }
 
     /// W tle nie ma dotyku, więc liczą się tylko gesty bez palców.
     private var worksInBackground: Bool {
-        scope != .open && targets.contains { $0.value.item != .panel && Self.gesture($0.key)?.fingers == 0 }
+        scope != .open && targets.contains { ![.panel, .testPanel].contains($0.value.item) && Self.gesture($0.key)?.fingers == 0 }
     }
 
     // MARK: Panel palców
@@ -517,11 +549,16 @@ struct GestureRows: View {
             Text(title)
         } footer: {
             switch item {
-            case .focused: Text("Podaj czas mówi o wszystkim, co trwa: o timerze i stoperach. Pozostałe dotyczą stopera, jeśli ostatnio był na nim fokus, a jeśli nie, trwającego timera.")
+            case .anyTimer: Text("Dotyczą trwającego timera, a gdy żaden nie trwa, tego, na którym ostatnio był fokus. Nigdy nie ruszają stoperów.")
+            case .anyStopwatch: Text("Dotyczą stopera, na którym jest fokus, a bez niego ostatnio używanego. Nigdy nie ruszają timerów.")
+            case .focused: Text("Najpierw timer, potem każdy biegnący stoper.")
+            case .testPanel: Text("Panel dotykowy na razie tylko mówi, co rozpoznał: stuknięcia, przesunięcia i litery. Zamyka go przycisk Zamknij.")
+            case .phone: Text("Dzwoni przez 20 sekund. Ta sama czynność drugi raz kończy dzwonienie.")
+            case .music: Text("Steruje aplikacją Muzyka firmy Apple. Innymi odtwarzaczami iOS nie pozwala sterować z naszej aplikacji.")
             case .panel: Text("Na panelu wykonuje się gesty z jednym palcem lub kilkoma. Bez VoiceOvera zsuwanie i rozsuwanie dwóch palców działa też na zwykłych ekranach.")
             default:
-                Text((hasUniversal ? "Uniwersalny to gest z ekranu Gesty, wspólny dla timerów i stoperów. Działa też tutaj, a własny gest możesz do niego dodać. " : "")
-                     + "Na liście są tylko wolne gesty. Gesty z palcami wykonuje się na panelu palców, który otwiera: \(control.panelGesture).")
+                Text((hasUniversal ? "Uniwersalny to gest z ekranu Gesty, osobny dla timerów i osobny dla stoperów. Działa też tutaj, a własny gest możesz do niego dodać. " : "")
+                     + "Na liście są tylko wolne gesty. Gesty z palcami wykonuje się na panelu palców. Otwiera go \(control.panelGesture == "Brak" ? "pozycja Panel palców w Menu" : "gest: \(control.panelGesture)").")
             }
         }
     }

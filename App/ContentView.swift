@@ -19,7 +19,7 @@ struct ContentView: View {
         // Argumenty uruchomienia pozwalają zrobić zrzuty ekranów w symulatorze.
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.count > 1 else { return }
-        let routes: [String: Route] = ["-gesty": .gestures, "-diagnostyka": .diagnostics, "-testy": .tests, "-testGestow": .gestureTest, "-testPanelu": .padTest, "-opaska": .band, "-zaawansowane": .advanced,
+        let routes: [String: Route] = ["-gesty": .gestures, "-gestyDol": .gestures, "-diagnostyka": .diagnostics, "-testy": .tests, "-testGestow": .gestureTest, "-testPanelu": .padTest, "-opaska": .band, "-zaawansowane": .advanced,
                                        "-pomiar": .measure, "-przyciski": .bandInput, "-zegar": .clock, "-ustawienia": .timer(1), "-stoperUstawienia": .stopwatch(0),
                                        "-aplikacja": .appSettings]
         if let route = arguments.compactMap({ routes[$0] }).first { Navigator.shared.path = [route] }
@@ -225,13 +225,11 @@ struct TimerButton: View {
         return LiveElement(
             label: {
                 let preset = store.presets[index]
-                let shown = session.running?.index == index ? session.running?.preset ?? preset : preset
-                let running = session.running?.index == index ? session.running : nil
-                // Najpierw to, co widać na ekranie, czyli pozostały czas, a nie ustawiona długość.
-                let time = running.map { $0.spokenLeft(at: Date()) } ?? shown.spoken
-                return preset.name.map { "\($0), \(time)" } ?? time
+                // Biegnący czas jest w wartości, bo to ją VoiceOver odświeża najczęściej.
+                if session.running?.index == index { return preset.name ?? "Timer" }
+                return preset.name.map { "\($0), \(preset.spoken)" } ?? preset.spoken
             },
-            value: { session.running?.index == index ? session.running?.status ?? "" : "" },
+            value: { session.running?.index == index ? session.running?.status(at: Date()) ?? "" : "" },
             hint: running.map { "Stuknij dwukrotnie, aby \($0.isPaused ? "wznowić" : "wstrzymać")" } ?? "",
             isSelected: isSelected, actions: actions, activate: tap,
             onFocus: { commands.focused = .timer(index) }, timeState: running.map { "\($0.isPaused) \($0.preset.totalSeconds)" } ?? "",
@@ -395,8 +393,8 @@ extension RunningSession {
         return "\(left >= 3600 ? "\(left / 3600) godz. " : "")\(left / 60 % 60) min \(left % 60) s"
     }
 
-    /// Np. wstrzymany, timer na 15 minut.
-    var status: String { "\(isPaused ? "wstrzymany" : "trwa")\(rate > 1 ? ", \(speedText(rate).lowercased())" : ""), timer na \(preset.spoken)" }
+    /// Np. 14 min 15 s, wstrzymany, ustawiony na 15 minut.
+    func status(at date: Date) -> String { "\(spokenLeft(at: date)), \(isPaused ? "wstrzymany" : "trwa")\(rate > 1 ? ", \(speedText(rate).lowercased())" : ""), ustawiony na \(preset.spoken)" }
 
     /// Chwila, od której liczone co sekundę odświeżenia ekranu wypadają tuż po zmianie pozostałego czasu.
     var tickStart: Date? {

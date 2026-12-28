@@ -36,12 +36,17 @@ enum GestureLog {
     /// Zwykle jedno zgłoszenie z całym logiem. Dopiero gdy spakowany log nie mieści się w adresie,
     /// dzieli go na możliwie mało równych części.
     static func issueURLs(header: String, lines: [String], title: String = "Log testu gestów") -> [URL] {
+        issueURLs(header: header, lines: lines, topics: lines.map { _ in title }) { $0.first ?? title }
+    }
+
+    /// Każda część dostaje nazwę z tematów swoich wierszy.
+    static func issueURLs(header: String, lines: [String], topics: [String], title: ([String]) -> String) -> [URL] {
         guard !lines.isEmpty else { return [] }
         for count in 1...lines.count {
             let size = (lines.count + count - 1) / count
             let parts = stride(from: 0, to: lines.count, by: size).map { Array(lines[$0..<min($0 + size, lines.count)]) }
             let addresses = parts.enumerated().map { index, part in
-                address(header: header, lines: part, title: title + (parts.count == 1 ? "" : ", część \(index + 1) z \(parts.count)"))
+                address(header: header, lines: part, title: title(Array(topics[(index * size)..<(index * size + part.count)])) + (parts.count == 1 ? "" : ", część \(index + 1) z \(parts.count)"))
             }
             if addresses.allSatisfy({ $0.count <= maxURLLength }) { return addresses.compactMap { URL(string: $0) } }
         }
