@@ -87,71 +87,50 @@ struct LiveElement: UIViewRepresentable {
         var magicTap: (() -> Void)?
         weak var commands: Commands?
 
-        /// To, co element mówi VoiceOverowi.
-        private struct Reading: Equatable { let label: String?, value: String? }
-
         /// Próba w symulatorze, w którym nie ma VoiceOvera.
         static var isTested = false
-        /// Czy VoiceOver przy dotknięciu pyta aplikację, co jest pod palcem. Wiadomo to po pierwszym takim pytaniu.
-        private static var seesTouches = false
-        /// Biegnący czas podany przy ostatnim dotknięciu. Bez tego VoiceOver mógłby mówić o każdej sekundzie.
-        private var frozen: Reading?
-        private var frozenAt = 0.0, lastTouch = 0.0
+        private var lastTouch = 0.0, lastRead = 0.0
         private var hasVoiceOver = false, isTime = false
         private var state: String?
-        /// Ile razy VoiceOver zapytał o wartość.
-        private var reads = 0
         private var refresh: Task<Void, Never>?
 
         private var isVoiceOver: Bool { UIAccessibility.isVoiceOverRunning || Self.isTested }
         private var now: Double { ProcessInfo.processInfo.systemUptime }
-        private var live: Reading { Reading(label: label(), value: adjusted ?? value()) }
 
-        private var reading: Reading {
-            guard isTime, hasVoiceOver else { return live }
-            // Gdy nie wiadomo o dotknięciach, wartość sama się odświeża.
-            if let frozen, Self.seesTouches || now - frozenAt < 3 { return frozen }
-            return freeze()
-        }
-
-        @discardableResult
-        private func freeze() -> Reading {
-            let new = live
-            frozen = new
-            frozenAt = now
-            return new
+        /// Zawsze bieżąca wartość. Zapamiętywanie jej między dotknięciami sprawiało, że VoiceOver czytał stary czas.
+        private func read(_ text: String, _ what: String) -> String {
+            lastRead = now
+            if isTime, hasVoiceOver { VoiceOverLog.add("\(what): \(text)") }
+            return text
         }
 
         /// Start, zatrzymanie albo inna nagła zmiana, także wywołana gestem.
         func changed(to new: String?) {
             isTime = new != nil
-            let isSame = state == new
+            let isSame = state == new, isFirst = state == nil
             state = new
-            guard isTime, !isSame, isVoiceOver else { return }
-            freeze()
-            // Komunikat o zmianie ma najpierw wybrzmieć.
-            if hasVoiceOver, !Self.seesTouches { readAgain(after: 4) }
+            guard isTime, !isSame, !isFirst, isVoiceOver, hasVoiceOver else { return }
+            // Od razu, żeby komunikat o zmianie, który przychodzi chwilę później, zabrzmiał w całości.
+            readAgain("zmiana")
         }
 
-        /// VoiceOver przy ponownym dotknięciu tego samego elementu potrafi powtórzyć zapamiętaną wartość.
-        /// Jeśli po dotknięciu nie zapyta o nową, trzeba mu kazać przeczytać element od nowa.
+        /// VoiceOver pamięta tekst elementu, na którym już stoi. To każe mu pobrać go od nowa.
+        private func readAgain(_ reason: String) {
+            VoiceOverLog.add("odśwież, \(reason)")
+            UIAccessibility.post(notification: .layoutChanged, argument: self)
+        }
+
+        /// Ponowne dotknięcie tego samego elementu. Jeśli VoiceOver nie pytał ostatnio o czas, mówi stary.
         private func touched() {
             let time = now, isNew = time - lastTouch > 0.7
             lastTouch = time
-            guard isNew else { return }
-            Self.seesTouches = true
-            freeze()
-            if hasVoiceOver { readAgain(after: 0.35) }
-        }
-
-        private func readAgain(after delay: Double) {
-            let before = reads
+            guard isNew, isTime, hasVoiceOver else { return }
+            VoiceOverLog.add("dotyk")
             refresh?.cancel()
             refresh = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(delay))
-                guard !Task.isCancelled, let self, self.hasVoiceOver, self.window != nil, self.reads == before else { return }
-                self.freeze()
-                UIAccessibility.post(notification: .layoutChanged, argument: self)
+                try? await Task.sleep(for: .seconds(0.35))
+                guard !Task.isCancelled, let self, self.hasVoiceOver, self.window != nil, self.now - self.lastRead > 1.2 else { return }
+                self.readAgain("dotyk")
             }
         }
 
@@ -188,7 +167,6 @@ struct LiveElement: UIViewRepresentable {
                 UIAccessibilityCustomAction(name: title) { [weak self] _ in
                     guard let action = self?.actions.first(where: { $0.title == title }) else { return false }
                     action.run()
-                    self?.frozen = nil
                     return true
                 }
             }
@@ -214,15 +192,13 @@ struct LiveElement: UIViewRepresentable {
 
         override var accessibilityLabel: String? {
             get {
-                reads += 1
-                return reading.label
+                read(label(), "nazwa")
             }
             set {}
         }
         override var accessibilityValue: String? {
             get {
-                reads += 1
-                return reading.value
+                read(adjusted ?? value(), "wartość")
             }
             set {}
         }
@@ -242,20 +218,18 @@ struct LiveElement: UIViewRepresentable {
         override func accessibilityActivate() -> Bool {
             refresh?.cancel()
             activate()
-            // VoiceOver czyta element zaraz po stuknięciu, zanim odświeży się ekran.
-            frozen = nil
             return true
         }
 
         override func accessibilityElementDidBecomeFocused() {
             hasVoiceOver = true
-            freeze()
+            if isTime { VoiceOverLog.add("fokus") }
             onFocus()
         }
 
         override func accessibilityElementDidLoseFocus() {
             hasVoiceOver = false
-            frozen = nil
+            if isTime { VoiceOverLog.add("koniec fokusu") }
             refresh?.cancel()
         }
 
@@ -314,4 +288,21 @@ extension View {
     func magicTap(_ action: @escaping () -> Void) -> some View {
         accessibilityAction(.magicTap, action).environment(\.screenMagicTap, action)
     }
+}
+
+/// Ostatnie pytania VoiceOvera o elementy z czasem. Trafiają do raportu, bo symulator nie ma VoiceOvera.
+@MainActor
+enum VoiceOverLog {
+    private(set) static var lines: [String] = []
+    private static var last = ""
+
+    static func add(_ text: String) {
+        // Kilka takich samych pytań pod rząd niczego nie wnosi.
+        guard text != last else { return }
+        last = text
+        lines.append(String(format: "%.1f ", ProcessInfo.processInfo.systemUptime.truncatingRemainder(dividingBy: 10_000)) + text)
+        if lines.count > 160 { lines.removeFirst(lines.count - 160) }
+    }
+
+    static func clear() { lines = [] }
 }

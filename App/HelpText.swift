@@ -134,7 +134,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             Ekran zostaje włączony przez całą sesję. Zużywa to więcej baterii.
             # Gesty telefonu
             Do każdej czynności można przypisać jeden ruch telefonu, bez palców albo z palcami na panelu. Na liście są tylko gesty, których nie używa nic innego. Całość widać na ekranie Gesty.
-            Jeśli czynność nie ma własnego gestu, ale działa na nią gest uniwersalny, zamiast Brak słychać Uniwersalny i nazwę gestu.
+            Jeśli czynność nie ma własnego gestu, ale działa na nią gest uniwersalny, zamiast Brak słychać Uniwersalny i nazwę gestu. Gesty uniwersalne są osobne dla timerów i osobne dla stoperów.
             """
         case .clock: """
             # Do czego służy zegar
@@ -302,9 +302,11 @@ enum HelpPage: String, CaseIterable, Identifiable {
             Wybiera się je na ekranach Opaska i Gesty, machnięciem w górę lub w dół.
             - Machanie ręką, zdjęcie i założenie opaski uruchamiają wybraną czynność.
             - Zapytaj na opasce: opaska bzyczy przez 12 sekund, a Ty stukasz w dół albo w górę jej ekranu. Każde stuknięcie ma swoją czynność.
-            - Na początku machanie zadaje pytanie. Stuknięcie w dole wstrzymuje lub wznawia, a w górze podaje czas.
+            - Na początku machanie zadaje pytanie. Stuknięcie w dole wstrzymuje lub wznawia timer, a w górze podaje czas.
+            - Zapytaj na opasce o muzykę: stuknięcie w dole odtwarza lub wstrzymuje, a w górze włącza następny utwór.
+            - Szukanie telefonu: na początku iPhone dzwoni przez 20 sekund. Drugie użycie kończy dzwonienie.
             - Podczas zwykłego sygnału timera stuknięcie kończy bzyczenie. Możesz dodać mu jeszcze jedną czynność.
-            - Przyciski muzyki sterują wtedy timerem, a nie muzyką.
+            - Przyciski muzyki sterują na początku aplikacją Muzyka firmy Apple. Możesz im przypisać inne czynności, na przykład timera.
             # Machanie ręką
             Opaska liczy machnięcia jak kroki. Dlatego początek marszu też działa jak machanie, a pojedyncze machnięcie nie wystarczy.
             - Zwykle machanie działa tylko wtedy, gdy trwa timer lub stoper. Odczyt przez cały czas szybciej zużywa baterię opaski.
@@ -373,16 +375,25 @@ enum HelpPage: String, CaseIterable, Identifiable {
             Gesty przypisuje się w ustawieniach timera, stopera, zegara i dyktowania. Tu jest ich lista.
             # Kiedy działają gesty bez palców
             Wybiera się to w ustawieniach aplikacji. Dyktowanie i gesty z palcami zawsze wymagają otwartej aplikacji.
-            # Gesty uniwersalne
-            Jeden gest dla wszystkich timerów i stoperów.
-            - Podaj czas mówi o wszystkim, co trwa: najpierw o timerze, potem o każdym biegnącym stoperze.
-            - Pozostałe gesty dotyczą stopera, jeśli to na nim był ostatnio fokus VoiceOvera, także po zablokowaniu.
-            - W innym wypadku dotyczą trwającego timera, a gdy żaden nie trwa, wskazanego timera albo biegnącego stopera.
+            # Usuwanie gestu
+            Przy każdym przypisanym geście jest przycisk Usuń. Z VoiceOverem możesz też stanąć na nazwie gestu i wybrać czynność Usuń. Osobny przycisk na końcu listy usuwa wszystkie.
+            # Gesty wspólne dla timerów
+            Działają na trwający timer, a gdy żaden nie trwa, na ten, na którym ostatnio był fokus. Stoperów nie ruszają.
+            # Gesty wspólne dla stoperów
+            Działają na stoper, na którym jest fokus, a bez niego na ostatnio używany. Timerów nie ruszają.
+            # Timery i stopery razem
+            Jedna czynność: podaje czas trwającego timera i każdego biegnącego stopera.
+            # Panel dotykowy
+            To panel testów. Można go otworzyć własnym gestem, do sprawdzania gestów albo do pisania liter. Na razie tylko mówi, co rozpoznał, a czynności wykonuje panel palców. Zamyka go przycisk Zamknij w lewym górnym rogu.
+            # Szukanie iPhone'a
+            iPhone dzwoni przez 20 sekund, także w trybie cichym. Ta sama czynność drugi raz albo otwarcie aplikacji kończy dzwonienie.
+            # Muzyka
+            Steruje aplikacją Muzyka firmy Apple. Za pierwszym razem stuknij Pozwól na sterowanie muzyką. Innymi odtwarzaczami, na przykład Spotify, iOS nie pozwala sterować z naszej aplikacji.
             # Panel palców
             Gesty z jednym palcem lub kilkoma wykonuje się na panelu, bo resztę ekranu obsługuje VoiceOver.
-            - Odchyl telefon w tył i wróć do pionu. Panel otworzy się nad każdym ekranem aplikacji. Wyjątkiem są ekrany testów.
+            - Otwórz go wybranym gestem albo pozycją Panel palców w Menu. Panel otworzy się nad każdym ekranem aplikacji. Wyjątkiem są ekrany testów.
             - Połóż palce i wykonaj gest. Dźwięk mówi, ile palców widzi aplikacja.
-            - Panel zostaje otwarty do następnych gestów. Zamyka go potarcie dwoma palcami, przycisk Zamknij, ten sam ruch w tył albo minuta bez dotyku.
+            - Panel zostaje otwarty do następnych gestów. Zamyka go potarcie dwoma palcami, przycisk Zamknij, ten sam gest albo minuta bez dotyku.
             # Zsuwanie i rozsuwanie palców
             - Przyłóż palce, chwilę odczekaj i zsuń je razem albo rozsuń. Jeden gest na jedno przyłożenie.
             - Z VoiceOverem te gesty działają tylko na panelu, bo poza nim dotyk należy do VoiceOvera.

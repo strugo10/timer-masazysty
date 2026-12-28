@@ -234,6 +234,8 @@ for count in [1, 100, 600] {
     if count == 100 { check(urls.count == 1, "100 prób w jednym zgłoszeniu") }
 }
 check(GestureLog.issueURLs(header: "", lines: []).isEmpty, "pusty log")
+let named = GestureLog.issueURLs(header: "", lines: ["a", "b"], topics: ["Panel", "Zegar"]) { $0.joined(separator: "+") }
+check(named.count == 1 && named[0].absoluteString.contains("title=Panel%2BZegar&"), "nazwa zgłoszenia z tematów")
 print("PAKIET " + GestureLog.packed([line, stabLine]))
 
 // Timery, sygnały i dźwięki.

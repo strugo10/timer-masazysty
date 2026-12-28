@@ -40,6 +40,8 @@ Z darmowym Apple ID podpis trzeba odnawiać co 7 dni. Jak robić to na samym iPh
 
 Pozycja „Gesty” w menu. Działa niezależnie od timera.
 
+- Gesty wspólne są osobne dla timerów i dla stoperów, więc można używać obu naraz.
+- Opaska i gesty mogą zadzwonić na iPhonie, żeby go znaleźć, i sterować aplikacją Muzyka (`App/PhoneControl.swift`).
 - Mimowolne gesty: diagnostyka przez wiele godzin liczy gesty, które wywołują się same, i układa z nich raport. Każdy gest można wyłączyć.
 - Zsuwanie i rozsuwanie 2-5 palców na panelu, a bez VoiceOvera dwoma palcami w całej aplikacji. Rozpoznawanie jest w `App/PinchTracker.swift`.
 

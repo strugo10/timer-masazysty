@@ -288,7 +288,10 @@ final class BandLink: NSObject, ObservableObject {
         // Dotknięcie kończy cały sygnał, także jego dalsze części.
         case .reject, .ignore: silence()
         case .findPhone: request(.endFindPhone)
-        case .musicOpened: if onEvent != nil || BandControl.shared.usesMusic { request(.music(isPlaying: true)) }
+        case .musicOpened: if onEvent != nil || BandControl.shared.usesMusic {
+            let music = MusicControl.shared
+            request(onEvent == nil ? .music(isPlaying: music.isPlaying, track: music.track ?? "Muzyka") : .music(isPlaying: true))
+        }
         default: break
         }
         if let onEvent { onEvent(event) } else { BandControl.shared.handle(event) }

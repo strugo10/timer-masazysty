@@ -4,6 +4,9 @@ import SwiftUI
 /// Test panelu dotykowego: ruchy telefonu z palcami na ekranie, zsuwanie, gesty TalkBacka i pisanie liter.
 @MainActor
 final class PadTest: ObservableObject {
+    /// Jeden na całą aplikację, bo panel otwiera się też gestem.
+    static let shared = PadTest()
+
     /// Co jest ćwiczone na panelu.
     enum Item: Hashable, Identifiable {
         case anyGesture, motion(Gesture), touch(TouchGesture)
@@ -99,7 +102,13 @@ final class PadTest: ObservableObject {
     /// Tyle sekund po oderwaniu palca kończy literę, żeby zdążyć z następną kreską.
     private static let letterPause = 1.0
 
-    init() { for line in lines { count(line) } }
+    private init() { for line in lines { count(line) } }
+
+    func clear() {
+        lines = []
+        counts = [:]
+        UserDefaults.standard.removeObject(forKey: Self.linesKey)
+    }
 
     var attempts: Int { lines.count }
 
@@ -108,6 +117,7 @@ final class PadTest: ObservableObject {
     // MARK: Panel
 
     func open(_ new: Item) {
+        GestureControl.shared.closePanel()
         guard window.show(PadTestPanel(test: self)) else { return }
         // Zwykłe gesty milczą tylko przy otwartym panelu, a nie na samej liście.
         GestureMonitor.shared.suspend(.padTest)
@@ -391,7 +401,7 @@ final class PadTest: ObservableObject {
 /// Lista gestów i liter do sprawdzenia. Wybrana pozycja otwiera panel na cały ekran.
 struct PadTestView: View {
     @EnvironmentObject private var phone: GestureTest
-    @StateObject private var test = PadTest()
+    @ObservedObject private var test = PadTest.shared
 
     var body: some View {
         List {

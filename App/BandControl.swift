@@ -17,7 +17,7 @@ final class BandControl: ObservableObject {
         }
     }
 
-    private static let key = "bandButtons", answersKey = "bandAnswers", scopeKey = "waveScope", stepsKey = "waveSteps"
+    private static let key = "bandButtons", answersKey = "bandAnswers", scopeKey = "waveScope", stepsKey = "waveSteps", splitKey = "bandSplit"
     private static let pause = 1.0
     /// Tyle sekund opaska bzyczy, czekając na odpowiedź.
     private static let askTime = 12.0
@@ -25,14 +25,19 @@ final class BandControl: ObservableObject {
 
     /// Na opasce wybiera się czynność, a nie konkretny timer, bo ekran jest mały.
     private static let basic: [GestureTarget?] = [
-        nil, GestureTarget(item: .focused, action: .toggle), GestureTarget(item: .focused, action: .stop),
-        GestureTarget(item: .focused, action: .tell), GestureTarget(item: .focused, action: .lap),
-        GestureTarget(item: .clock, action: .tell), GestureTarget(item: .dictation, action: .dictate)
+        nil, GestureTarget(item: .anyTimer, action: .toggle), GestureTarget(item: .anyTimer, action: .stop),
+        GestureTarget(item: .anyTimer, action: .tell),
+        GestureTarget(item: .anyStopwatch, action: .toggle), GestureTarget(item: .anyStopwatch, action: .lap),
+        GestureTarget(item: .anyStopwatch, action: .tell), GestureTarget(item: .anyStopwatch, action: .reset),
+        GestureTarget(item: .focused, action: .tell),
+        GestureTarget(item: .clock, action: .tell), GestureTarget(item: .dictation, action: .dictate),
+        GestureTarget(item: .phone, action: .ring), GestureTarget(item: .music, action: .toggle),
+        GestureTarget(item: .music, action: .next), GestureTarget(item: .music, action: .previous)
     ]
 
     /// Pytania nie da się zadać podczas innego bzyczenia.
     static func options(for button: BandButton) -> [GestureTarget?] {
-        (BandButton.signal + BandButton.answers).contains(button) ? basic : basic + [ask]
+        (BandButton.signal + BandButton.answers).contains(button) ? basic : basic + [ask, GestureTarget(item: .music, action: .ask)]
     }
 
     @Published private(set) var targets: [String: GestureTarget] {
@@ -62,6 +67,7 @@ final class BandControl: ObservableObject {
     private var worn: Bool?
     private var isCounting = false
     private var question: Task<Void, Never>?
+    private var asksAboutMusic = false
 
     private init() {
         let defaults = UserDefaults.standard
@@ -71,16 +77,30 @@ final class BandControl: ObservableObject {
         let isNew = !defaults.bool(forKey: Self.answersKey)
         if isNew {
             saved[BandButton.wave.rawValue] = Self.ask
-            saved[BandButton.answerReject.rawValue] = GestureTarget(item: .focused, action: .toggle)
+            saved[BandButton.answerReject.rawValue] = GestureTarget(item: .anyTimer, action: .toggle)
             saved[BandButton.answerIgnore.rawValue] = GestureTarget(item: .focused, action: .tell)
             defaults.set(true, forKey: Self.answersKey)
+        }
+        // Wersja 5.6 rozdzieliła timery i stopery, a szukanie telefonu i przyciski muzyki dostały swoje czynności.
+        let isMixed = !defaults.bool(forKey: Self.splitKey)
+        if isMixed {
+            defaults.set(true, forKey: Self.splitKey)
+            for (button, target) in saved where target.item == .focused && target.action != .tell {
+                saved[button] = GestureTarget(item: target.action == .lap ? .anyStopwatch : .anyTimer, action: target.action)
+            }
+            if saved[BandButton.findPhone.rawValue] == GestureTarget(item: .focused, action: .tell) {
+                saved[BandButton.findPhone.rawValue] = GestureTarget(item: .phone, action: .ring)
+            }
+            for (button, action) in [(BandButton.play, GestureTarget.Action.toggle), (.next, .next), (.previous, .previous)] where saved[button.rawValue] == nil {
+                saved[button.rawValue] = GestureTarget(item: .music, action: action)
+            }
         }
         targets = saved
         waveScope = defaults.string(forKey: Self.scopeKey).flatMap { WaveScope(rawValue: $0) } ?? .timing
         let steps = defaults.object(forKey: Self.stepsKey) as? Int ?? 10
         waveSteps = steps
         waves = WaveTracker(needed: steps)
-        if isNew { save() }
+        if isNew || isMixed { save() }
     }
 
     private func save() {
@@ -110,27 +130,38 @@ final class BandControl: ObservableObject {
             worn = button == .putOn
         }
         if question != nil, button == .reject || button == .ignore {
+            let isMusic = asksAboutMusic
             endQuestion()
+            if isMusic {
+                return perform(GestureTarget(item: .music, action: button == .reject ? .toggle : .next))
+            }
             button = button == .reject ? .answerReject : .answerIgnore
         }
         return perform(button)
     }
 
     private func perform(_ button: BandButton) -> String? {
-        guard let target = targets[button.rawValue], !KeepAlive.recording, Date().timeIntervalSince(lastDone) > Self.pause else { return nil }
+        targets[button.rawValue].flatMap { perform($0) }
+    }
+
+    private func perform(_ target: GestureTarget) -> String? {
+        guard !KeepAlive.recording, Date().timeIntervalSince(lastDone) > Self.pause else { return nil }
         lastDone = Date()
         sounds.play("etap2")
         GestureControl.shared.perform?(target)
-        return target.name
+        return target.fullName
     }
 
     // MARK: Pytanie
 
     /// Opaska bzyczy jak przy połączeniu, a stuknięcie w dół lub w górę ekranu wybiera czynność.
-    func askOnBand() {
+    /// Pytanie o muzykę ma stałe odpowiedzi, więc zastępuje panel odtwarzacza bez szukania go w menu opaski.
+    func askOnBand(aboutMusic: Bool = false) {
         let link = BandLink.shared
         guard question == nil, link.state == .ready, !link.isPlaying else { return }
-        let low = targets[BandButton.answerReject.rawValue]?.name ?? "nic", high = targets[BandButton.answerIgnore.rawValue]?.name ?? "nic"
+        asksAboutMusic = aboutMusic
+        let low = aboutMusic ? "odtwarzaj lub wstrzymaj" : targets[BandButton.answerReject.rawValue]?.fullName ?? "nic"
+        let high = aboutMusic ? "następny utwór" : targets[BandButton.answerIgnore.rawValue]?.fullName ?? "nic"
         question = Task { [weak self] in
             _ = await link.beginCall("Dół: \(low). Góra: \(high)")
             try? await Task.sleep(for: .seconds(Self.askTime))
@@ -190,7 +221,7 @@ struct BandButtonRows: View {
         } header: {
             Text("Opaska: odpowiedź na pytanie")
         } footer: {
-            Text("Czynność Zapytaj na opasce włącza bzyczenie na 12 sekund. W tym czasie stuknij w dół albo w górę jej ekranu.")
+            Text("Czynność Zapytaj na opasce włącza bzyczenie na 12 sekund. W tym czasie stuknij w dół albo w górę jej ekranu. Zapytaj na opasce o muzykę działa tak samo, ale dół zawsze odtwarza lub wstrzymuje, a góra przechodzi do następnego utworu.")
         }
         Section {
             rows(BandButton.signal)
@@ -203,12 +234,14 @@ struct BandButtonRows: View {
             rows(BandButton.others)
         } header: {
             Text("Opaska: pozostałe przyciski")
+        } footer: {
+            Text("Szukanie telefonu i ekran muzyki są w menu opaski.")
         }
     }
 
     private func rows(_ buttons: [BandButton]) -> some View {
         ForEach(buttons, id: \.self) { button in
-            ChoiceRow(title: button.name, options: BandControl.options(for: button), selection: control.binding(button)) { $0?.name ?? "Brak" }
+            ChoiceRow(title: button.name, options: BandControl.options(for: button), selection: control.binding(button)) { $0?.fullName ?? "Brak" }
         }
     }
 }
