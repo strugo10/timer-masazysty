@@ -188,7 +188,8 @@ enum HelpPage: String, CaseIterable, Identifiable {
             # Kiedy działają gesty bez palców
             - Tylko przy otwartej aplikacji: najmniejsze zużycie baterii.
             - Także po zablokowaniu: działają, jeśli w chwili zablokowania tricky timer był na wierzchu. Po przejściu do innej aplikacji wyłączają się po kilkunastu sekundach. Wymaga kodu blokady iPhone'a.
-            - Zawsze: działają także w innych aplikacjach.
+            - Zawsze: działają także w innych aplikacjach i na zablokowanym ekranie.
+            Na ekranie Gesty, w części Gesty poza aplikacją, jest napisane, czy ostatnio działały cały czas, a jeśli nie, po jakim czasie i dlaczego przestały.
             Dyktowanie i gesty z palcami zawsze wymagają otwartej aplikacji. Nie zamykaj jej w przełączniku aplikacji.
             # Wysyłanie bez zatwierdzania
             Nie jest konieczne. Wymaga jednorazowego tokenu GitHuba, który pozwala aplikacji dodawać raporty.
@@ -418,7 +419,8 @@ enum HelpPage: String, CaseIterable, Identifiable {
             # Jak zacząć
             - Wybierz pozycję z listy i stuknij dwukrotnie. Otworzy się panel na cały ekran, a aplikacja powie, co zrobić.
             - Na samej górze panelu są przyciski Zamknij i Następny. Cała reszta ekranu to panel, na którym dotyk trafia prosto do aplikacji.
-            - Wykonaj gest. Usłyszysz Dobrze albo Wyszło i nazwę tego, co aplikacja odczytała.
+            - Fokus od razu jest na panelu, więc możesz od razu wykonać gest. Usłyszysz Dobrze i liczbę palców albo Wyszło i nazwę tego, co aplikacja odczytała.
+            - Gdy przytrzymasz palce przez pół sekundy, aplikacja powie, ile ich widzi.
             - Możesz powtarzać ten sam gest albo wybrać Następny, żeby przejść całą listę po kolei.
             # Zamykanie panelu
             Przycisk Zamknij jest w lewym górnym rogu. Poza pisaniem liter panel zamyka też potarcie dwoma palcami.

@@ -118,7 +118,7 @@ final class BandMeasure: ObservableObject {
         log("--- \(kind.rawValue)")
         link.listener = { [weak self] in self?.log("  \($0)") }
         ScreenAwake.set(.measure, true)
-        GestureMonitor.shared.suspend()
+        GestureMonitor.shared.suspend(.measure)
         task = Task {
             var message: String, end = End.good
             do {
@@ -192,7 +192,7 @@ final class BandMeasure: ObservableObject {
         recorder.stop()
         KeepAlive.recording = false
         KeepAlive.restoreAudio()
-        GestureMonitor.shared.unsuspend()
+        GestureMonitor.shared.unsuspend(.measure)
         ScreenAwake.set(.measure, false)
         kind = nil
         status = message

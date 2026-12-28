@@ -36,7 +36,7 @@ final class GestureTest: ObservableObject {
         let defaults = UserDefaults.standard
         defaults.removeObject(forKey: "gestureLog")
         lines = defaults.stringArray(forKey: Self.linesKey) ?? []
-        worksInBackground = defaults.object(forKey: Self.backgroundKey) as? Bool ?? true
+        worksInBackground = defaults.object(forKey: Self.backgroundKey) as? Bool ?? false
         for line in lines { count(line) }
     }
 
@@ -71,7 +71,7 @@ final class GestureTest: ObservableObject {
         screenVisible = true
         ScreenAwake.set(.test, true)
         haptics.prepare()
-        GestureMonitor.shared.suspend()
+        GestureMonitor.shared.suspend(.phoneTest)
         if !isOn { start() }
     }
 
@@ -80,7 +80,7 @@ final class GestureTest: ObservableObject {
         ScreenAwake.set(.test, false)
         // Diagnostyka ma pierwszeństwo: nie może liczyć gestów razem z testem.
         if !worksInBackground || GestureMonitor.shared.isOn { stop() } else if isOn { say("Test gestów działa dalej.", after: 1) }
-        GestureMonitor.shared.unsuspend()
+        GestureMonitor.shared.unsuspend(.phoneTest)
     }
 
     func start() {
@@ -99,7 +99,14 @@ final class GestureTest: ObservableObject {
     }
 
     func enteredBackground() {
-        guard isOn, worksInBackground else { return }
+        guard isOn else { return }
+        guard worksInBackground else {
+            // Poza aplikacją mają działać zwykłe gesty. Test wróci razem z ekranem.
+            motion.stopDeviceMotionUpdates()
+            GestureMonitor.shared.unsuspend(.phoneTest)
+            KeepAlive.remove(.test)
+            return
+        }
         backgroundSince = Date()
         backgroundSamples = 0
         startMotion()
@@ -107,6 +114,7 @@ final class GestureTest: ObservableObject {
 
     func becameActive() {
         guard isOn else { return }
+        if screenVisible { GestureMonitor.shared.suspend(.phoneTest) }
         if let since = backgroundSince {
             append(GestureLog.backgroundLine(seconds: Date().timeIntervalSince(since), samples: backgroundSamples))
             backgroundSince = nil
@@ -117,7 +125,8 @@ final class GestureTest: ObservableObject {
     }
 
     private func updateKeepAlive() {
-        if isOn, worksInBackground { KeepAlive.add(.test) } else { KeepAlive.remove(.test) }
+        // Na widocznym ekranie też, bo w tle iOS nie pozwoliłby zacząć czuwania dla zwykłych gestów.
+        if isOn, worksInBackground || screenVisible { KeepAlive.add(.test) } else { KeepAlive.remove(.test) }
     }
 
     /// Uruchamia czujniki od nowa, bo przy przejściu do tła i z powrotem odczyty potrafią się urwać.

@@ -37,8 +37,9 @@ final class GestureMonitor: ObservableObject {
 
     @Published private(set) var isOn: Bool
     @Published private(set) var stats: GestureStats
-    /// Test gestów wstrzymuje diagnostykę, żeby celowe ruchy nie zaburzyły wyniku.
-    private var suspended = false
+    /// Testy wstrzymują diagnostykę i zwykłe gesty, żeby celowe ruchy niczego nie uruchamiały.
+    enum Suspension { case phoneTest, padTest, measure }
+    private var suspensions: Set<Suspension> = []
 
     private let motion = CMMotionManager()
     private var recognizer = GestureRecognizer()
@@ -77,8 +78,8 @@ final class GestureMonitor: ObservableObject {
         save()
     }
 
-    func suspend() {
-        suspended = true
+    func suspend(_ reason: Suspension) {
+        suspensions.insert(reason)
         GestureControl.shared.isSuspended = true
         guard isOn else { return }
         save()
@@ -86,15 +87,15 @@ final class GestureMonitor: ObservableObject {
         lastTimestamp = nil
     }
 
-    func unsuspend() {
-        suspended = false
+    func unsuspend(_ reason: Suspension) {
+        guard suspensions.remove(reason) != nil, suspensions.isEmpty else { return }
         GestureControl.shared.isSuspended = false
         restart()
     }
 
     /// Uruchamia czujniki od nowa: także po powrocie do aplikacji i przy przejściu do tła.
     func restart() {
-        guard isOn, !suspended, motion.isDeviceMotionAvailable else { return }
+        guard isOn, suspensions.isEmpty, motion.isDeviceMotionAvailable else { return }
         KeepAlive.add(.diagnostics)
         renewWatchdog()
         motion.stopDeviceMotionUpdates()
@@ -160,6 +161,7 @@ extension MotionSample {
 
 struct GestureMonitorView: View {
     @ObservedObject private var control = GestureControl.shared
+    @ObservedObject private var background = GestureControl.shared.backgroundLog
 
     var body: some View {
         List {
@@ -182,6 +184,10 @@ struct GestureMonitorView: View {
                 NavigationLink("Kiedy działają gesty: ustawienia aplikacji", value: Route.appSettings)
             } header: {
                 Text("Przypisane gesty")
+            }
+            Section("Gesty poza aplikacją") {
+                Text(control.scope.name)
+                if let last = background.lines.last { Text("Ostatnio: \(last.prefix(1).lowercased() + last.dropFirst())") }
             }
             GestureRows(item: .focused, title: "Gesty uniwersalne")
             GestureRows(item: .panel, title: "Panel palców")

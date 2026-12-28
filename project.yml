@@ -14,8 +14,8 @@ targets:
       properties:
         CFBundleDisplayName: tricky timer
         CFBundleName: tricky timer
-        CFBundleShortVersionString: "5.4"
-        CFBundleVersion: "35"
+        CFBundleShortVersionString: "5.5"
+        CFBundleVersion: "36"
         CFBundleLocalizations: [pl]
         UILaunchScreen: {UIColorName: Start}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

@@ -9,15 +9,35 @@ enum VoiceOverCheck {
         guard ProcessInfo.processInfo.arguments.contains("-sprawdzVO") else { return }
         try? await Task.sleep(for: .seconds(5))
         for element in elements() where element.accessibilityTraits.contains(.adjustable) { await adjust(element) }
+        if ProcessInfo.processInfo.arguments.contains("-panelTestu") {
+            let pads = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).compactMap { PanelWindow.pad(in: $0) }
+            report("\(pads.count == 1 ? "DOBRZE" : "ŹLE") panel dotyku do ustawienia fokusu: \(pads.count)")
+        }
         // Trwający timer zatrzymuje się podwójnym stuknięciem. Ostatni wiersz porównuje się ze zrzutem ekranu.
         if let running = elements().first(where: { $0.accessibilityValue?.hasPrefix("trwa") == true }) {
             report("biegnie: \(describe(running))")
+            await touch(running)
             _ = running.accessibilityActivate()
-            report("tuż po zatrzymaniu: \(describe(running))")
+            report("\(running.accessibilityValue?.hasPrefix("wstrzymany") == true ? "DOBRZE" : "ŹLE") tuż po zatrzymaniu: \(describe(running))")
         }
         try? await Task.sleep(for: .seconds(1))
         report("zatrzymany: \(elements().filter { $0.accessibilityValue?.hasPrefix("wstrzymany") == true }.map(describe).joined(separator: " "))")
         report("koniec")
+    }
+
+    /// Ponowne dotknięcie elementu, na którym fokus już jest: wartość ma być nowa, a między dotknięciami stać.
+    private static func touch(_ element: UIView) async {
+        LiveElement.ElementView.isTested = true
+        element.accessibilityElementDidBecomeFocused()
+        func dotyk() -> String? {
+            _ = element.point(inside: CGPoint(x: 10, y: 10), with: nil)
+            return element.accessibilityLabel
+        }
+        let first = dotyk()
+        try? await Task.sleep(for: .seconds(4))
+        let waiting = element.accessibilityLabel, second = dotyk()
+        report("\(first == waiting && second != first ? "DOBRZE" : "ŹLE") ponowne dotknięcie: \(first ?? "") -> bez dotyku \(waiting ?? "") -> \(second ?? "")")
+        try? await Task.sleep(for: .seconds(2))
     }
 
     private static func adjust(_ element: UIView) async {

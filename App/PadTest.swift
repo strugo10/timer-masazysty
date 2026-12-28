@@ -92,6 +92,9 @@ final class PadTest: ObservableObject {
     private var clock: Task<Void, Never>?
     private var lastLift = 0.0
     private var most = 0
+    private var background: NSObjectProtocol?
+    /// Podaje liczbę palców, gdy leżą spokojnie.
+    private var counting: Task<Void, Never>?
 
     /// Tyle sekund po oderwaniu palca kończy literę, żeby zdążyć z następną kreską.
     private static let letterPause = 1.0
@@ -106,6 +109,13 @@ final class PadTest: ObservableObject {
 
     func open(_ new: Item) {
         guard window.show(PadTestPanel(test: self)) else { return }
+        // Zwykłe gesty milczą tylko przy otwartym panelu, a nie na samej liście.
+        GestureMonitor.shared.suspend(.padTest)
+        // Dzięki temu dźwięki słychać także w trybie cichym.
+        KeepAlive.add(.test)
+        background = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.close() }
+        }
         letterIndex = 0
         haptics.prepare()
         ScreenAwake.set(.test, true)
@@ -137,6 +147,12 @@ final class PadTest: ObservableObject {
     func close() {
         guard task != nil else { return }
         window.hide()
+        counting?.cancel()
+        if let background { NotificationCenter.default.removeObserver(background) }
+        background = nil
+        // Najpierw zwykłe gesty przejmują czuwanie, bo w tle nie dałoby się go zacząć od nowa.
+        GestureMonitor.shared.unsuspend(.padTest)
+        KeepAlive.remove(.test)
         clock?.cancel()
         motion.stopDeviceMotionUpdates()
         task = nil
@@ -150,6 +166,7 @@ final class PadTest: ObservableObject {
     /// Następny gest z listy albo następna litera.
     func next() {
         guard let task else { return }
+        defer { window.focusPad() }
         switch task {
         case .allLetters:
             letterIndex = (letterIndex + 1) % LetterRecognizer.letters.count
@@ -170,9 +187,17 @@ final class PadTest: ObservableObject {
         guard let task else { return }
         defer { fingers = count }
         most = fingers == 0 ? count : max(most, count)
-        // Przy pisaniu i stukaniu dźwięki palców by przeszkadzały.
-        guard !task.isLetters, task.fingers.map({ $0 > 1 }) ?? true, count > fingers else { return }
+        counting?.cancel()
+        // Przy pisaniu dźwięki palców by przeszkadzały.
+        guard !task.isLetters, count > fingers else { return }
         sounds.play("palce\(min(count, 5))")
+        haptics.playFingers(count)
+        // Szybki gest poda liczbę palców razem z wynikiem.
+        guard count > 1 || task.isPhoneMove else { return }
+        counting = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(0.5))
+            if !Task.isCancelled { self?.say(Gesture.fingersName(count), after: 0) }
+        }
     }
 
     func moved(_ finger: Int, _ point: CGPoint, _ phase: UITouch.Phase, _ time: Double) {
@@ -279,12 +304,13 @@ final class PadTest: ObservableObject {
 
     private func finish(_ id: String, _ name: String?, detail: String = "") {
         guard let task else { return }
+        counting?.cancel()
         let isGood = id == task.id
         append(expected: task.id, result: isGood ? "OK" : id, detail: detail)
-        guard let name else { return say("Nie rozpoznaję tego gestu", after: 0.3) }
+        guard let name else { return say("Nie rozpoznaję tego gestu, \(Gesture.fingersName(most))", after: 0.3) }
         sounds.play("etap2")
         haptics.playReturn()
-        say(task == .anyGesture ? name : isGood ? "Dobrze" : "Wyszło: \(name)", after: 0.4)
+        say(task == .anyGesture ? name : isGood ? "Dobrze, \(Gesture.fingersName(task.fingers ?? most))" : "Wyszło: \(name)", after: 0.4)
     }
 
     // MARK: Litery
@@ -391,12 +417,8 @@ struct PadTestView: View {
         .onAppear {
             // Dwa testy naraz odpowiadałyby na ten sam ruch.
             phone.stop()
-            GestureMonitor.shared.suspend()
         }
-        .onDisappear {
-            test.close()
-            GestureMonitor.shared.unsuspend()
-        }
+        .onDisappear { test.close() }
         .task {
             // Zrzut ekranu w symulatorze.
             guard ProcessInfo.processInfo.arguments.contains("-panelTestu") else { return }
