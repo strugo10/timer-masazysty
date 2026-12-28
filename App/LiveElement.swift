@@ -28,9 +28,8 @@ struct LiveElement: UIViewRepresentable {
     var onScroll: ((Int) -> String)?
     /// Machnięcie w górę (1) lub w dół (-1). Zwraca nową wartość albo nic, gdy dalej już się nie da.
     var onAdjust: ((Int) -> String?)?
-    /// Czas stoi, a VoiceOver ma go co chwilę odczytywać od nowa, zamiast pamiętać wartość sprzed zatrzymania.
-    /// Przy biegnącym czasie zostaje wyłączone, bo VoiceOver mówiłby bez przerwy.
-    var isPaused = false
+    /// Dla elementów z czasem: opis stanu, który zmienia się przy starcie i zatrzymaniu, ale nie co sekundę.
+    var timeState: String?
     /// Czy zaraz po pokazaniu przejąć fokus.
     var takesFocus = false
     @Environment(\.screenMagicTap) private var screenMagicTap
@@ -62,8 +61,10 @@ struct LiveElement: UIViewRepresentable {
         view.adjusted = nil
         var traits: UIAccessibilityTraits = onAdjust == nil ? .button : .adjustable
         if isSelected { traits.insert(.selected) }
-        if isPaused { traits.insert(.updatesFrequently) }
+        // Od początku, bo VoiceOver pamięta też cechy. Dzięki temu pyta o czas od nowa.
+        if timeState != nil { traits.insert(.updatesFrequently) }
         view.accessibilityTraits = traits
+        view.changed(to: timeState)
         view.set(actions)
     }
 
@@ -85,6 +86,81 @@ struct LiveElement: UIViewRepresentable {
         /// Czynność ekranu ustawień; bez niej działa ta z ekranu głównego.
         var magicTap: (() -> Void)?
         weak var commands: Commands?
+
+        /// To, co element mówi VoiceOverowi.
+        private struct Reading: Equatable { let label: String?, value: String? }
+
+        /// Próba w symulatorze, w którym nie ma VoiceOvera.
+        static var isTested = false
+        /// Czy VoiceOver przy dotknięciu pyta aplikację, co jest pod palcem. Wiadomo to po pierwszym takim pytaniu.
+        private static var seesTouches = false
+        /// Biegnący czas podany przy ostatnim dotknięciu. Bez tego VoiceOver mógłby mówić o każdej sekundzie.
+        private var frozen: Reading?
+        private var frozenAt = 0.0, lastTouch = 0.0
+        private var isFocused = false, isTime = false
+        private var state: String?
+        /// Ile razy VoiceOver zapytał o wartość.
+        private var reads = 0
+        private var refresh: Task<Void, Never>?
+
+        private var isVoiceOver: Bool { UIAccessibility.isVoiceOverRunning || Self.isTested }
+        private var now: Double { ProcessInfo.processInfo.systemUptime }
+        private var live: Reading { Reading(label: label(), value: adjusted ?? value()) }
+
+        private var reading: Reading {
+            guard isTime, isFocused else { return live }
+            // Gdy nie wiadomo o dotknięciach, wartość sama się odświeża.
+            if let frozen, Self.seesTouches || now - frozenAt < 3 { return frozen }
+            return freeze()
+        }
+
+        @discardableResult
+        private func freeze() -> Reading {
+            let new = live
+            frozen = new
+            frozenAt = now
+            return new
+        }
+
+        /// Start, zatrzymanie albo inna nagła zmiana, także wywołana gestem.
+        func changed(to new: String?) {
+            isTime = new != nil
+            let isSame = state == new
+            state = new
+            guard isTime, !isSame, isVoiceOver else { return }
+            freeze()
+            // Komunikat o zmianie ma najpierw wybrzmieć.
+            if isFocused, !Self.seesTouches { readAgain(after: 4) }
+        }
+
+        /// VoiceOver przy ponownym dotknięciu tego samego elementu potrafi powtórzyć zapamiętaną wartość.
+        /// Jeśli po dotknięciu nie zapyta o nową, trzeba mu kazać przeczytać element od nowa.
+        private func touched() {
+            let time = now, isNew = time - lastTouch > 0.7
+            lastTouch = time
+            guard isNew else { return }
+            Self.seesTouches = true
+            freeze()
+            if isFocused { readAgain(after: 0.35) }
+        }
+
+        private func readAgain(after delay: Double) {
+            let before = reads
+            refresh?.cancel()
+            refresh = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled, let self, self.isFocused, self.window != nil, self.reads == before else { return }
+                self.freeze()
+                UIAccessibility.post(notification: .layoutChanged, argument: self)
+            }
+        }
+
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            let isInside = super.point(inside: point, with: event)
+            if isInside, isVoiceOver { touched() }
+            return isInside
+        }
+
         private var actions: [TileAction] = []
         private let left = UISwipeGestureRecognizer(), right = UISwipeGestureRecognizer()
 
@@ -135,8 +211,20 @@ struct LiveElement: UIViewRepresentable {
             }
         }
 
-        override var accessibilityLabel: String? { get { label() } set {} }
-        override var accessibilityValue: String? { get { adjusted ?? value() } set {} }
+        override var accessibilityLabel: String? {
+            get {
+                reads += 1
+                return reading.label
+            }
+            set {}
+        }
+        override var accessibilityValue: String? {
+            get {
+                reads += 1
+                return reading.value
+            }
+            set {}
+        }
 
         override func accessibilityIncrement() { adjust(1) }
         override func accessibilityDecrement() { adjust(-1) }
@@ -151,11 +239,22 @@ struct LiveElement: UIViewRepresentable {
         }
 
         override func accessibilityActivate() -> Bool {
+            refresh?.cancel()
             activate()
             return true
         }
 
-        override func accessibilityElementDidBecomeFocused() { onFocus() }
+        override func accessibilityElementDidBecomeFocused() {
+            isFocused = true
+            freeze()
+            onFocus()
+        }
+
+        override func accessibilityElementDidLoseFocus() {
+            isFocused = false
+            frozen = nil
+            refresh?.cancel()
+        }
 
         /// Fałsz oddaje gest ekranom, które przewijają się tak jak dotąd.
         override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {

@@ -96,7 +96,13 @@ final class GestureControl: ObservableObject {
     @Published private(set) var isPanelOpen = false
     @Published private(set) var fingers = 0
     /// Test gestów i pomiar opaski wyłączają sterowanie.
-    var isSuspended = false { didSet { restart() } }
+    var isSuspended = false {
+        didSet {
+            restart()
+            // Test zamknięty dopiero przy wyjściu z aplikacji już nie blokuje gestów.
+            if inBackground { logBackground() }
+        }
+    }
     var perform: ((GestureTarget) -> Void)?
     var title: ((GestureTarget.Item) -> String)?
 
@@ -210,6 +216,7 @@ final class GestureControl: ObservableObject {
         tellsFingers = false
         fingers = 0
         panel.hide()
+        counting?.cancel()
         panelTimeout?.cancel()
         speaker.stop()
         sounds.play("panelWylaczony")
@@ -225,15 +232,33 @@ final class GestureControl: ObservableObject {
             if count == 0 {
                 most = 0
                 isAfterPinch = false
+                isAfterGesture = false
             }
         }
+        counting?.cancel()
         // Odrywanie palców po geście nie może zagłuszyć jego wyniku.
         guard !isAfterPinch else { return }
         speaker.stop()
         sounds.play(count == 0 ? "palceBrak" : "palce\(min(count, 5))")
         haptics.playFingers(count)
-        if count == 0, tellsFingers { tellFingers(interrupted: false) }
+        if count == 0 {
+            if tellsFingers { tellFingers(interrupted: false) } else if !isAfterGesture { tellCount(most, after: 0.5) }
+        } else {
+            tellCount(count, after: 0.6)
+        }
     }
+
+    /// Mówi, ile palców widzi ekran: gdy leżą spokojnie i gdy oderwały się bez gestu.
+    private func tellCount(_ count: Int, after delay: Double) {
+        counting = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            if !Task.isCancelled { self?.speaker.say(Gesture.fingersName(count), after: 0, always: true) }
+        }
+    }
+
+    private var counting: Task<Void, Never>?
+    /// Te same palce wykonały już gest telefonem.
+    private var isAfterGesture = false
 
     /// Najwięcej palców od przyłożenia do oderwania wszystkich.
     private var most = 0
@@ -287,6 +312,8 @@ final class GestureControl: ObservableObject {
     /// Wspólne dla ruchów telefonu i gestów na ekranie: dźwięk, wibracja, czynność i przerwa przed następnym gestem.
     private func recognized(_ gesture: Gesture) {
         guard !KeepAlive.recording, Date().timeIntervalSince(lastDone) > Self.pause else { return }
+        counting?.cancel()
+        isAfterGesture = fingers > 0
         if let target = targets[gesture.id] {
             lastDone = Date()
             sounds.play("etap2")
@@ -313,6 +340,7 @@ final class GestureControl: ObservableObject {
 
     func becameActive() {
         inBackground = false
+        backgroundLog.finish()
         restart()
     }
 
@@ -320,7 +348,15 @@ final class GestureControl: ObservableObject {
         inBackground = true
         closePanel()
         restart()
+        logBackground()
     }
+
+    private func logBackground() {
+        backgroundLog.begin(targets.isEmpty ? "brak przypisanych gestów" : isSuspended ? "trwał test" : !worksInBackground ? "wyłączone w ustawieniach" : nil, scope: scope)
+    }
+
+    /// Co działo się z gestami poza aplikacją.
+    let backgroundLog = BackgroundLog()
 
     /// Odczyty potrafią się urwać przy przejściu do tła i z powrotem, więc zawsze zaczynają się od nowa.
     private func restart() {
@@ -356,6 +392,7 @@ final class GestureControl: ObservableObject {
                 if UIApplication.shared.isProtectedDataAvailable { unlocked += 2 } else { unlocked = 0; limit = 30 }
             }
             self?.stopMotion()
+            self?.backgroundLog.stop("telefon nie został zablokowany")
             KeepAlive.remove(.gestures)
         }
     }
@@ -363,6 +400,7 @@ final class GestureControl: ObservableObject {
     private func handle(_ reading: MotionSample, _ timestamp: TimeInterval) {
         defer { lastTimestamp = timestamp }
         guard let lastTimestamp else { return }
+        if inBackground, backgroundLog.sampled() { KeepAlive.resume() }
         var sample = reading
         sample.dt = timestamp - lastTimestamp
         sample.fingers = isPanelOpen ? fingers : 0
@@ -370,6 +408,88 @@ final class GestureControl: ObservableObject {
         for case .finished(let attempt) in recognizer.add(sample) {
             if case .recognized(let gesture) = attempt.outcome { recognized(gesture) }
         }
+    }
+}
+
+/// Zapisuje, czy gesty działały poza aplikacją i kiedy przestały. Przetrwa też zamknięcie aplikacji przez iOS.
+@MainActor
+final class BackgroundLog: ObservableObject {
+    private struct Stay: Codable {
+        let start: Date
+        let scope: String
+        var last: Date?
+        var off: String?
+        /// Kiedy aplikacja sama przestała nasłuchiwać.
+        var ended: Date?
+    }
+
+    static let key = "backgroundGestures"
+    private static let stayKey = "backgroundStay"
+    /// Co tyle sekund zapisuje, że gesty jeszcze działają.
+    private static let saveEvery = 20.0
+
+    @Published private(set) var lines = UserDefaults.standard.stringArray(forKey: key) ?? []
+    private var stay: Stay?
+
+    init() {
+        // Niedokończony wpis oznacza, że aplikacja została zamknięta w tle.
+        guard let data = UserDefaults.standard.data(forKey: Self.stayKey), let old = try? JSONDecoder().decode(Stay.self, from: data) else { return }
+        add(old, until: nil)
+    }
+
+    func begin(_ off: String?, scope: GestureControl.Scope) {
+        stay = Stay(start: Date(), scope: scope.name, off: off)
+        save()
+    }
+
+    func stop(_ reason: String) {
+        stay?.off = reason
+        stay?.ended = Date()
+        save()
+    }
+
+    /// Prawda co kilkanaście sekund, gdy trzeba też sprawdzić czuwanie.
+    func sampled() -> Bool {
+        guard let last = stay?.last ?? stay?.start, stay?.last == nil || Date().timeIntervalSince(last) >= Self.saveEvery else { return false }
+        stay?.last = Date()
+        save()
+        return true
+    }
+
+    func clear() {
+        lines = []
+        UserDefaults.standard.removeObject(forKey: Self.key)
+    }
+
+    func finish() {
+        guard let stay else { return }
+        self.stay = nil
+        add(stay, until: Date())
+    }
+
+    private func save() {
+        if let stay, let data = try? JSONEncoder().encode(stay) { UserDefaults.standard.set(data, forKey: Self.stayKey) }
+    }
+
+    private func add(_ stay: Stay, until end: Date?) {
+        UserDefaults.standard.removeObject(forKey: Self.stayKey)
+        func minutes(_ date: Date) -> String {
+            let seconds = Int(date.timeIntervalSince(stay.start))
+            return seconds < 60 ? "\(seconds) s" : "\(seconds / 60) min"
+        }
+        // Krótkie wyjścia niczego nie mówią.
+        if let end, end.timeIntervalSince(stay.start) < 20 { return }
+        let result: String
+        if let off = stay.off {
+            result = (stay.ended.map { "gesty działały \(minutes($0)), potem wyłączone" } ?? "gesty nie działały") + ": \(off)"
+        } else if let last = stay.last {
+            if let end, end.timeIntervalSince(last) < Self.saveEvery * 2 { result = "gesty działały cały czas" } else { result = "gesty przestały działać po \(minutes(last))" }
+        } else {
+            result = "czujnik ruchu nie zadziałał"
+        }
+        lines.append("Poza aplikacją \(end.map(minutes) ?? "aż do zamknięcia aplikacji"), \(result). Ustawienie: \(stay.scope)")
+        lines = Array(lines.suffix(30))
+        UserDefaults.standard.set(lines, forKey: Self.key)
     }
 }
 

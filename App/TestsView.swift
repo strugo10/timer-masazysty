@@ -20,6 +20,7 @@ enum TestLog {
             Part(title: "Ruchy telefonu", legend: GestureLog.legend, lines: saved(GestureTest.linesKey)),
             Part(title: "Przyciski i ruchy opaski", legend: "Czas w sekundach od początku.", lines: saved(bandInputKey)),
             Part(title: "Wibracje opaski", legend: BandMeasure.legend, lines: saved(measureKey)),
+            Part(title: "Gesty poza aplikacją", legend: "", lines: saved(BackgroundLog.key)),
             // Same liczby, bo pomiary z wielu godzin wysyła się z ekranu diagnostyki.
             Part(title: "Mimowolne gesty", legend: "", lines: stats.seconds > 0
                  ? stats.report(disabled: DisabledGestures.shared.ids).components(separatedBy: "\n").dropFirst().filter { !$0.isEmpty } : [])
@@ -35,6 +36,7 @@ enum TestLog {
     /// Diagnostyka mimowolnych gestów zostaje, bo zbiera się godzinami.
     static func clear(_ phone: GestureTest) {
         for key in [PadTest.linesKey, bandInputKey, measureKey] { UserDefaults.standard.removeObject(forKey: key) }
+        GestureControl.shared.backgroundLog.clear()
         phone.clear()
     }
 }

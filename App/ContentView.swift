@@ -234,7 +234,7 @@ struct TimerButton: View {
             value: { session.running?.index == index ? session.running?.status ?? "" : "" },
             hint: running.map { "Stuknij dwukrotnie, aby \($0.isPaused ? "wznowić" : "wstrzymać")" } ?? "",
             isSelected: isSelected, actions: actions, activate: tap,
-            onFocus: { commands.focused = .timer(index) }, isPaused: running?.isPaused == true,
+            onFocus: { commands.focused = .timer(index) }, timeState: running.map { "\($0.isPaused) \($0.preset.totalSeconds)" } ?? "",
             takesFocus: size == .hero && wasFocused)
     }
 
@@ -317,7 +317,8 @@ private struct ClockButton: View {
                 },
                 value: { ClockEngine.shared.settings.isOn ? "Zapowiedzi włączone" : "Zapowiedzi wyłączone" },
                 hint: clock.settings.isOn ? "Stuknij dwukrotnie, aby wyłączyć" : "Stuknij dwukrotnie, aby włączyć",
-                actions: actions, activate: { commands.toggleClock() }, onScroll: { changeFace(by: $0) })
+                actions: actions, activate: { commands.toggleClock() }, onScroll: { changeFace(by: $0) },
+                timeState: "\(clock.settings.isOn)")
         }
     }
 
