@@ -97,7 +97,7 @@ struct LiveElement: UIViewRepresentable {
         /// Biegnący czas podany przy ostatnim dotknięciu. Bez tego VoiceOver mógłby mówić o każdej sekundzie.
         private var frozen: Reading?
         private var frozenAt = 0.0, lastTouch = 0.0
-        private var isFocused = false, isTime = false
+        private var hasVoiceOver = false, isTime = false
         private var state: String?
         /// Ile razy VoiceOver zapytał o wartość.
         private var reads = 0
@@ -108,7 +108,7 @@ struct LiveElement: UIViewRepresentable {
         private var live: Reading { Reading(label: label(), value: adjusted ?? value()) }
 
         private var reading: Reading {
-            guard isTime, isFocused else { return live }
+            guard isTime, hasVoiceOver else { return live }
             // Gdy nie wiadomo o dotknięciach, wartość sama się odświeża.
             if let frozen, Self.seesTouches || now - frozenAt < 3 { return frozen }
             return freeze()
@@ -130,7 +130,7 @@ struct LiveElement: UIViewRepresentable {
             guard isTime, !isSame, isVoiceOver else { return }
             freeze()
             // Komunikat o zmianie ma najpierw wybrzmieć.
-            if isFocused, !Self.seesTouches { readAgain(after: 4) }
+            if hasVoiceOver, !Self.seesTouches { readAgain(after: 4) }
         }
 
         /// VoiceOver przy ponownym dotknięciu tego samego elementu potrafi powtórzyć zapamiętaną wartość.
@@ -141,7 +141,7 @@ struct LiveElement: UIViewRepresentable {
             guard isNew else { return }
             Self.seesTouches = true
             freeze()
-            if isFocused { readAgain(after: 0.35) }
+            if hasVoiceOver { readAgain(after: 0.35) }
         }
 
         private func readAgain(after delay: Double) {
@@ -149,7 +149,7 @@ struct LiveElement: UIViewRepresentable {
             refresh?.cancel()
             refresh = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(delay))
-                guard !Task.isCancelled, let self, self.isFocused, self.window != nil, self.reads == before else { return }
+                guard !Task.isCancelled, let self, self.hasVoiceOver, self.window != nil, self.reads == before else { return }
                 self.freeze()
                 UIAccessibility.post(notification: .layoutChanged, argument: self)
             }
@@ -245,13 +245,13 @@ struct LiveElement: UIViewRepresentable {
         }
 
         override func accessibilityElementDidBecomeFocused() {
-            isFocused = true
+            hasVoiceOver = true
             freeze()
             onFocus()
         }
 
         override func accessibilityElementDidLoseFocus() {
-            isFocused = false
+            hasVoiceOver = false
             frozen = nil
             refresh?.cancel()
         }
