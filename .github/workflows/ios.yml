@@ -87,7 +87,7 @@ jobs:
           sprawdz $(python3 Tests/zapis-sesji.py 1-ring-trwa)
           xcrun simctl io "$ID" screenshot ekran-zatrzymany.png
           xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
-          grep -aq "DOBRZE ponowne" vo.txt || BLAD=1
+          grep -aq "DOBRZE ponowne" vo.txt && ! grep -aq "VO ŹLE" vo.txt || BLAD=1
           swift Tests/tekst-na-ekranie.swift ekran-zatrzymany.png | tee tekst.txt
           CZAS=$(LC_ALL=C sed -n 's/^VO zatrzymany: \[\([0-9]*\) min \([0-9]*\) s\].*/\1 \2/p' vo.txt | awk '{printf "%d:%02d", $1, $2}')
           echo "VoiceOver: $CZAS"

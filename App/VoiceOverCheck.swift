@@ -18,7 +18,7 @@ enum VoiceOverCheck {
             report("biegnie: \(describe(running))")
             await touch(running)
             _ = running.accessibilityActivate()
-            report("tuż po zatrzymaniu: \(describe(running))")
+            report("\(running.accessibilityValue?.hasPrefix("wstrzymany") == true ? "DOBRZE" : "ŹLE") tuż po zatrzymaniu: \(describe(running))")
         }
         try? await Task.sleep(for: .seconds(1))
         report("zatrzymany: \(elements().filter { $0.accessibilityValue?.hasPrefix("wstrzymany") == true }.map(describe).joined(separator: " "))")

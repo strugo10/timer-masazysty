@@ -188,6 +188,7 @@ struct LiveElement: UIViewRepresentable {
                 UIAccessibilityCustomAction(name: title) { [weak self] _ in
                     guard let action = self?.actions.first(where: { $0.title == title }) else { return false }
                     action.run()
+                    self?.frozen = nil
                     return true
                 }
             }
@@ -241,6 +242,8 @@ struct LiveElement: UIViewRepresentable {
         override func accessibilityActivate() -> Bool {
             refresh?.cancel()
             activate()
+            // VoiceOver czyta element zaraz po stuknięciu, zanim odświeży się ekran.
+            frozen = nil
             return true
         }
 
