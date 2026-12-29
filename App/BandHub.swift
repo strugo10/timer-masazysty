@@ -342,6 +342,7 @@ extension BandHub {
     func addSample() -> String {
         if BandSettings.current.mode != .direct { BandSettings.current.mode = .direct }
         if link("probna") == nil { links.append(BandLink(id: "probna", name: "Mi Smart Band 4", family: .huami)) }
+        link("probna")?.showSample()
         return "probna"
     }
 }

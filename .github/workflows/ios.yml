@@ -119,7 +119,7 @@ jobs:
             xcrun simctl io "$ID" screenshot "ekran-trwa$TIMER.png"
             xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
           done
-          for EKRAN in start timery stopery wiecej ulubione testy opaski opaska pomiar trwa1-hourglass zatrzymany jasny; do
+          for EKRAN in start timery stopery wiecej gesty testGestow opaski opaska przyciski trwa1-hourglass zatrzymany jasny; do
             sips -Z 700 -s format jpeg -s formatOptions 45 "ekran-$EKRAN.png" --out "maly-$EKRAN.jpg" >/dev/null
             echo "OBRAZ $EKRAN $(base64 -i "maly-$EKRAN.jpg" | tr -d '\n')"
           done

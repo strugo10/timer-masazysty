@@ -865,3 +865,13 @@ extension BandLink: CBPeripheralDelegate {
         MainActor.assumeIsolated { note("Zapis \(characteristic.uuid.uuidString): \(result)") }
     }
 }
+
+#if DEBUG
+extension BandLink {
+    /// Stan na niby, do zrzutów ekranu.
+    func showSample() {
+        battery = BandBattery(level: 72)
+        state = .ready
+    }
+}
+#endif

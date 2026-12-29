@@ -24,6 +24,7 @@ struct ContentView: View {
             Navigator.shared.path = [route]
         }
         #if DEBUG
+        if arguments.contains("-start") { _ = BandHub.shared.addSample() }
         for (name, route) in [("-opaska", Route.band), ("-pomiar", Route.measure), ("-przyciski", Route.bandInput)] where arguments.contains(name) {
             Navigator.shared.tab = .more
             Navigator.shared.path = [route(BandHub.shared.addSample())]

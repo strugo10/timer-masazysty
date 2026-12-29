@@ -206,7 +206,7 @@ let lean = 10 * Double.pi / 180
 check(calibrate(still(2, gravity: Vector(x: 0, y: -cos(lean), z: -sin(lean)))) == "kąt 10", "kalibracja przy lekkim pochyleniu")
 check(calibrate(still(25, gravity: gravities[.screenUp]!)) == "nieudana", "kalibracja na leżąco odrzucona")
 
-let sample = play(samples(for: Gesture(fingers: 1, motion: .stab(.rightEdge))), expected: nil).attempts[0]
+let sample = play(samples(for: Gesture(fingers: 1, motion: .stab(.rightEdge, .back))), expected: nil).attempts[0]
 let stabLine = GestureLog.line(number: 2, inBackground: true, expected: nil, attempt: sample)
 print(stabLine)
 let turnSample = play(turn(peak: 180, fingers: { _ in 3 }), expected: nil).attempts[0]

@@ -22,6 +22,15 @@ enum VoiceOverCheck {
         }
         try? await Task.sleep(for: .seconds(1))
         report("zatrzymany: \(elements().filter { $0.accessibilityValue?.contains(", wstrzymany") == true }.map(describe).joined(separator: " "))")
+        // Trzy palce w bok na zwykłym elemencie zmieniają kartę, a z powrotem wracają.
+        if Navigator.shared.path.isEmpty, let element = elements().first(where: { $0.accessibilityTraits.contains(.header) }) {
+            let before = Navigator.shared.tab
+            _ = element.accessibilityScroll(.left)
+            let next = Navigator.shared.tab
+            _ = element.accessibilityScroll(.right)
+            report("\(next != before && Navigator.shared.tab == before ? "DOBRZE" : "ŹLE") karty trzema palcami: \(before.name) -> \(next.name)")
+            try? await Task.sleep(for: .seconds(1))
+        }
         report("koniec")
     }
 
