@@ -458,6 +458,12 @@ final class MassageSession: NSObject, ObservableObject {
 }
 
 extension MassageSession: UNUserNotificationCenterDelegate {
+    /// Stuknięcie, przycisk albo usunięcie powiadomienia o szukaniu iPhone'a wyłącza jego dzwonek.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard response.notification.request.identifier == PhoneFinder.notification else { return }
+        await PhoneFinder.shared.stop()
+    }
+
     /// Wywoływane, gdy sygnał przychodzi przy otwartej aplikacji.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
@@ -469,6 +475,7 @@ extension MassageSession: UNUserNotificationCenterDelegate {
         // Bez pokazania powiadomienia opaska by go nie dostała.
         if request.identifier.hasPrefix("band-") { return [.banner, .list] }
         if request.identifier == GestureMonitor.watchdogID { return [] }
+        if request.identifier == PhoneFinder.notification { return [.banner, .list] }
         let info = request.content.userInfo
         let file = info["file"] as? String ?? ""
         switch request.identifier {

@@ -3,17 +3,25 @@ import MediaPlayer
 import SwiftUI
 import UserNotifications
 
-/// Dzwoni, żeby dało się znaleźć iPhone'a, także w trybie cichym.
+/// Dzwoni z głośnika iPhone'a, żeby dało się go znaleźć, także w trybie cichym i z podłączonymi słuchawkami.
 @MainActor
 final class PhoneFinder {
     static let shared = PhoneFinder()
 
     /// Tyle sekund dzwoni.
     private static let length = 20.0
-    private static let notification = "finder"
+    /// Numer powiadomienia i jego przycisku; rozpoznaje je też `MassageSession`.
+    nonisolated static let notification = "finder"
+    nonisolated static let stopAction = "finder-stop"
+    /// Przełączenie na głośnik samo zmienia głośność, więc przyciski liczą się dopiero po tylu sekundach.
+    private static let volumeDelay = 1.0
 
     private var player: AVAudioPlayer?
     private var ending: Task<Void, Never>?
+    /// Czy dźwięk całego iPhone'a idzie teraz na głośnik.
+    private var usesSpeaker = false
+    /// Przyciski głośności kończą dzwonienie.
+    private var volume: NSKeyValueObservation?
 
     private init() {
         // Kto otworzył aplikację, ten już znalazł telefon.
@@ -27,33 +35,76 @@ final class PhoneFinder {
     private func ring() {
         guard !KeepAlive.recording, let url = Bundle.main.url(forResource: "dzwonek", withExtension: "wav") else { return }
         KeepAlive.add(.finder)
+        useSpeaker()
         player = try? AVAudioPlayer(contentsOf: url)
         player?.numberOfLoops = -1
         let isPlaying = player?.play() ?? false
         AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
-        // W tle iOS czasem nie pozwala zacząć dźwięku, więc zostaje powiadomienie.
-        if !isPlaying { notify() }
+        // W tle iOS czasem nie pozwala zacząć dźwięku, więc wtedy dzwoni samo powiadomienie.
+        notify(withSound: !isPlaying)
         ending = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(Self.length))
+            try? await Task.sleep(for: .seconds(Self.volumeDelay))
+            guard !Task.isCancelled else { return }
+            self?.watchVolume()
+            try? await Task.sleep(for: .seconds(Self.length - Self.volumeDelay))
             if !Task.isCancelled { self?.stop() }
+        }
+    }
+
+    /// Głośnik mimo słuchawek iOS daje tylko aplikacji, która może też nagrywać. Mikrofon zostaje wyłączony.
+    private func useSpeaker() {
+        let audio = AVAudioSession.sharedInstance()
+        do {
+            try audio.setCategory(.playAndRecord, mode: .default, options: [.duckOthers, .defaultToSpeaker])
+            try audio.setActive(true)
+            try audio.overrideOutputAudioPort(.speaker)
+            // Do końca dzwonienia nic innego nie może zmienić ustawień dźwięku.
+            KeepAlive.recording = true
+            usesSpeaker = true
+        } catch {
+            // Bez zgody systemu dzwoni tam, gdzie idzie reszta dźwięków.
+            KeepAlive.restoreAudio()
+        }
+    }
+
+    private func watchVolume() {
+        volume = AVAudioSession.sharedInstance().observe(\.outputVolume, options: [.old, .new]) { @Sendable _, change in
+            guard change.oldValue != change.newValue else { return }
+            Task { @MainActor in PhoneFinder.shared.stop() }
         }
     }
 
     func stop() {
         guard ending != nil else { return }
+        volume?.invalidate()
+        volume = nil
         ending?.cancel()
         ending = nil
         player?.stop()
         player = nil
         KeepAlive.remove(.finder)
+        if usesSpeaker {
+            usesSpeaker = false
+            KeepAlive.recording = false
+            try? AVAudioSession.sharedInstance().overrideOutputAudioPort(.none)
+            // Słuchawki odzyskują dźwięk.
+            KeepAlive.restoreAudio()
+        }
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.notification])
     }
 
-    private func notify() {
+    /// Powiadomienie na zablokowanym ekranie, z przyciskiem kończącym dzwonienie.
+    private func notify(withSound: Bool) {
+        let center = UNUserNotificationCenter.current()
+        let stop = UNNotificationAction(identifier: Self.stopAction, title: "Wyłącz dźwięk")
+        // Usunięcie powiadomienia też kończy dzwonienie.
+        center.setNotificationCategories([UNNotificationCategory(identifier: Self.notification, actions: [stop], intentIdentifiers: [], options: .customDismissAction)])
         let content = UNMutableNotificationContent()
         content.title = "Tu jest iPhone"
-        content.sound = UNNotificationSound(named: UNNotificationSoundName("dzwonek.wav"))
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.notification, content: content, trigger: nil))
+        content.body = "Stuknij, aby wyłączyć dźwięk"
+        content.categoryIdentifier = Self.notification
+        if withSound { content.sound = UNNotificationSound(named: UNNotificationSoundName("dzwonek.wav")) }
+        center.add(UNNotificationRequest(identifier: Self.notification, content: content, trigger: nil))
     }
 }
 

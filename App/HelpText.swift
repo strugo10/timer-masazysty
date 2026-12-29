@@ -429,7 +429,11 @@ enum HelpPage: String, CaseIterable, Identifiable {
             # Panel dotykowy
             To panel testów. Można go otworzyć własnym gestem, do sprawdzania gestów albo do pisania liter. Na razie tylko mówi, co rozpoznał, a czynności wykonuje panel palców. Zamyka go przycisk Zamknij w lewym górnym rogu.
             # Szukanie iPhone'a
-            iPhone dzwoni przez 20 sekund, także w trybie cichym. Ta sama czynność drugi raz albo otwarcie aplikacji kończy dzwonienie.
+            iPhone dzwoni przez 20 sekund z własnego głośnika, także w trybie cichym i z podłączonymi słuchawkami. Muzyka na ten czas cichnie i też może zagrać z głośnika. Dzwonek jest tak głośny, jak ostatnio ustawiono głośnik iPhone'a.
+            Dzwonienie kończy każda z tych rzeczy:
+            - Przycisk głośności, w górę lub w dół. Gdy głośność jest już największa, naciśnij w dół.
+            - Powiadomienie Tu jest iPhone: stuknij je dwukrotnie albo wybierz czynność Wyłącz dźwięk, także na zablokowanym ekranie.
+            - Ta sama czynność drugi raz albo otwarcie aplikacji.
             # Muzyka
             Steruje aplikacją Muzyka firmy Apple. Za pierwszym razem stuknij Pozwól na sterowanie muzyką. Innymi odtwarzaczami, na przykład Spotify, iOS nie pozwala sterować z naszej aplikacji.
             # Panel palców

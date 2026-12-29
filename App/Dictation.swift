@@ -31,6 +31,7 @@ final class Dictation: ObservableObject {
             return .failed("Rozpoznawanie mowy jest teraz niedostępne. Sprawdź internet")
         }
 
+        PhoneFinder.shared.stop()
         KeepAlive.recording = true
         defer {
             KeepAlive.recording = false
