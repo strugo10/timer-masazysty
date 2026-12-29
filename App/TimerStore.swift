@@ -1,90 +1,90 @@
 import Foundation
 
-/// Timery ze wszystkich ekranów, nazwy ekranów i wybór, zapamiętane w telefonie.
+/// Timery pod nagłówkami, timer dyktowany i ulubione, zapamiętane w telefonie. Każdy timer ma stały numer.
 @MainActor
 final class TimerStore: ObservableObject {
-    @Published var presets: [TimerPreset] {
-        didSet {
-            if let data = try? JSONEncoder().encode(presets) { defaults.set(data, forKey: "presets") }
-        }
-    }
-    /// Wybrany timer na każdym ekranie.
-    @Published private var selections: [Int] {
-        didSet { defaults.set(selections, forKey: "selections") }
-    }
-    /// Ekran timerów, który jest otwarty.
-    @Published var page = 0
-    @Published private(set) var pageNames: [String]
+    @Published private var timers: [Int: TimerPreset] { didSet { save(timers, "timers") } }
+    @Published var catalog: Catalog { didSet { save(catalog, "timerCatalog") } }
+    /// Pasek na ekranie głównym.
+    @Published var favorites: [Favorite] { didSet { save(favorites, "favorites") } }
+    /// Ostatnio używany; dotyczą go czynności bez wskazania timera.
+    @Published var selected: Int { didSet { defaults.set(selected, forKey: "selectedTimer") } }
     /// Czy podyktowano już jakiś timer.
-    @Published var hasDictated: Bool {
-        didSet { defaults.set(hasDictated, forKey: "hasDictated") }
-    }
-
-    static let stopwatchPage = TimerPreset.pages
-    private static let names = ["tricky timer", "Praca", "Kuchnia", "Stopery"]
-
-    var selected: Int {
-        get { selections[page] }
-        set {
-            guard newValue < TimerPreset.dictated else { return }
-            selections[newValue / TimerPreset.count] = newValue
-        }
-    }
-
-    func isSelected(_ index: Int) -> Bool { selections.contains(index) }
-
-    func title(_ index: Int) -> String {
-        presets[index].name ?? (index == TimerPreset.dictated ? "Podyktowany timer" : "Timer \(presets[index].text)")
-    }
-
-    func color(_ index: Int) -> TileColor { presets[index].color ?? TileColor.timers[index] }
-    func style(_ index: Int) -> TileStyle { presets[index].style ?? TileStyle.standard(index) }
-    var colors: [TileColor] { presets.indices.map(color) }
-
-    /// Pierwszy timer o takim czasie, od ekranu głównego.
-    func index(ofSeconds seconds: Int) -> Int? { presets.prefix(TimerPreset.dictated).firstIndex { $0.totalSeconds == seconds } }
-
-    /// Pusta nazwa przywraca domyślną.
-    func rename(_ page: Int, to name: String) {
-        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        pageNames[page] = name.isEmpty ? Self.names[page] : String(name.prefix(30))
-        defaults.set(pageNames, forKey: "pageNames")
-    }
+    @Published var hasDictated: Bool { didSet { defaults.set(hasDictated, forKey: "hasDictated") } }
 
     private let defaults = UserDefaults.standard
 
-    init() {
-        let defaults = UserDefaults.standard
-        let saved = defaults.data(forKey: "presets").flatMap { try? JSONDecoder().decode([TimerPreset].self, from: $0) }
-        let first = saved ?? Self.migrated(defaults)
-        // Do wersji 3.7 były tylko trzy timery z ekranu głównego.
-        presets = Array((first + TimerPreset.all.dropFirst(first.count)).prefix(TimerPreset.all.count))
-        let starts = (0..<TimerPreset.pages).map { $0 * TimerPreset.count }
-        if let old = defaults.array(forKey: "selections") as? [Int], old.count == starts.count {
-            selections = old
-        } else {
-            let main = saved == nil ? 1 : defaults.integer(forKey: "selectedPreset")
-            selections = [min(max(0, main), TimerPreset.count - 1)] + starts.dropFirst()
-        }
-        let names = defaults.stringArray(forKey: "pageNames") ?? []
-        // Do wersji 4.3 aplikacja nazywała się inaczej, a nazwa zapisywała się razem z innymi ekranami.
-        pageNames = names.count == Self.names.count ? names.map { $0 == "tiny timer" ? Self.names[0] : $0 } : Self.names
-        hasDictated = defaults.bool(forKey: "hasDictated")
+    subscript(index: Int) -> TimerPreset {
+        get { timers[index] ?? TimerPreset(minutes: 10) }
+        set { timers[index] = newValue }
     }
 
-    /// Wersja 1 miała jedne ustawienia dla wszystkich czasów, więc przejmuje je każdy timer.
-    private static func migrated(_ defaults: UserDefaults) -> [TimerPreset] {
-        TimerPreset.defaults.map { preset in
-            var preset = preset
-            if defaults.object(forKey: "interval1") != nil {
-                let sound: SignalSound = defaults.bool(forKey: "intervalSound") ? .dzwonek : .none
-                preset.intervals = (1...3).map { .init(minutes: defaults.integer(forKey: "interval\($0)"), sound: sound) }
-            }
-            preset.endsWithAlarm = defaults.string(forKey: "endSignal") == "alarm"
-            preset.endSound = defaults.string(forKey: "endSound").flatMap { EndSound(rawValue: $0) } ?? .gong
-            preset.endRepeats = max(1, defaults.integer(forKey: "endRepeats"))
-            preset.keepScreenOn = defaults.bool(forKey: "keepScreenOn")
-            return preset
+    var items: [Int] { catalog.items }
+
+    func title(_ index: Int) -> String { self[index].name ?? (index == TimerPreset.dictated ? "Podyktowany timer" : "Timer \(self[index].text)") }
+    func color(_ index: Int) -> TileColor { self[index].color ?? TileColor.timers[index % TileColor.timers.count] }
+    func style(_ index: Int) -> TileStyle { self[index].style ?? TileStyle.standard(index) }
+    var colors: [TileColor] { (items + [TimerPreset.dictated]).map(color) }
+
+    /// Pierwszy timer o takim czasie, od pierwszego nagłówka.
+    func index(ofSeconds seconds: Int) -> Int? { items.first { self[$0].totalSeconds == seconds } }
+
+    // MARK: Lista
+
+    /// Nowy timer na 10 minut, bez interwałów. Zwraca jego numer.
+    func add(to section: Int, used: [TileColor]) -> Int {
+        let index = Catalog.free(Array(timers.keys) + [TimerPreset.dictated])
+        var preset = TimerPreset.plain(10)
+        preset.color = TileColor.next(used: used, number: index)
+        timers[index] = preset
+        catalog.add(index, to: section)
+        return index
+    }
+
+    func remove(_ index: Int) {
+        catalog.remove(index)
+        timers[index] = nil
+        favorites.removeAll { $0 == .timer(index) }
+        if selected == index { selected = items.first ?? TimerPreset.dictated }
+        GestureControl.shared.forget(.timer(index))
+    }
+
+    // MARK: Ulubione
+
+    func toggleFavorite(_ favorite: Favorite) { if favorites.contains(favorite) { favorites.removeAll { $0 == favorite } } else { favorites.append(favorite) } }
+
+    func canMove(_ favorite: Favorite, by step: Int) -> Bool { favorites.firstIndex(of: favorite).map { favorites.indices.contains($0 + step) } ?? false }
+
+    func move(_ favorite: Favorite, by step: Int) {
+        guard let place = favorites.firstIndex(of: favorite), favorites.indices.contains(place + step) else { return }
+        favorites.swapAt(place, place + step)
+    }
+
+    // MARK: Zapis
+
+    private func save<Value: Encodable>(_ value: Value, _ key: String) { if let data = try? JSONEncoder().encode(value) { defaults.set(data, forKey: key) } }
+
+    init(stopwatches: Catalog) {
+        let defaults = UserDefaults.standard
+        func load<Value: Decodable>(_ type: Value.Type, _ key: String) -> Value? { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(type, from: $0) } }
+        let names = defaults.stringArray(forKey: "pageNames") ?? []
+        if let saved = load([Int: TimerPreset].self, "timers"), let list = load(Catalog.self, "timerCatalog") {
+            timers = saved
+            catalog = list
+        } else {
+            // Do wersji 5.6 było dziewięć timerów na trzech ekranach i jeden dyktowany.
+            let old = load([TimerPreset].self, "presets") ?? []
+            let all = Array((old + TimerPreset.all.dropFirst(old.count)).prefix(TimerPreset.all.count))
+            timers = Dictionary(uniqueKeysWithValues: all.enumerated().map { ($0.offset, $0.element) })
+            let count = TimerPreset.count
+            catalog = Catalog(sections: ["Podstawowe", "Praca", "Kuchnia"].enumerated().map { number, name in
+                let own = names.indices.contains(number) && !["tricky timer", "tiny timer"].contains(names[number]) ? names[number] : name
+                return CatalogSection(id: number, name: own, items: Array(number * count..<(number + 1) * count))
+            })
         }
+        let list = catalog
+        favorites = load([Favorite].self, "favorites") ?? .init(Favorite.standard(timers: list, stopwatches: stopwatches))
+        selected = defaults.object(forKey: "selectedTimer") as? Int ?? list.items.first ?? TimerPreset.dictated
+        hasDictated = defaults.bool(forKey: "hasDictated")
     }
 }

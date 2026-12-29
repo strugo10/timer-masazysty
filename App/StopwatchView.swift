@@ -1,83 +1,10 @@
 import SwiftUI
 
-/// Ekran trzech stoperów.
-struct StopwatchPage: View {
-    @EnvironmentObject private var stopwatches: StopwatchStore
-    let settings: (Int) -> Void
-
-    var body: some View {
-        VStack(spacing: 12) {
-            ForEach(0..<Stopwatch.count, id: \.self) { index in
-                StopwatchButton(index: index, settings: { settings(index) })
-            }
-        }
-        .padding()
-    }
-}
-
-/// Stuknięcie uruchamia i zatrzymuje, a reszta jest w czynnościach albo pod przytrzymaniem.
-private struct StopwatchButton: View {
-    @EnvironmentObject private var store: StopwatchStore
-    @EnvironmentObject private var commands: Commands
-    let index: Int
-    let settings: () -> Void
-
-    private var watch: Stopwatch { store.watches[index] }
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: watch.isRunning ? 0.1 : 3600)) { context in
-            let time = watch.time(at: max(context.date, .now))
-            TimerTile(color: store.color(index), progress: nil, isActive: watch.isRunning) {
-                VStack(spacing: 4) {
-                    Label(store.title(index), systemImage: "stopwatch").font(.title3.bold()).lineLimit(1)
-                    Text(Stopwatch.text(time)).font(.system(size: 54, weight: .bold, design: .rounded)).monospacedDigit()
-                        .minimumScaleFactor(0.4).lineLimit(1)
-                    HStack {
-                        Text(watch.isRunning ? "Biegnie" : watch.isEmpty ? "Start" : "Zatrzymany")
-                        if !watch.laps.isEmpty { Text("Międzyczasy: \(watch.laps.count)") }
-                    }
-                    .font(.title3.bold())
-                }
-            }
-        }
-        .accessibilityHidden(true)
-        .overlay { element }
-    }
-
-    private var element: some View {
-        let store = store, commands = commands, index = index
-        return LiveElement(
-            label: { store.title(index) },
-            value: { Self.value(store.watches[index]) },
-            hint: watch.isRunning ? "Stuknij dwukrotnie, aby zatrzymać" : "Stuknij dwukrotnie, aby uruchomić",
-            actions: actions, activate: { store.toggle(index) },
-            onFocus: { commands.focused = .stopwatch(index) }, timeState: "\(watch.isRunning) \(watch.elapsed) \(watch.laps.count)")
-    }
-
-    private static func value(_ watch: Stopwatch) -> String {
-        let time = watch.time(at: Date()), laps = watch.laps.isEmpty ? "" : ", międzyczasy: \(watch.laps.count)"
-        return watch.isRunning ? "biegnie, \(spokenTime(Int(time)))\(laps)" : watch.isEmpty ? "wyzerowany" : "zatrzymany, \(Stopwatch.spoken(time))\(laps)"
-    }
-
-    private var actions: [TileAction] {
-        let store = store, index = index
-        var list = [TileAction(watch.isRunning ? "Zatrzymaj" : watch.isEmpty ? "Uruchom" : "Wznów") { store.toggle(index) }]
-        if watch.isRunning {
-            list.append(TileAction("Międzyczas") { store.lap(index) })
-            list.append(TileAction("Podaj czas") { store.tell(index) })
-        }
-        if !watch.isEmpty { list.append(TileAction("Wyzeruj") { store.reset(index) }) }
-        if watch.past != nil, watch.isEmpty { list.append(TileAction("Cofnij wyzerowanie") { store.undoReset(index) }) }
-        list.append(TileAction("Ustawienia i międzyczasy", settings))
-        return list
-    }
-}
-
 struct StopwatchSettings: View {
     @EnvironmentObject private var store: StopwatchStore
     let index: Int
 
-    private var watch: Stopwatch { store.watches[index] }
+    private var watch: Stopwatch { store[index] }
 
     var body: some View {
         Form {

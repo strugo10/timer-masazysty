@@ -81,7 +81,8 @@ enum BandCrypto {
         return zip(mac.prefix(4), block(key, counterBlock(nonce, 0))).map { $0 ^ $1 }
     }
 
-    private static func block(_ key: [UInt8], _ input: [UInt8]) -> [UInt8] {
+    /// Jeden blok AES. Tak samo szyfruje się logowanie do opasek Huami.
+    static func block(_ key: [UInt8], _ input: [UInt8]) -> [UInt8] {
         var output = [UInt8](repeating: 0, count: 16)
         var moved = 0
         CCCrypt(CCOperation(kCCEncrypt), CCAlgorithm(kCCAlgorithmAES), CCOptions(kCCOptionECBMode),

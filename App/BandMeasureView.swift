@@ -5,8 +5,8 @@ struct BandMeasureView: View {
     @EnvironmentObject private var session: MassageSession
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
-    @ObservedObject private var link = BandLink.shared
-    @StateObject private var measure = BandMeasure()
+    @ObservedObject private var link: BandLink
+    @StateObject private var measure: BandMeasure
     @State private var confirmClear = false
     /// Ostatnio uruchomiony pomiar, który powtarza magiczne stuknięcie.
     @State private var last = BandMeasure.Kind.place
@@ -14,10 +14,16 @@ struct BandMeasureView: View {
     @State private var speaker = Speaker()
     /// Część raportu otwarta w przeglądarce, która po powrocie ma być już na GitHubie.
     @State private var opened: Int?
-    /// Test wybrany na innym ekranie rusza od razu.
-    var starts: BandMeasure.Kind?
+    /// Timer do testu.
+    @State private var chosen: Int?
 
-    private var preset: TimerPreset { store.presets[store.selected] }
+    init(link: BandLink) {
+        self.link = link
+        _measure = StateObject(wrappedValue: BandMeasure(link: link))
+    }
+
+    private var timer: Int { chosen ?? (store.items.contains(store.selected) ? store.selected : store.items.first ?? TimerPreset.dictated) }
+    private var preset: TimerPreset { store[timer] }
 
     var body: some View {
         Form {
@@ -35,10 +41,13 @@ struct BandMeasureView: View {
                      : "Zapnij opaskę wokół iPhone'a, około dwóch centymetrów nad dolną krawędzią, tarczą na plecach telefonu. Połóż go na miękkim i poczekaj na melodię.")
             }
             Section {
+                if link.isHuami { button("Dobierz wibracje", .all) }
                 ChoiceRow(title: "Ułożenie", options: BandMeasure.Placement.allCases, selection: $measure.placement) { $0.name }
+                if store.items.count > 1 { ChoiceRow(title: "Timer do testu", options: store.items, selection: Binding(get: { timer }, set: { chosen = $0 })) { store.title($0) } }
                 button("Test timera \(preset.text), \(speedText(speed).lowercased())", .session)
                 button("Test zegara, godziny i kwadranse", .clock)
-                button("Pełny test automatyczny", .auto)
+                // Plan testów powstał dla opasek z kluczem.
+                if !link.isHuami { button("Pełny test automatyczny", .auto) }
             }
             if !measure.results.isEmpty {
                 Section("Wyniki, od najnowszego") {
@@ -49,7 +58,7 @@ struct BandMeasureView: View {
             Section {
                 DisclosureGroup("Więcej pomiarów") {
                     button("Szukaj najlepszego miejsca", .place)
-                    button("Zmierz rytm opaski", .all)
+                    if !link.isHuami { button("Zmierz rytm opaski", .all) }
                 }
                 DisclosureGroup("Ustawienia pomiarów") {
                     ChoiceRow(title: "Tempo testu timera", options: [1, 2, 3, 4, 5], selection: $speed) { speedText($0) }
@@ -60,15 +69,12 @@ struct BandMeasureView: View {
                 NavigationLink("Wysyłanie bez zatwierdzania: ustawienia aplikacji", value: Route.appSettings)
             }
         }
-        .navigationTitle("Wibracje opaski")
+        .navigationTitle("Wibracje: \(link.name)")
         .navigationBarTitleDisplayMode(.inline)
         .contextHelp(.measure)
         .magicTap { start(last) }
         .task {
             if BandSettings.current.mode == .direct { link.connect() }
-            guard let starts, measure.kind == nil else { return }
-            for _ in 0..<40 where link.state != .ready { try? await Task.sleep(for: .milliseconds(250)) }
-            if !Task.isCancelled { start(starts) }
         }
         .onDisappear { measure.stop() }
         .onChange(of: scenePhase) { _, phase in

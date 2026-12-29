@@ -82,7 +82,9 @@ final class BandMeasure: ObservableObject {
         position > 0 ? position : (calibration?.decibels ?? 0) >= 14 ? 0.55 : 0.4
     }
 
-    private let link = BandLink.shared
+    private let link: BandLink
+    /// Każda opaska ma inny ton silnika i inną siłę.
+    private let calibrationKey: String
     private let recorder = VibrationRecorder()
     private let speaker = Speaker()
     private var player: AVAudioPlayer?
@@ -95,13 +97,15 @@ final class BandMeasure: ObservableObject {
     private var noises: [VibrationChannel: Double] = [:]
     private var microphoneChannel = VibrationChannel.middle
 
-    init() {
+    init(link: BandLink) {
+        self.link = link
+        calibrationKey = "measureCalibration-\(link.id)"
         let defaults = UserDefaults.standard
         lines = defaults.stringArray(forKey: TestLog.measureKey) ?? []
         sensor = defaults.string(forKey: "measureSensor").flatMap { Sensor(rawValue: $0) } ?? .automatic
         placement = defaults.string(forKey: "measurePlacement").flatMap { Placement(rawValue: $0) } ?? .under
         position = defaults.object(forKey: "measurePosition2") as? Double ?? 0
-        calibration = defaults.data(forKey: "measureCalibration").flatMap { try? JSONDecoder().decode(VibrationCalibration.self, from: $0) }
+        calibration = defaults.data(forKey: "measureCalibration-\(link.id)").flatMap { try? JSONDecoder().decode(VibrationCalibration.self, from: $0) }
         refreshURLs()
     }
 
@@ -115,7 +119,7 @@ final class BandMeasure: ObservableObject {
         }
         self.kind = kind
         link.silence()
-        log("--- \(kind.rawValue)")
+        log("--- \(kind.rawValue), \(link.name)")
         link.listener = { [weak self] in self?.log("  \($0)") }
         ScreenAwake.set(.measure, true)
         GestureMonitor.shared.suspend(.measure)
@@ -318,7 +322,7 @@ final class BandMeasure: ObservableObject {
         // Stan się nie zmienia, bo VoiceOver czytałby go i zagłuszał pomiar.
         status = "Szukam miejsca, słuchaj tonów"
         while VibrationRecorder.now < limit, !Task.isCancelled {
-            guard await link.beginCall() != nil else { try check(); throw Failure(text: "Opaska nie potwierdza poleceń") }
+            guard await link.beginHum() else { try check(); throw Failure(text: "Opaska nie potwierdza poleceń") }
             // Opaska sama kończy zbyt długie połączenie, dlatego co kilkanaście sekund zaczyna się nowe.
             for _ in 0..<10 where !Task.isCancelled {
                 let start = VibrationRecorder.now
@@ -342,7 +346,7 @@ final class BandMeasure: ObservableObject {
                 }
                 try? await Task.sleep(for: .seconds(0.35))
             }
-            _ = await link.endCall()
+            await link.endHum()
             if link.state != .ready { break }
         }
         guard best.strength > 0 else { return "Nie słychać wibracji. Przyłóż opaskę do dolnej krawędzi iPhone'a, przy mikrofonie, i spróbuj ponownie" }
@@ -383,7 +387,7 @@ final class BandMeasure: ObservableObject {
             var saved = best
             saved.frequency = recorder.tuned
             calibration = saved
-            if let data = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(data, forKey: "measureCalibration") }
+            if let data = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(data, forKey: calibrationKey) }
             return
         }
         throw Failure(text: "Telefon ciągle się rusza, nie udało się ustawić czułości")
@@ -412,6 +416,12 @@ final class BandMeasure: ObservableObject {
     }
 
     private func call(_ length: Int) async -> CallTimes? {
+        if link.isHuami {
+            let settings = link.settings, timing = settings.usedTiming
+            guard await link.perform([.buzzes(max(1, length / timing.period))], settings), let began = link.starts.first else { return nil }
+            let end = VibrationRecorder.now
+            return CallTimes(began: began, endSent: end - Double(settings.pause) / 1000, ended: end)
+        }
         guard let began = await link.beginCall() else { return nil }
         try? await Task.sleep(for: .milliseconds(length))
         let sent = VibrationRecorder.now
@@ -424,8 +434,9 @@ final class BandMeasure: ObservableObject {
     // MARK: Pomiar rytmu i ustawienia
 
     private func measureAll() async throws -> String {
+        if link.isHuami { return try await measureHuami() }
         try await setSensitivity()
-        var settings = BandSettings.current
+        var settings = link.settings
         settings.trim = 0
         settings.wake = .call
 
@@ -499,9 +510,54 @@ final class BandMeasure: ObservableObject {
         let summary = "Bzyknięcie co \(seconds(timing.period)), trwa \(seconds(timing.buzz)). Przerwa między seriami \(seconds(settings.pause)). "
             + "Równych prób \(max(0, best.good)) z 3, po ciszy \(max(0, woken.good)) z 3"
         guard best.good >= 2, woken.good >= 2 else { return "\(summary). To za mało, więc nie zmieniam ustawień. Wyślij wyniki" }
-        BandSettings.current = settings
+        link.settings = settings
         log("Ustawienia: poprawka \(settings.trim ?? 0), przerwa \(settings.pause), budzenie \(woken.way.name)")
         return "\(summary). Ustawienia zapisane"
+    }
+
+    /// Opaska Huami sama trzyma rytm, więc szukany jest sposób, który ona rozumie, i jej opóźnienie.
+    private func measureHuami() async throws -> String {
+        let old = link.settings
+        var best: (good: Int, settings: BandSettings)?
+        defer { link.settings = best?.settings ?? old }
+        for way in BandHuami.Way.allCases {
+            var settings = old
+            settings.way = way
+            settings.timing = BandHuami.timing
+            link.settings = settings
+            log("Sposób: \(way.name)")
+            // Cisza oznacza, że opaska nie zna tego sposobu, a nie że pomiar się nie udał.
+            do { try await setSensitivity() } catch let failure as Failure {
+                log("  \(failure.text)")
+                try check()
+                continue
+            }
+            var good = 0, first: [Int] = [], period: [Int] = [], length: [Int] = []
+            for number in 1...3 {
+                let trial = try await trial("Cztery bzyknięcia, \(number)") { await self.play([.buzzes(4)], settings) }
+                guard trial.disturbance == nil, trial.buzzes.count == 4, let zero = link.starts.first else { continue }
+                good += 1
+                first.append(ms(trial.buzzes[0].start - zero))
+                period += zip(trial.buzzes.dropFirst(), trial.buzzes).map { ms($0.start - $1.start) }
+                length += trial.buzzes.map { ms($0.length) }
+            }
+            func middle(_ list: [Int]) -> Int { list.sorted()[list.count / 2] }
+            if good > 0 {
+                settings.timing = BandTiming(first: max(0, middle(first)), period: middle(period), buzz: middle(length), lag: 0)
+                log("  dobrze \(good) z 3, pierwsze po \(middle(first)), co \(middle(period)), długość \(middle(length))")
+            }
+            if good > (best?.good ?? 0) { best = (good, settings) }
+            if good == 3 { break }
+        }
+        guard let best, best.good >= 2 else {
+            return "Nie udało się znaleźć pewnego sposobu wibracji. Popraw ułożenie i spróbuj ponownie albo wyślij wyniki"
+        }
+        link.settings = best.settings
+        var right = 0
+        for beats in [[BandBeat.short], [.buzzes(2), .short], [.buzzes(5)]] {
+            if try await matches(beats, best.settings, "Sprawdzenie").good { right += 1 }
+        }
+        return "Sposób wibracji: \(best.settings.way?.name ?? ""). Dobrze \(best.good) z 3, a gotowych sygnałów \(right) z 3. Ustawienia zapisane"
     }
 
     private struct Outcome {
@@ -577,7 +633,7 @@ final class BandMeasure: ObservableObject {
     private func checkSession(_ original: TimerPreset, speed: Double, _ session: MassageSession?) async throws -> TestScore {
         guard let session else { throw Stopped() }
         if calibration == nil || noises.isEmpty || kind == .session { try await setSensitivity() }
-        let settings = BandSettings.current, timing = settings.usedTiming
+        let settings = link.settings, timing = settings.usedTiming
         var preset = original
         // Alarm systemowy zagłuszyłby ostatnie wibracje.
         preset.endsWithAlarm = false
@@ -596,7 +652,7 @@ final class BandMeasure: ObservableObject {
         }
         let first = link.plays.count
         var from = VibrationRecorder.now
-        await session.start(preset, index: 0)
+        await session.start(preset, index: TimerPreset.dictated)
         guard let resumed = session.running?.resumed else { throw Failure(text: "Sesja nie ruszyła") }
         let began = VibrationRecorder.now - Date().timeIntervalSince(resumed)
         let events = BandPlan.events(for: preset, settings)
@@ -658,7 +714,7 @@ final class BandMeasure: ObservableObject {
             let time = ClockPlan.digits(hour: hour, minute: minute)
             log("Zegar \(time)")
             // Przed prawdziwą zapowiedzią opaska też ma przerwę.
-            let score = try await checkBeats(ClockPlan.beats(hour: hour, minute: minute, .current), times: 1, rest: 5)
+            let score = try await checkBeats(ClockPlan.beats(hour: hour, minute: minute, link.settings), times: 1, rest: 5)
             if !score.isPerfect { wrong.append(score.disturbed > 0 ? "\(time) zakłócona" : time) }
             total = total + score
         }
@@ -683,7 +739,7 @@ final class BandMeasure: ObservableObject {
                 if step.action == .session || last.isEmpty { last = score.text }
             }
             if !current.steps.isEmpty {
-                let settings = BandSettings.current
+                let settings = link.settings
                 message = last
                 if let data = try? JSONEncoder().encode(settings) { log("Ustawienia po planie: \(String(decoding: data, as: UTF8.self))") }
                 log("Koniec planu \(current.id): \(message)")
@@ -695,7 +751,7 @@ final class BandMeasure: ObservableObject {
             }
             guard GitHubReport.token != nil, let next = try await nextPlan(after: current) else { return message }
             current = next
-            log("--- \(Kind.auto.rawValue), kolejny plan")
+            log("--- \(Kind.auto.rawValue), \(link.name), kolejny plan")
         }
     }
 
@@ -737,7 +793,7 @@ final class BandMeasure: ObservableObject {
     }
 
     private func perform(_ step: TestPlan.Step, _ preset: TimerPreset, _ session: MassageSession?) async throws -> TestScore {
-        let settings = BandSettings.current
+        let settings = link.settings
         switch step.action {
         case .sensitivity:
             try await setSensitivity()
@@ -746,7 +802,7 @@ final class BandMeasure: ObservableObject {
             return TestScore(text: try await measureAll())
         case .apply:
             guard let new = JSONValue.merged(settings, step.settings) else { throw Failure(text: "Błędne ustawienia w planie") }
-            BandSettings.current = new
+            link.settings = new
             return TestScore()
         case .beats:
             guard let beats = step.beats.flatMap(TestPlan.beats) else { throw Failure(text: "Błędny sygnał w planie") }
@@ -757,10 +813,10 @@ final class BandMeasure: ObservableObject {
             return try await checkSession(timer, speed: min(5, max(1, step.speed ?? (timer.minutes > 20 ? 5 : 3))), session)
         case .choose:
             var best: (score: TestScore, settings: BandSettings)?
-            defer { BandSettings.current = best?.settings ?? settings }
+            defer { link.settings = best?.settings ?? settings }
             for variant in step.variants ?? [] {
                 guard let changed = JSONValue.merged(settings, variant) else { throw Failure(text: "Błędne ustawienia w planie") }
-                BandSettings.current = changed
+                link.settings = changed
                 if let data = try? JSONEncoder().encode(variant) { log("Wariant \(String(decoding: data, as: UTF8.self))") }
                 var score = TestScore()
                 for inner in step.steps ?? [] { score = score + (try await run(inner, preset, session)) }
@@ -774,7 +830,7 @@ final class BandMeasure: ObservableObject {
     /// Ten sam sygnał kilka razy po podanej ciszy, razem ze zbędnymi wibracjami.
     private func checkBeats(_ beats: [BandBeat], times: Int, rest: Double) async throws -> TestScore {
         if calibration == nil || noises.isEmpty { try await setSensitivity() }
-        let settings = BandSettings.current, code = beats.map(\.code).joined(separator: ",")
+        let settings = link.settings, code = beats.map(\.code).joined(separator: ",")
         var score = TestScore(total: times)
         for number in 1...times {
             try await pause(rest)

@@ -1,63 +1,59 @@
 import SwiftUI
 
-/// Miejsce w aplikacji, do którego można przejść.
+/// Miejsce w aplikacji, do którego można przejść. Ekrany opaski mają jej numer, bo opasek może być kilka.
 enum Route: Hashable {
-    case timer(Int), stopwatch(Int), clock, band, advanced, measure, bandInput, gestures, gestureTest
-    case appSettings, signing
+    case timer(Int), stopwatch(Int), favorites, clock, gestures, appSettings, signing
+    case bands, band(String)
     /// Wszystkie testy w jednym miejscu, ze wspólnym wysyłaniem wyników.
-    case tests, padTest, diagnostics
-    /// Test wibracji timera albo zegara; rusza od razu.
-    case timerTest, clockTest
+    case tests, results, padTest, gestureTest, diagnostics
+    case bandInput(String), measure(String)
 }
 
-/// Wspólna nawigacja, żeby menu działało tak samo na każdym ekranie.
+/// Wspólna nawigacja: karta na dole ekranu i to, co jest na niej otwarte.
 @MainActor
 final class Navigator: ObservableObject {
     static let shared = Navigator()
 
-    @Published var path: [Route] = []
-    /// Jeden z czterech ekranów głównych.
-    @Published var page = 0
+    enum Tab: Hashable, CaseIterable { case main, timers, stopwatches, more }
+
+    @Published var tab = Tab.main
+    @Published private var paths: [Tab: [Route]] = [:]
+
+    /// Ekrany otwarte na bieżącej karcie.
+    var path: [Route] {
+        get { paths[tab] ?? [] }
+        set { paths[tab] = newValue }
+    }
+
+    func binding(_ tab: Tab) -> Binding<[Route]> { Binding(get: { self.paths[tab] ?? [] }, set: { self.paths[tab] = $0 }) }
 
     private init() {}
 
-    func open(_ route: Route) { if path != [route] { path = [route] } }
-
-    func show(page new: Int) {
-        path = []
-        page = new
-    }
+    func open(_ route: Route) { if path.last != route { path.append(route) } }
 }
 
-/// Menu z przejściami do wszystkich części aplikacji.
-struct AppMenu: View {
-    @EnvironmentObject private var store: TimerStore
-
+/// Karta Więcej: wszystko poza timerami i stoperami.
+struct MorePage: View {
     var body: some View {
-        Menu("Menu") {
-            Section("Ekrany") {
-                ForEach(store.pageNames.indices, id: \.self) { index in
-                    Button(store.pageNames[index]) { Navigator.shared.show(page: index) }
-                }
-            }
+        List {
             Section("Funkcje") {
-                item("Gadający zegar", .clock)
-                item("Opaska", .band)
-                item("Gesty", .gestures)
-                Button("Panel palców") { GestureControl.shared.openPanel() }
+                NavigationLink("Gadający zegar", value: Route.clock)
+                NavigationLink("Opaski", value: Route.bands)
+                NavigationLink("Gesty", value: Route.gestures)
+                Button("Otwórz panel palców") { GestureControl.shared.openPanel() }
+                NavigationLink("Ulubione na ekranie głównym", value: Route.favorites)
             }
-            Section("Testy") {
-                item("Wszystkie testy i wysyłanie wyników", .tests)
-                item("Mimowolne gesty, diagnostyka", .diagnostics)
+            Section("Sprawdzanie") {
+                NavigationLink("Testy i wysyłanie wyników", value: Route.tests)
             }
             Section("Aplikacja") {
-                item("Ustawienia aplikacji", .appSettings)
-                item("Instalacja i podpisywanie", .signing)
+                NavigationLink("Ustawienia aplikacji", value: Route.appSettings)
+                NavigationLink("Instalacja i podpisywanie", value: Route.signing)
+                LabeledContent("Wersja", value: AppInfo.version)
             }
         }
-        .menuOrder(.fixed)
-        .accessibilityHint("Przechodzi do innych części aplikacji")
+        .navigationTitle("Więcej")
+        .navigationBarTitleDisplayMode(.inline)
+        .contextHelp(.more)
     }
-
-    private func item(_ title: String, _ route: Route) -> some View { Button(title) { Navigator.shared.open(route) } }
 }

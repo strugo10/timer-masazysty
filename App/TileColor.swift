@@ -78,15 +78,23 @@ enum TileColor: String, CaseIterable, Codable {
         contrast(rgb, ground) >= 3 && contrast(rgb.map { 1 - $0 }, ground.map { 1 - $0 }) >= 3
     }
 
-    /// Kolejno: trzy ekrany timerów i timer dyktowany.
+    /// Kolory na start: dziewięć pierwszych timerów i timer dyktowany.
     static let timers: [TileColor] = [.yellow, .blue, .maroon, .orange, .purple, .turquoise, .lime, .brown, .pink, .green]
     static let stopwatches: [TileColor] = [.black, .sky, .red]
 
     /// Kolory do wyboru: własny i te, których nie ma żaden inny przycisk.
-    static func free(own: TileColor, used: [TileColor]) -> [TileColor] { allCases.filter { $0 == own || !used.contains($0) } }
+    /// Gdy timerów jest więcej niż kolorów, wszystkie są do wyboru.
+    static func free(own: TileColor, used: [TileColor]) -> [TileColor] {
+        let free = allCases.filter { $0 == own || !used.contains($0) }
+        return free.count > 1 ? free : allCases
+    }
+
+    /// Kolor nowego przycisku: pierwszy, którego jeszcze nie ma, a potem po kolei od początku.
+    static func next(used: [TileColor], number: Int) -> TileColor { allCases.first { !used.contains($0) } ?? allCases[number % allCases.count] }
 
     static func luminance(_ rgb: [Double]) -> Double {
-        zip([0.2126, 0.7152, 0.0722], rgb).map { $0 * ($1 <= 0.04045 ? $1 / 12.92 : pow(($1 + 0.055) / 1.055, 2.4)) }.reduce(0, +)
+        func linear(_ part: Double) -> Double { part <= 0.04045 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4) }
+        return 0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2])
     }
 
     static func contrast(_ a: [Double], _ b: [Double]) -> Double {

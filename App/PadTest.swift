@@ -416,7 +416,7 @@ struct PadTestView: View {
                 Section(group.id) { ForEach(group.items) { row($0) } }
             }
             Section {
-                Button("Wyniki i wysyłanie: ekran Testy") { Navigator.shared.open(.tests) }
+                Button("Wyniki i wysyłanie") { Navigator.shared.open(.results) }
             } header: {
                 Text("Zapisane próby: \(test.attempts)")
             }

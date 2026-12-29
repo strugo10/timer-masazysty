@@ -44,7 +44,7 @@ final class ClockEngine: ObservableObject {
         scheduleBackup()
         guard settings.isOn else { return KeepAlive.remove(.clock) }
         KeepAlive.add(.clock)
-        if settings.band, BandSettings.current.mode == .direct { BandLink.shared.connect() }
+        if settings.band, BandSettings.current.mode == .direct { BandHub.shared.connect() }
         loop = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -81,13 +81,10 @@ final class ClockEngine: ObservableObject {
         center.removePendingNotificationRequests(withIdentifiers: [id])
         // W trakcie sesji opaska należy do timera, żeby sygnały się nie mieszały.
         let band = BandSettings.current, toBand = settings.band && !isMuted && !sessionRuns && band.mode != .off
-        if toBand, band.mode == .direct, BandLink.shared.state == .ready {
-            let beats = ClockPlan.beats(hour: slot.hour, minute: slot.minute, band)
-            await sleep(until: slot.date, lead: beats.first == .short ? 0 : band.wakeLead)
-            if Task.isCancelled { return }
-            BandLink.shared.play(beats)
+        if toBand, band.mode == .direct, BandHub.shared.isReady {
+            BandHub.shared.play(at: slot.date) { ClockPlan.beats(hour: slot.hour, minute: slot.minute, $0) }
         } else if toBand {
-            if band.mode == .direct { BandLink.shared.connect() }
+            if band.mode == .direct { BandHub.shared.connect() }
             // Opaska wibruje na powiadomienia iPhone'a, a dźwięk odtwarza aplikacja.
             await add(slot, id: "band-clock", sound: "silence.wav")
         }
@@ -99,8 +96,8 @@ final class ClockEngine: ObservableObject {
         if !Task.isCancelled { scheduleBackup() }
     }
 
-    private func sleep(until date: Date, lead: Double = 0) async {
-        try? await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow - lead)))
+    private func sleep(until date: Date) async {
+        try? await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow)))
     }
 
     /// Rozmowy telefonicznej zegar nie zagłusza.

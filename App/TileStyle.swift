@@ -18,7 +18,7 @@ enum TileStyle: String, CaseIterable, Codable {
         }
     }
 
-    /// Na ekranie głównym trzy różne, dalej prostokąty.
+    /// Trzy pierwsze timery mają różne rysunki, dalej są prostokąty.
     static func standard(_ index: Int) -> TileStyle {
         let first: [TileStyle] = [.ring, .hourglass, .candle]
         return first.indices.contains(index) ? first[index] : .block

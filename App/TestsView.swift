@@ -28,13 +28,16 @@ enum TestLog {
         ].filter { !$0.lines.isEmpty }
     }
 
-    static var header: String { "\(AppInfo.header), opaska \(BandLink.shared.model ?? "nieznana")" }
+    static var header: String {
+        let bands = BandHub.shared.links.map { "\($0.name) (\($0.model ?? "model nieznany"))" }
+        return "\(AppInfo.header), opaski: \(bands.isEmpty ? "brak" : bands.joined(separator: ", "))"
+    }
 
-    /// Trzy ostatnie dokończone pomiary. Starsze i przerwane wydłużały raport do kilkunastu części.
+    /// Pięć ostatnich dokończonych pomiarów, bo opasek może być kilka. Starsze i przerwane wydłużały raport do kilkunastu części.
     private static func lastRuns(_ lines: [String]) -> [String] {
         var runs: [[String]] = []
         for line in lines { if line.hasPrefix("--- ") || runs.isEmpty { runs.append([line]) } else { runs[runs.count - 1].append(line) } }
-        return runs.filter { !($0.last ?? "").contains("Przerwano") }.suffix(3).flatMap { $0 }
+        return runs.filter { !($0.last ?? "").contains("Przerwano") }.suffix(5).flatMap { $0 }
     }
 
     /// Nazwa zgłoszenia mówi, czego dotyczą wpisy, np. „Panel dotykowy, Test wibracji zegara”.
@@ -72,47 +75,48 @@ enum TestLog {
     }
 }
 
-/// Wszystkie testy w jednym miejscu i jedno wysyłanie wyników.
+/// Wszystkie testy w jednym miejscu, podzielone na części. Każda opaska ma własną.
 struct TestsView: View {
-    @EnvironmentObject private var phone: GestureTest
     @ObservedObject private var monitor = GestureMonitor.shared
-    @Environment(\.openURL) private var openURL
-    @State private var parts: [TestLog.Part] = []
-    @State private var urls: [URL] = []
-    @State private var sent: Set<Int> = []
-    @State private var hasToken = false
-    @State private var isSending = false
-    @State private var confirmClear = false
-    @State private var speaker = Speaker()
-
-    private var isDirect: Bool { BandSettings.current.mode == .direct }
-    private var text: String { ([TestLog.header] + TestLog.lines(parts)).joined(separator: "\n") }
+    @ObservedObject private var hub = BandHub.shared
+    @ObservedObject private var control = GestureControl.shared
 
     var body: some View {
         List {
-            Section {
-                link("Mimowolne gesty", monitor.isOn ? "Diagnostyka trwa. \(monitor.stats.summary)" : "Które gesty wywołują się same w ciągu dnia. Teraz wyłączone", .diagnostics)
-                link("Panel dotykowy", "Obroty z palcami, zsuwanie, gesty TalkBacka i pisanie liter", .padTest)
-                link("Ruchy telefonu", "Obroty, odchylenia i dźgnięcia bez palców na ekranie", .gestureTest)
-            } header: {
-                Text("Gesty")
+            Section("Wyniki") {
+                link("Wyniki i wysyłanie", "Zebrane próby ze wszystkich testów", .results)
+            }
+            Section("Gesty bez dotykania ekranu") {
+                link("Mimowolne gesty", monitor.isOn ? "Trwa. \(monitor.stats.summary)" : "Które ruchy zdarzają się same w ciągu dnia. Teraz wyłączone", .diagnostics)
+                link("Ruchy telefonu", "Obroty, odchylenia i dźgnięcia", .gestureTest)
             }
             Section {
-                link("Przyciski i ruchy opaski", "Machanie, odrzucanie połączenia, zdjęcie z ręki", .bandInput)
-                link("Wibracje timera", "iPhone leży na opasce i liczy jej bzyknięcia", .measure)
-                link("Wibracje zegara", "To samo dla godzin i kwadransów. Rusza od razu", .clockTest)
+                link("Panel dotykowy", "Gesty palcami, gesty TalkBacka i pisanie liter", .padTest)
+                Button("Próba liczby palców") {
+                    control.tellsFingers = true
+                    control.openPanel()
+                }
+                if !control.fingersResult.isEmpty { LabeledContent("Ostatnia próba", value: control.fingersResult) }
             } header: {
-                Text("Opaska")
+                Text("Gesty na ekranie")
             } footer: {
-                if !isDirect { Text("Te testy wymagają sterowania przez Bluetooth. Włącza się je na ekranie Opaska.") }
+                Text("Próba liczby palców mówi, ile palców widzi iPhone. Gesty pięcioma palcami pojawią się na listach dopiero po udanym zsunięciu lub rozsunięciu.")
             }
-            .disabled(!isDirect)
-            results
+            if BandSettings.current.mode == .direct {
+                ForEach(hub.links.filter { hub.isOn($0) }, id: \.id) { band in
+                    Section("Opaska: \(band.name)") {
+                        link("Przyciski i ruchy", "Co opaska przysyła do iPhone'a", .bandInput(band.id))
+                        link("Wibracje", "iPhone leży na opasce i mierzy jej wibracje", .measure(band.id))
+                    }
+                }
+            } else {
+                Section("Opaski") { Text("Testy opasek wymagają sterowania przez Bluetooth. Włącza się je na karcie Więcej, w pozycji Opaski.") }
+            }
         }
         .navigationTitle("Testy")
         .navigationBarTitleDisplayMode(.inline)
         .contextHelp(.tests)
-        .onAppear { refresh() }
+        .onAppear { if BandSettings.current.mode == .direct { hub.connect() } }
     }
 
     private func link(_ title: String, _ detail: String, _ route: Route) -> some View {
@@ -122,6 +126,29 @@ struct TestsView: View {
                 Text(detail).font(.subheadline).foregroundStyle(Color.secondary)
             }
         }
+    }
+}
+
+/// Wyniki wszystkich testów i jedno wspólne wysyłanie.
+struct ResultsView: View {
+    @EnvironmentObject private var phone: GestureTest
+    @Environment(\.openURL) private var openURL
+    @State private var parts: [TestLog.Part] = []
+    @State private var urls: [URL] = []
+    @State private var sent: Set<Int> = []
+    @State private var hasToken = false
+    @State private var isSending = false
+    @State private var confirmClear = false
+    @State private var speaker = Speaker()
+
+    private var text: String { ([TestLog.header] + TestLog.lines(parts)).joined(separator: "\n") }
+
+    var body: some View {
+        List { results }
+            .navigationTitle("Wyniki testów")
+            .navigationBarTitleDisplayMode(.inline)
+            .contextHelp(.tests)
+            .onAppear { refresh() }
     }
 
     private var results: some View {
@@ -151,8 +178,6 @@ struct TestsView: View {
                         Button("Wróć", role: .cancel) {}
                     }
             }
-        } header: {
-            Text("Wyniki")
         } footer: {
             Text("Raport na GitHubie jest publiczny. Nie ma w nim tętna ani klucza opaski."
                  + (hasToken ? " Po wysłaniu lista się wyczyści." : " Bez tokenu trzeba go zatwierdzić na stronie przyciskiem Create, a po wysłaniu wyczyścić tutaj."))

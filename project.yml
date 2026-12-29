@@ -14,14 +14,14 @@ targets:
       properties:
         CFBundleDisplayName: tricky timer
         CFBundleName: tricky timer
-        CFBundleShortVersionString: "5.6"
-        CFBundleVersion: "37"
+        CFBundleShortVersionString: "6.0"
+        CFBundleVersion: "38"
         CFBundleLocalizations: [pl]
         UILaunchScreen: {UIColorName: Start}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSAlarmKitUsageDescription: Alarm poinformuje Cię o końcu sesji, także w trybie cichym.
         UIBackgroundModes: [audio, bluetooth-central]
-        NSBluetoothAlwaysUsageDescription: Aplikacja steruje wibracją opaski Xiaomi i odbiera naciśnięcia jej przycisków.
+        NSBluetoothAlwaysUsageDescription: Aplikacja steruje wibracją opasek i odbiera naciśnięcia ich przycisków.
         NSAppleMusicUsageDescription: Opaska i gesty mogą sterować odtwarzaniem w aplikacji Muzyka.
         NSMotionUsageDescription: Test i diagnostyka gestów mierzą ruchy telefonu, a pomiar opaski jej wibracje.
         NSMicrophoneUsageDescription: Mikrofon słucha dyktowanego polecenia, a pomiar opaski mierzy siłę jej wibracji.

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Ustawienia opaski, wspólne dla wszystkich timerów.
+/// Ustawienia wibracji, wspólne dla wszystkich timerów. `current` to ustawienia ogólne, a każda opaska połączona przez Bluetooth ma jeszcze własne.
 struct BandSettings: Codable, Equatable {
     enum Mode: String, CaseIterable, Codable {
         case off, notifications, direct
@@ -72,16 +72,35 @@ struct BandSettings: Codable, Equatable {
     /// O ile sekund wcześniej zacząć, żeby po obudzeniu opaski sygnał przyszedł na czas.
     var wakeLead: Double { wake != BandWake.none ? 1.5 : 0 }
 
+    /// Sposób wywołania wibracji w opaskach Huami.
+    var way: BandHuami.Way?
+
     private static let key = "band"
 
     static var current: BandSettings {
-        get {
-            UserDefaults.standard.data(forKey: key)
-                .flatMap { try? JSONDecoder().decode(BandSettings.self, from: $0) } ?? BandSettings()
-        }
-        set {
-            if let data = try? JSONEncoder().encode(newValue) { UserDefaults.standard.set(data, forKey: key) }
-        }
+        get { load(key) ?? BandSettings() }
+        set { newValue.save(key) }
+    }
+
+    /// Ustawienia jednej opaski, jeśli już je ma.
+    static func own(_ id: String) -> BandSettings? { load("\(key)-\(id)") }
+    func saveOwn(_ id: String) { save("\(Self.key)-\(id)") }
+    static func removeOwn(_ id: String) { UserDefaults.standard.removeObject(forKey: "\(key)-\(id)") }
+
+    private static func load(_ key: String) -> BandSettings? {
+        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(BandSettings.self, from: $0) }
+    }
+
+    private func save(_ key: String) { if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: key) } }
+
+    /// Opaska Huami przyjmuje dokładną długość wibracji i nie wymaga budzenia.
+    static var huami: BandSettings {
+        var settings = BandSettings()
+        settings.mode = .direct
+        settings.timing = BandHuami.timing
+        settings.wake = BandWake.none
+        settings.pause = 700
+        return settings
     }
 }
 

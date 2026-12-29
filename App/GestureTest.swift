@@ -271,7 +271,7 @@ struct GestureTestView: View {
                 }
             }
             Section {
-                Button("Wyniki i wysyłanie: ekran Testy") { Navigator.shared.open(.tests) }
+                Button("Wyniki i wysyłanie") { Navigator.shared.open(.results) }
             } header: {
                 Text("Zapisane próby: \(test.attempts)")
             } footer: {

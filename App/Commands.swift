@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Czynności wspólne dla przycisków, gestów i poleceń głosowych.
 @MainActor
@@ -12,6 +13,8 @@ final class Commands: ObservableObject {
     /// Timer, który ma zastąpić trwającą sesję.
     @Published var replacement: Pending?
     @Published var confirmsStop = false
+    /// Duży timer lub stoper, na który po uruchomieniu ma przejść fokus VoiceOvera.
+    private(set) var awaited: Favorite?
     /// Timer, stoper lub dyktowanie, na którym ostatnio był fokus VoiceOvera.
     var focused: GestureTarget.Item? { didSet { if case .timer(let index)? = focused { focusedTimer = index } } }
     private var focusedTimer: Int?
@@ -30,19 +33,20 @@ final class Commands: ObservableObject {
         self.session = session
         self.stopwatches = stopwatches
         GestureControl.shared.perform = { [weak self] in self?.perform($0) }
-        BandControl.shared.isTiming = { [weak session, weak stopwatches] in session?.running != nil || stopwatches?.running.isEmpty == false }
+        BandControl.isTiming = { [weak session, weak stopwatches] in session?.running != nil || stopwatches?.running.isEmpty == false }
         GestureControl.shared.title = { [weak self] in self?.title($0) ?? "" }
     }
 
     // MARK: Timery
 
     func start(_ index: Int, _ preset: TimerPreset? = nil) {
-        let pending = Pending(index: index, preset: preset ?? store.presets[index])
+        let pending = Pending(index: index, preset: preset ?? store[index])
         if session.running == nil { run(pending) } else { replacement = pending }
     }
 
     func run(_ pending: Pending) {
-        store.selected = pending.index
+        if pending.index != TimerPreset.dictated { store.selected = pending.index }
+        show(.timer(pending.index))
         Task {
             await session.start(pending.preset, index: pending.index)
             if session.running != nil {
@@ -51,9 +55,34 @@ final class Commands: ObservableObject {
         }
     }
 
+    /// Po uruchomieniu z ekranu głównego otwiera się karta, na której timer lub stoper widać w powiększeniu.
+    private func show(_ item: Favorite) {
+        let navigator = Navigator.shared, tab = { if case .timer = item { Navigator.Tab.timers } else { .stopwatches } }()
+        guard UIApplication.shared.applicationState == .active, [.main, tab].contains(navigator.tab), navigator.path.isEmpty else { return }
+        awaited = item
+        navigator.tab = tab
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            if awaited == item { awaited = nil }
+        }
+    }
+
+    /// Uruchamia albo zatrzymuje stoper wybrany na ekranie.
+    func toggleWatch(_ index: Int) {
+        if !stopwatches[index].isRunning { show(.stopwatch(index)) }
+        stopwatches.toggle(index)
+    }
+
+    func activate(_ favorite: Favorite) {
+        switch favorite {
+        case .timer(let index): toggle(index)
+        case .stopwatch(let index): toggleWatch(index)
+        }
+    }
+
     func toggle(_ index: Int) {
         guard let running = session.running else { return start(index) }
-        guard running.index == index else { return say("Trwa inny timer: \(store.title(running.index))") }
+        guard running.index == index else { return start(index) }
         if running.isPaused { Task { await session.resume() } } else { session.pause() }
     }
 
@@ -101,18 +130,41 @@ final class Commands: ObservableObject {
     func dictate() {
         if dictation.isListening { return dictation.finish() }
         Task {
-            switch await dictation.listen() {
+            switch await dictation.listen(for: named.map(\.name)) {
             case .cancelled: break
             case .failed(let reason): say(reason)
             case .heard(let text):
-                guard let command = VoiceCommand.parse(text) else { return say("Nie rozumiem: \(text)") }
-                perform(command)
+                let saved = named
+                guard let command = VoiceCommand.parse(text, names: saved.map(\.name)) else { return say("Nie rozumiem: \(text)") }
+                if case .saved(let place) = command { launch(saved[place].item) } else { perform(command) }
             }
+        }
+    }
+
+    /// Wszystko, co można uruchomić po nazwie. Timer bez nazwy uruchamia się po długości.
+    private var named: [(name: String, item: Favorite)] {
+        store.items.compactMap { index in store[index].name.map { ($0, .timer(index)) } } + stopwatches.items.map { (stopwatches.title($0), .stopwatch($0)) }
+            // Stoper z własną nazwą reaguje też na numer.
+            + stopwatches.items.filter { stopwatches[$0].name != nil }.map { ("Stoper \($0 + 1)", .stopwatch($0)) }
+    }
+
+    /// Polecenie głosowe tylko uruchamia, więc niczego trwającego nie zatrzymuje.
+    private func launch(_ item: Favorite) {
+        switch item {
+        case .timer(let index):
+            if let running = session.running, running.index == index {
+                if running.isPaused { Task { await session.resume() } } else { tellLeft() }
+            } else {
+                start(index)
+            }
+        case .stopwatch(let index): if stopwatches[index].isRunning { stopwatches.tell(index) } else { toggleWatch(index) }
         }
     }
 
     private func perform(_ command: VoiceCommand) {
         switch command {
+        case .saved: break
+        case .unknown(let name): say("Nie ma timera ani stopera o nazwie: \(name)")
         case .timer(let seconds): dictated(seconds, isAlarm: false)
         case .alarm(let hour, let minute):
             guard let seconds = VoiceCommand.seconds(until: hour, minute, from: Date()) else { return say("Nie rozumiem godziny") }
@@ -130,9 +182,9 @@ final class Commands: ObservableObject {
         // Gdy taki czas ma już gotowy timer, rusza on, razem ze swoimi ustawieniami.
         if !isAlarm, let same = store.index(ofSeconds: seconds) { return start(same) }
         let index = TimerPreset.dictated
-        store.presets[index].setTime(seconds)
+        store[index].setTime(seconds)
         store.hasDictated = true
-        var preset = store.presets[index]
+        var preset = store[index]
         // Na budzik o godzinie nie wolno zaspać, więc dzwoni alarm systemowy.
         if isAlarm { preset.endsWithAlarm = true }
         start(index, preset)
@@ -142,7 +194,9 @@ final class Commands: ObservableObject {
 
     private func perform(_ target: GestureTarget) {
         switch (target.item, target.action) {
-        case (.timer(let index), .toggle): toggle(index)
+        case (.timer(let index), .toggle):
+            // Gest nie ma jak zapytać, czy zakończyć inny timer.
+            if let running = session.running, running.index != index { say("Trwa inny timer: \(store.title(running.index))") } else { toggle(index) }
         case (.timer(let index), .stop): if session.running?.index == index { stop() }
         case (.timer, .tell), (.anyTimer, .tell): tellLeft()
         case (.anyTimer, .stop): stop()
@@ -156,11 +210,11 @@ final class Commands: ObservableObject {
         case (.stopwatch(let index), .tell): stopwatches.tell(index)
         case (.stopwatch(let index), .reset): stopwatches.reset(index)
         case (.dictation, _): dictate()
-        case (.bandQuestion, _): BandControl.shared.askOnBand()
+        case (.bandQuestion, _): BandHub.shared.ask()
         case (.focused, _): tellAll()
         case (.testPanel, .letters): PadTest.shared.open(.anyLetter)
         case (.testPanel, _): PadTest.shared.open(.anyGesture)
-        case (.music, .ask): BandControl.shared.askOnBand(aboutMusic: true)
+        case (.music, .ask): BandHub.shared.ask(aboutMusic: true)
         case (.music, let action): if let problem = MusicControl.shared.perform(action) { say(problem) }
         case (.phone, _): PhoneFinder.shared.toggle()
         case (.panel, _): GestureControl.shared.togglePanel()

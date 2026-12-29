@@ -173,10 +173,6 @@ struct GestureMonitorView: View {
     var body: some View {
         List {
             Section {
-                NavigationLink("Mimowolne gesty, diagnostyka", value: Route.diagnostics)
-                NavigationLink("Wszystkie testy", value: Route.tests)
-            }
-            Section {
                 if control.list.isEmpty { Text("Brak. Gesty przypisuje się niżej na tym ekranie albo w ustawieniach timera, stopera, zegara i dyktowania.") }
                 ForEach(control.list, id: \.id) { entry in
                     HStack {
@@ -218,15 +214,7 @@ struct GestureMonitorView: View {
             MusicAccessRow()
             Section {
                 Button("Otwórz panel palców") { control.openPanel() }
-                Button("Próba liczby palców na panelu") {
-                    control.tellsFingers = true
-                    control.openPanel()
-                }
-                if !control.fingersResult.isEmpty { LabeledContent("Ostatnia próba", value: control.fingersResult) }
-            } footer: {
-                Text("Próba sprawdza, ile palców dociera do aplikacji. Gesty pięcioma palcami pojawią się na listach dopiero po udanym zsunięciu lub rozsunięciu.")
             }
-            if BandSettings.current.mode == .direct { BandButtonRows() }
         }
         .defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("-gestyDol") ? .bottom : .top)
         .navigationTitle("Gesty")

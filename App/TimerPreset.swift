@@ -46,10 +46,10 @@ struct TimerPreset: Codable, Equatable {
     var endRepeats = 1
     var keepScreenOn = false
 
-    /// Timery na jednym ekranie i ekrany z timerami.
+    /// Na start trzy nagłówki po trzy timery.
     static let count = 3
     static let pages = 3
-    /// Miejsce timera podyktowanego głosem, po wszystkich pozostałych.
+    /// Numer timera podyktowanego głosem. Nowe timery go omijają.
     static let dictated = count * pages
     static let defaults = [15, 30, 60].map { TimerPreset(minutes: $0) }
     static let longest = 24 * 60 - 1
@@ -63,7 +63,7 @@ struct TimerPreset: Codable, Equatable {
         return preset
     }
 
-    /// Ekran główny, praca, kuchnia i timer dyktowany.
+    /// Podstawowe, praca, kuchnia i timer dyktowany.
     static let all = defaults + [20, 45, 90].map { TimerPreset(minutes: $0) } + [3, 5, 10].map(plain) + [plain(5)]
 
     static let finishPercents = [0, 5, 10, 15, 20, 25]

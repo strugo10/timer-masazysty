@@ -204,6 +204,9 @@ final class GestureControl: ObservableObject {
     }
 
     func remove(_ gesture: String) { targets[gesture] = nil }
+
+    /// Usunięty timer albo stoper nie blokuje już gestów.
+    func forget(_ item: GestureTarget.Item) { if targets.values.contains(where: { $0.item == item }) { targets = targets.filter { $0.value.item != item } } }
     func clear() { targets = [:] }
 
     static func name(_ id: String?) -> String {
@@ -558,7 +561,7 @@ struct GestureRows: View {
             case .panel: Text("Na panelu wykonuje się gesty z jednym palcem lub kilkoma. Bez VoiceOvera zsuwanie i rozsuwanie dwóch palców działa też na zwykłych ekranach.")
             default:
                 Text((hasUniversal ? "Uniwersalny to gest z ekranu Gesty, osobny dla timerów i osobny dla stoperów. Działa też tutaj, a własny gest możesz do niego dodać. " : "")
-                     + "Na liście są tylko wolne gesty. Gesty z palcami wykonuje się na panelu palców. Otwiera go \(control.panelGesture == "Brak" ? "pozycja Panel palców w Menu" : "gest: \(control.panelGesture)").")
+                     + "Na liście są tylko wolne gesty. Gesty z palcami wykonuje się na panelu palców. Otwiera go \(control.panelGesture == "Brak" ? "przycisk Otwórz panel palców na karcie Więcej" : "gest: \(control.panelGesture)").")
             }
         }
     }
