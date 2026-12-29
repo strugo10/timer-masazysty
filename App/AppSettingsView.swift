@@ -3,14 +3,12 @@ import SwiftUI
 
 /// Ustawienia wspólne dla całej aplikacji.
 struct AppSettingsView: View {
-    @EnvironmentObject private var store: TimerStore
     @ObservedObject private var clock = ClockEngine.shared
     @ObservedObject private var control = GestureControl.shared
     @Environment(\.openURL) private var openURL
     @AppStorage(Appearance.key) private var appearance = Appearance.dark
     @AppStorage(ProgressDirection.key) private var direction = ProgressDirection.down
     @State private var voices: [AVSpeechSynthesisVoice] = []
-    @State private var names: [String] = []
     @State private var hasToken = GitHubReport.token != nil
     @State private var speaker = Speaker()
 
@@ -35,20 +33,6 @@ struct AppSettingsView: View {
                 Text("Głos aplikacji")
             } footer: {
                 Text("Tym głosem mówi zegar, a także stoper i gesty, gdy ekran jest zablokowany albo VoiceOver wyłączony. Głos VoiceOvera zmienia się w Ustawieniach iPhone'a.")
-            }
-            Section {
-                ForEach(names.indices, id: \.self) { index in
-                    // Tekst z pola zostaje osobno, bo zapisana nazwa traci spację na końcu i w trakcie pisania by ją zjadała.
-                    NameField(title: "Ekran \(index + 1)", placeholder: store.pageNames[index],
-                              name: Binding(get: { names[index].isEmpty ? nil : names[index] }, set: {
-                                  names[index] = $0 ?? ""
-                                  store.rename(index, to: $0 ?? "")
-                              }))
-                }
-            } header: {
-                Text("Nazwy ekranów")
-            } footer: {
-                Text("Pusta nazwa przywraca domyślną.")
             }
             Section("Gesty telefonu") {
                 ChoiceRow(title: "Kiedy działają gesty bez palców", options: GestureControl.Scope.allCases, selection: $control.scope) { $0.name }
@@ -78,7 +62,6 @@ struct AppSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .contextHelp(.appSettings)
         .onAppear {
-            names = store.pageNames
             voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("pl") }.sorted { $0.name < $1.name }
         }
         .onDisappear { clock.stopSound() }

@@ -13,7 +13,7 @@ struct SettingsPage: View {
     /// Koniec to albo jeden z dźwięków, albo alarm systemowy.
     private enum End: Hashable { case sound(EndSound), alarm }
 
-    private var preset: TimerPreset { store.presets[index] }
+    private var preset: TimerPreset { store[index] }
 
     var body: some View {
         Form {
@@ -22,9 +22,9 @@ struct SettingsPage: View {
                     NameField(title: "Nazwa", placeholder: "Bez nazwy", name: binding(\.name))
                 }
                 time
-                ColorRow(color: Binding(get: { store.color(index) }, set: { store.presets[index].color = $0 }))
+                ColorRow(color: Binding(get: { store.color(index) }, set: { store[index].color = $0 }))
                 ChoiceRow(title: "Wygląd", options: TileStyle.allCases,
-                          selection: Binding(get: { store.style(index) }, set: { store.presets[index].style = $0 })) { $0.name }
+                          selection: Binding(get: { store.style(index) }, set: { store[index].style = $0 })) { $0.name }
                 ForEach(0..<3) { interval($0) }
                 ChoiceRow(title: "Znaczenie sygnałów", options: SignalSystem.allCases, selection: binding(\.system),
                           hint: preset.system.explanation) { $0.name }
@@ -52,21 +52,11 @@ struct SettingsPage: View {
                 }
                 if !preset.endsWithAlarm {
                     ChoiceRow(title: "Powtórzenia końca", options: Array(1...preset.endSound.maxRepeats),
-                              selection: Binding(get: { repeats }, set: { store.presets[index].endRepeats = $0 })) {
+                              selection: Binding(get: { repeats }, set: { store[index].endRepeats = $0 })) {
                         $0 == 1 ? "1 raz" : "\($0) razy"
                     }
                 }
                 Toggle("Nie wygaszaj ekranu", isOn: binding(\.keepScreenOn))
-            }
-            if BandSettings.current.mode == .direct, session.running == nil {
-                Section {
-                    Button("Test wibracji, iPhone na opasce") {
-                        store.selected = index
-                        session.testRequest = index
-                    }
-                } footer: {
-                    Text("Połóż iPhone'a na zdjętej opasce. Timer pobiegnie szybciej, a aplikacja policzy bzyknięcia i powie, czy się zgadzają.")
-                }
             }
             GestureRows(item: .timer(index))
             if index == TimerPreset.dictated { GestureRows(item: .dictation) }
@@ -75,7 +65,7 @@ struct SettingsPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .contextHelp(.timer)
         .sheet(isPresented: $choosingTime) {
-            TimePickerView(total: preset.totalSeconds) { store.presets[index].setTime($0) }
+            TimePickerView(total: preset.totalSeconds) { store[index].setTime($0) }
         }
     }
 
@@ -94,12 +84,12 @@ struct SettingsPage: View {
                    value: { preset.spoken }, adjust: { step in
             let minutes = preset.minutes, seconds = preset.totalSeconds
             if step > 0 {
-                store.presets[index].setTime(min(TimerPreset.longest / 5 * 5, (minutes / 5 + 1) * 5) * 60)
+                store[index].setTime(min(TimerPreset.longest / 5 * 5, (minutes / 5 + 1) * 5) * 60)
             } else {
                 // Poniżej pięciu minut co minutę, bo skok do pięciu wydłużałby krótki timer.
                 let part = seconds > 300 ? 300 : 60
                 guard seconds > 60 else { return nil }
-                store.presets[index].setTime((seconds - 1) / part * part)
+                store[index].setTime((seconds - 1) / part * part)
             }
             return preset.spoken
         })
@@ -109,13 +99,13 @@ struct SettingsPage: View {
         let current = preset.validIntervals[slot]
         ChoiceRow(title: "Interwał \(Self.names[slot])", options: preset.intervalOptions(slot),
                   selection: Binding(get: { preset.validIntervals[slot].minutes }, set: {
-                      store.presets[index].intervals[slot].minutes = $0
+                      store[index].intervals[slot].minutes = $0
                       if $0 > 0 { session.preview(marks($0), sound: .none, after: 0.5) }
                   })) { $0 == 0 ? "Brak" : "Co \($0) min" }
         if current.minutes > 0 {
             ChoiceRow(title: "Dźwięk interwału \(Self.namesOf[slot])", options: SignalSound.allCases,
                       selection: Binding(get: { preset.validIntervals[slot].sound }, set: {
-                          store.presets[index].intervals[slot].sound = $0
+                          store[index].intervals[slot].sound = $0
                           session.preview(marks(current.minutes), sound: $0, after: 1)
                       }),
                       hint: "Stuknij dwukrotnie, aby posłuchać",
@@ -132,10 +122,10 @@ struct SettingsPage: View {
         Binding(get: { preset.endsWithAlarm ? .alarm : .sound(preset.endSound) }, set: { choice in
             switch choice {
             case .alarm:
-                store.presets[index].endsWithAlarm = true
+                store[index].endsWithAlarm = true
             case .sound(let sound):
-                store.presets[index].endsWithAlarm = false
-                store.presets[index].endSound = sound
+                store[index].endsWithAlarm = false
+                store[index].endSound = sound
                 session.preview(sound, repeats: 1, after: 1.2)
             }
         })
@@ -143,8 +133,8 @@ struct SettingsPage: View {
 
     private func binding<Value>(_ path: WritableKeyPath<TimerPreset, Value>,
                                 changed: @escaping (Value) -> Void = { _ in }) -> Binding<Value> {
-        Binding(get: { store.presets[index][keyPath: path] }, set: {
-            store.presets[index][keyPath: path] = $0
+        Binding(get: { store[index][keyPath: path] }, set: {
+            store[index][keyPath: path] = $0
             changed($0)
         })
     }

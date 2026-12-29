@@ -3,7 +3,7 @@ import SwiftUI
 /// Ustawienia gadającego zegara.
 struct ClockView: View {
     @ObservedObject private var clock = ClockEngine.shared
-    @ObservedObject private var link = BandLink.shared
+    @ObservedObject private var hub = BandHub.shared
     @State private var speaker = Speaker()
 
     private static let hint = "Stuknij dwukrotnie, aby posłuchać"
@@ -63,13 +63,12 @@ struct ClockView: View {
                 if clock.settings.band, BandSettings.current.mode == .direct {
                     Button("Wypróbuj godzinę siódmą") { vibrate(hour: 7, minute: 0) }
                     Button("Wypróbuj trzeci kwadrans") { vibrate(hour: 7, minute: 45) }
-                    NavigationLink("Test wibracji, iPhone na opasce", value: Route.clockTest)
                 }
             } header: {
                 Text("Opaska")
             } footer: {
                 switch BandSettings.current.mode {
-                case .off: Text("Wibracje są wyłączone na ekranie Opaska.")
+                case .off: Text("Wibracje są wyłączone na ekranie Opaski.")
                 case .notifications: Text("Przez powiadomienia każda zapowiedź to jedna wibracja.")
                 case .direct: Text("Godzina: piątki, potem jedynki. Kwadrans: stuknięcie i od jednego do trzech bzyknięć.")
                 }
@@ -80,7 +79,7 @@ struct ClockView: View {
         .navigationBarTitleDisplayMode(.inline)
         .contextHelp(.clock)
         .onAppear {
-            if clock.settings.band, BandSettings.current.mode == .direct { link.connect() }
+            if clock.settings.band, BandSettings.current.mode == .direct { hub.connect() }
         }
         .onDisappear { clock.stopSound() }
     }
@@ -96,7 +95,7 @@ struct ClockView: View {
     private func listen(after delay: Double = 0) { clock.preview(hour: 15, minute: 15, clock.settings, after: delay) }
 
     private func vibrate(hour: Int, minute: Int) {
-        guard link.play(ClockPlan.beats(hour: hour, minute: minute, .current)) else { return speaker.say(link.state.text) }
-        Task { speaker.say(await link.result()) }
+        guard hub.isReady else { return speaker.say("Żadna opaska nie jest połączona") }
+        hub.play { ClockPlan.beats(hour: hour, minute: minute, $0) }
     }
 }

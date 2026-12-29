@@ -10,7 +10,7 @@ struct TimerApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        let store = TimerStore(), session = MassageSession(), stopwatches = StopwatchStore()
+        let stopwatches = StopwatchStore(), store = TimerStore(stopwatches: stopwatches.catalog), session = MassageSession()
         let commands = Commands(store: store, session: session, stopwatches: stopwatches)
         _store = StateObject(wrappedValue: store)
         _session = StateObject(wrappedValue: session)

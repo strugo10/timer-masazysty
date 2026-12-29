@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Cztery ekrany obok siebie: główny, dwa zestawy timerów i stopery. Przechodzi się między nimi przesunięciem
-/// w lewo lub w prawo, z VoiceOverem trzema palcami.
+/// Cztery karty na dole ekranu: główna, timery, stopery i reszta.
 struct ContentView: View {
     @EnvironmentObject private var store: TimerStore
     @EnvironmentObject private var session: MassageSession
@@ -9,66 +8,43 @@ struct ContentView: View {
     @EnvironmentObject private var commands: Commands
 
     @ObservedObject private var navigator = Navigator.shared
-    @State private var newName: String?
-    @State private var speaker = Speaker()
     @AppStorage(Appearance.key) private var appearance = Appearance.dark
-
-    private var page: Int { navigator.page }
 
     init() {
         // Argumenty uruchomienia pozwalają zrobić zrzuty ekranów w symulatorze.
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.count > 1 else { return }
-        let routes: [String: Route] = ["-gesty": .gestures, "-gestyDol": .gestures, "-diagnostyka": .diagnostics, "-testy": .tests, "-testGestow": .gestureTest, "-testPanelu": .padTest, "-opaska": .band, "-zaawansowane": .advanced,
-                                       "-pomiar": .measure, "-przyciski": .bandInput, "-zegar": .clock, "-ustawienia": .timer(1), "-stoperUstawienia": .stopwatch(0),
-                                       "-aplikacja": .appSettings]
-        if let route = arguments.compactMap({ routes[$0] }).first { Navigator.shared.path = [route] }
-        if arguments.contains("-kuchnia") { Navigator.shared.page = 2 }
-        if arguments.contains("-stopery") { Navigator.shared.page = TimerStore.stopwatchPage }
+        let routes: [String: Route] = ["-gesty": .gestures, "-gestyDol": .gestures, "-diagnostyka": .diagnostics, "-testy": .tests, "-wyniki": .results,
+                                       "-testGestow": .gestureTest, "-testPanelu": .padTest, "-opaski": .bands, "-zegar": .clock, "-ustawienia": .timer(1),
+                                       "-stoperUstawienia": .stopwatch(0), "-aplikacja": .appSettings, "-ulubione": .favorites]
+        let tabs: [String: Navigator.Tab] = ["-timery": .timers, "-stopery": .stopwatches, "-wiecej": .more]
+        if let tab = arguments.compactMap({ tabs[$0] }).first { Navigator.shared.tab = tab }
+        if let route = arguments.compactMap({ routes[$0] }).first {
+            Navigator.shared.tab = .more
+            Navigator.shared.path = [route]
+        }
+        #if DEBUG
+        for (name, route) in [("-opaska", Route.band), ("-pomiar", Route.measure), ("-przyciski", Route.bandInput)] where arguments.contains(name) {
+            Navigator.shared.tab = .more
+            Navigator.shared.path = [route(BandHub.shared.addSample())]
+        }
+        #endif
         if let name = UserDefaults.standard.string(forKey: "tarcza"), let face = ClockSettings.Face(rawValue: name) { ClockEngine.shared.settings.face = face }
     }
 
     var body: some View {
-        NavigationStack(path: $navigator.path) {
-            TabView(selection: $navigator.page) {
-                MainPage(open: { navigator.open($0) }).tag(0)
-                ForEach(1..<TimerPreset.pages, id: \.self) { number in
-                    TimersPage(page: number, open: { navigator.open($0) }).tag(number)
-                }
-                StopwatchPage(settings: { navigator.open(.stopwatch($0)) }).tag(TimerStore.stopwatchPage)
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .navigationTitle(store.pageNames[page])
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Button(store.pageNames[page]) { newName = store.pageNames[page] }
-                        .font(.headline)
-                        .foregroundStyle(Color.primary)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityHint("Stuknij dwukrotnie, aby zmienić nazwę ekranu")
-                }
-            }
-            .contextHelp(page == TimerStore.stopwatchPage ? .stopwatch : .main)
-            .navigationDestination(for: Route.self) { destination($0) }
-            .onChange(of: session.testRequest) { _, new in if new != nil { navigator.open(.timerTest) } }
-            .onChange(of: navigator.path) { _, new in if !new.contains(.timerTest) { session.testRequest = nil } }
-            .onChange(of: page) { _, new in pageChanged(new) }
+        TabView(selection: $navigator.tab) {
+            tab(.main, "Główny", "house.fill") { MainPage(open: { navigator.open($0) }) }
+            tab(.timers, "Timery", "timer") { TimersPage(open: { navigator.open($0) }) }
+            tab(.stopwatches, "Stopery", "stopwatch.fill") { StopwatchPage(open: { navigator.open($0) }) }
+            tab(.more, "Więcej", "ellipsis.circle.fill") { MorePage() }
         }
         .preferredColorScheme(appearance.scheme)
         .background(WindowPinch().accessibilityHidden(true))
         // Kafelki z czasem same odbierają te gesty, bo są elementami UIKit.
         .onAppear { connectGestures() }
-        .onChange(of: page) { connectGestures() }
         .accessibilityAction(.magicTap) { magicTap() }
-        .accessibilityAction(.escape) { navigator.page = 0 }
         .task { if ProcessInfo.processInfo.arguments.contains("-panel") { GestureControl.shared.openPanel() } }
-        .alert("Nazwa ekranu", isPresented: Binding(get: { newName != nil }, set: { if !$0 { newName = nil } })) {
-            TextField("Nazwa", text: Binding(get: { newName ?? "" }, set: { newName = $0 }))
-            Button("Zapisz") { store.rename(page, to: newName ?? "") }
-            Button("Domyślna") { store.rename(page, to: "") }
-            Button("Anuluj", role: .cancel) {}
-        }
         .confirmationDialog("Zakończyć timer przed czasem?", isPresented: $commands.confirmsStop, titleVisibility: .visible) {
             Button("Zakończ", role: .destructive) { session.stop() }
             Button("Wróć", role: .cancel) {}
@@ -76,106 +52,87 @@ struct ContentView: View {
         .confirmationDialog("Trwa inny timer. Zakończyć go i zacząć nowy?",
                             isPresented: Binding(get: { commands.replacement != nil }, set: { if !$0 { commands.replacement = nil } }),
                             titleVisibility: .visible, presenting: commands.replacement) { pending in
-            Button("Zacznij \(pending.preset.text)", role: .destructive) { commands.run(pending) }
+            Button("Zacznij \(pending.preset.name ?? pending.preset.text)", role: .destructive) { commands.run(pending) }
             Button("Wróć", role: .cancel) {}
         }
+    }
+
+    private func tab<Page: View>(_ tab: Navigator.Tab, _ title: String, _ image: String, @ViewBuilder page: () -> Page) -> some View {
+        NavigationStack(path: navigator.binding(tab)) {
+            page().navigationDestination(for: Route.self) { destination($0) }
+        }
+        .tabItem { Label(title, systemImage: image) }
+        .tag(tab)
     }
 
     @ViewBuilder private func destination(_ route: Route) -> some View {
         switch route {
         case .timer(let index): SettingsPage(index: index)
         case .stopwatch(let index): StopwatchSettings(index: index)
+        case .favorites: FavoritesView()
         case .clock: ClockView()
-        case .band: BandView()
-        case .advanced: BandAdvancedView()
-        case .measure: BandMeasureView()
-        case .bandInput: BandInputView()
         case .gestures: GestureMonitorView()
-        case .gestureTest: GestureTestView()
         case .appSettings: AppSettingsView()
-        case .signing: HelpContent(page: .signing).appMenu()
-        case .timerTest: BandMeasureView(starts: .session)
-        case .clockTest: BandMeasureView(starts: .clock)
+        case .signing: HelpContent(page: .signing)
+        case .bands: BandsView()
+        case .band(let id): BandPage(id: id) { BandView(link: $0) }
         case .tests: TestsView()
+        case .results: ResultsView()
         case .padTest: PadTestView()
+        case .gestureTest: GestureTestView()
         case .diagnostics: DiagnosticsView()
+        case .bandInput(let id): BandPage(id: id) { BandInputView(link: $0) }
+        case .measure(let id): BandPage(id: id) { BandMeasureView(link: $0) }
         }
     }
 
-    /// Na ekranie głównym zawsze dyktowanie, a dalej wskazany timer lub stoper.
+    /// Na karcie głównej dyktowanie, a dalej wskazany timer lub stoper.
     private func magicTap() {
-        switch page {
-        case 0: commands.dictate()
-        case TimerStore.stopwatchPage:
-            if case .stopwatch(let index)? = commands.focused { stopwatches.toggle(index) } else { stopwatches.toggle(stopwatches.selected) }
-        default:
+        switch navigator.tab {
+        case .main, .more: commands.dictate()
+        case .stopwatches:
+            if case .stopwatch(let index)? = commands.focused { commands.toggleWatch(index) } else { commands.toggleWatch(stopwatches.selected) }
+        case .timers:
             if let running = session.running { return commands.toggle(running.index) }
-            if case .timer(let index)? = commands.focused, index / TimerPreset.count == page { return commands.start(index) }
+            if case .timer(let index)? = commands.focused { return commands.start(index) }
             commands.start(store.selected)
         }
     }
 
     private func connectGestures() {
         commands.magicTap = { magicTap() }
-        commands.escape = { navigator.page = 0 }
-    }
-
-    private func pageChanged(_ page: Int) {
-        if page < TimerPreset.pages { store.page = page }
-        speaker.say("\(store.pageNames[page]), ekran \(page + 1) z \(store.pageNames.count)", after: 0.7)
+        commands.escape = { navigator.tab = .main }
     }
 }
 
-/// Trzy timery w rzędzie, zegar i dyktowanie. Trwający timer, także z innego ekranu, zajmuje środek.
+/// Ekran jednej opaski. Usunięta opaska zostawia tylko wyjaśnienie.
+struct BandPage<Content: View>: View {
+    @ObservedObject private var hub = BandHub.shared
+    let id: String
+    @ViewBuilder let content: (BandLink) -> Content
+
+    var body: some View { if let link = hub.link(id) { content(link) } else { Text("Tej opaski nie ma już na liście.") } }
+}
+
+/// Ulubione, zegar i dyktowanie. Trwający timer nie zasłania zegara, bo powiększa się na karcie Timery.
 struct MainPage: View {
-    @EnvironmentObject private var session: MassageSession
     let open: (Route) -> Void
 
     var body: some View {
-        let running = session.running?.index
         VStack(spacing: 12) {
             TimerNotices()
-            HStack(spacing: 8) {
-                ForEach((0..<TimerPreset.count).filter { $0 != running }, id: \.self) { TimerButton(index: $0, size: .small, open: open) }
-                if running != nil { ClockButton(isSmall: true, open: open) }
-            }
-            .frame(maxHeight: running == nil ? 170 : 120)
-            if let running {
-                TimerButton(index: running, size: .hero, open: open)
-            } else {
-                ClockButton(isSmall: false, open: open)
-            }
-            DictationButton(open: open).frame(maxHeight: running == nil ? 120 : 80)
+            FavoritesTile(open: open).frame(maxHeight: 210)
+            ClockButton(open: open)
+            DictationButton(open: open).frame(maxHeight: 100)
         }
         .padding()
+        .navigationTitle("tricky timer")
+        .navigationBarTitleDisplayMode(.inline)
+        .contextHelp(.main)
     }
 }
 
-/// Dodatkowy zestaw trzech timerów. Trwający jest duży, a dwa pozostałe małe nad nim.
-struct TimersPage: View {
-    @EnvironmentObject private var session: MassageSession
-    let page: Int
-    let open: (Route) -> Void
-
-    var body: some View {
-        let all = (0..<TimerPreset.count).map { page * TimerPreset.count + $0 }
-        VStack(spacing: 12) {
-            TimerNotices()
-            if let running = session.running?.index, all.contains(running) {
-                HStack(spacing: 8) {
-                    ForEach(all.filter { $0 != running }, id: \.self) { TimerButton(index: $0, size: .small, open: open) }
-                }
-                .frame(maxHeight: 130)
-                TimerButton(index: running, size: .hero, open: open)
-            } else {
-                ForEach(all, id: \.self) { TimerButton(index: $0, size: .large, open: open) }
-            }
-        }
-        .padding()
-    }
-}
-
-private struct TimerNotices: View {
+struct TimerNotices: View {
     @EnvironmentObject private var session: MassageSession
 
     var body: some View {
@@ -187,121 +144,120 @@ private struct TimerNotices: View {
     }
 }
 
-/// Przycisk timera. Stuknięcie wybiera, a trwający timer wstrzymuje i wznawia. Resztę dają przytrzymanie i czynności VoiceOvera.
-struct TimerButton: View {
-    /// Trzy w rzędzie, trzy na cały ekran albo jeden trwający na środku.
-    enum Size { case small, large, hero }
-
+/// Jeden ulubiony timer lub stoper naraz. Przewija się je tak jak tarcze zegara: trzema palcami, a bez VoiceOvera jednym.
+private struct FavoritesTile: View {
     @EnvironmentObject private var store: TimerStore
-    @EnvironmentObject private var session: MassageSession
-    @EnvironmentObject private var commands: Commands
-    let index: Int
-    let size: Size
+    @EnvironmentObject private var stopwatches: StopwatchStore
+    @AppStorage("favoritePlace") private var place = 0
     let open: (Route) -> Void
 
-    private var preset: TimerPreset { store.presets[index] }
-    private var isSelected: Bool { store.isSelected(index) }
-    private var running: RunningSession? { session.running?.index == index ? session.running : nil }
-    /// Duży timer może trwać dłużej, niż mówią ustawienia, bo dodano mu minuty.
-    private var shown: TimerPreset { running?.preset ?? preset }
+    private var index: Int { min(max(0, place), max(0, store.favorites.count - 1)) }
 
     var body: some View {
-        // Cyfry zmieniają się równo z sekundami sesji, więc ekran i VoiceOver podają to samo.
-        TimelineView(.periodic(from: running?.tickStart ?? .now, by: running?.isPaused == false ? 1 : 3600)) { context in
-            let now = max(context.date, .now)
-            TimerFace(style: store.style(index), color: store.color(index), progress: running?.progress(at: now), isSelected: isSelected,
-                      direction: index == TimerPreset.dictated ? .right : nil, tick: running?.left(at: now) ?? 0) {
-                face(running?.left(at: now))
+        if store.favorites.isEmpty {
+            Button { open(.favorites) } label: {
+                Text("Brak ulubionych. Dodaj timer lub stoper").font(.title2.bold()).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-        }
-        .accessibilityHidden(true)
-        .overlay { element }
-    }
-
-    private var element: some View {
-        let store = store, session = session, commands = commands, index = index
-        // Po starcie przycisk zmienia miejsce, więc fokus idzie za nim.
-        let wasFocused = commands.focused == .timer(index) || commands.focused == .dictation && index == TimerPreset.dictated
-        return LiveElement(
-            label: {
-                let preset = store.presets[index]
-                // Biegnący czas jest w wartości, bo to ją VoiceOver odświeża najczęściej.
-                if session.running?.index == index { return preset.name ?? "Timer" }
-                return preset.name.map { "\($0), \(preset.spoken)" } ?? preset.spoken
-            },
-            value: { session.running?.index == index ? session.running?.status(at: Date()) ?? "" : "" },
-            hint: running.map { "Stuknij dwukrotnie, aby \($0.isPaused ? "wznowić" : "wstrzymać")" } ?? "",
-            isSelected: isSelected, actions: actions, activate: tap,
-            onFocus: { commands.focused = .timer(index) }, timeState: running.map { "\($0.isPaused) \($0.preset.totalSeconds)" } ?? "",
-            takesFocus: size == .hero && wasFocused)
-    }
-
-    private func face(_ left: Int?) -> some View {
-        let isRing = store.style(index) == .ring
-        return VStack(spacing: size == .hero ? 8 : 2) {
-            if let name = preset.name {
-                Text(name).font(size == .small ? .headline : .title2.bold()).lineLimit(size == .small ? 1 : 2).minimumScaleFactor(0.6)
-            }
-            Text(left.map(countdown) ?? preset.text)
-                .font(.system(size: size == .hero ? 84 : size == .large ? 54 : 34, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .multilineTextAlignment(.center)
-                .minimumScaleFactor(0.3)
-                .lineLimit(size != .hero && left == nil && (isRing || size == .small && store.style(index) == .block) ? 2 : 1)
-            if let running {
-                Image(systemName: running.isPaused ? "pause.fill" : "hourglass").font(size == .hero ? .largeTitle.bold() : .title2.bold())
-            } else if isSelected, store.style(index) == .block {
-                Image(systemName: "checkmark.circle.fill").font(.title2)
-            }
-        }
-    }
-
-    private var actions: [TileAction] {
-        var list: [TileAction] = []
-        if let running {
-            let commands = commands
-            list = [
-                TileAction(running.isPaused ? "Wznów" : "Wstrzymaj") { commands.toggle(running.index) },
-                TileAction("Zatrzymaj bez potwierdzania") { commands.stop() },
-                TileAction("Zakończ") { commands.confirmsStop = true },
-                TileAction("Dodaj minutę") { commands.extend(60) }
-            ]
+            .buttonStyle(.bordered)
         } else {
-            list.append(TileAction("Rozpocznij") { commands.start(index) })
-            if session.running == nil, BandSettings.current.mode == .direct {
-                list.append(TileAction("Test wibracji, iPhone na opasce") {
-                    select()
-                    session.testRequest = index
-                })
+            let favorite = store.favorites[index]
+            VStack(spacing: 4) {
+                TileButton(item: favorite, size: .favorite, open: open, extra: extra(favorite), position: position, onScroll: scroll)
+                Text(position).font(.subheadline.bold()).accessibilityHidden(true)
             }
         }
-        list.append(TileAction("Ustawienia timera") { open(.timer(index)) })
-        return list
     }
 
-    private func tap() { if running == nil { select() } else { commands.toggle(index) } }
+    private var position: String { "\(index + 1) z \(store.favorites.count)" }
 
-    private func select() {
-        store.selected = index
-        commands.focused = .timer(index)
+    /// Dalej jest się w kółko, jak przy tarczach.
+    private func scroll(_ step: Int) -> String {
+        let count = store.favorites.count
+        guard count > 0 else { return "" }
+        place = (index + step + count) % count
+        return "\(title(store.favorites[place])), \(place + 1) z \(count)"
+    }
+
+    private func title(_ favorite: Favorite) -> String {
+        switch favorite {
+        case .timer(let number): store[number].name.map { "\($0), \(store[number].spoken)" } ?? store[number].spoken
+        case .stopwatch(let number): stopwatches.title(number)
+        }
+    }
+
+    private func extra(_ favorite: Favorite) -> [TileAction] {
+        func move(_ step: Int) {
+            store.move(favorite, by: step)
+            place = store.favorites.firstIndex(of: favorite) ?? 0
+        }
+        var list: [TileAction] = []
+        if store.canMove(favorite, by: -1) { list.append(TileAction("Przesuń na wcześniejsze miejsce") { move(-1) }) }
+        if store.canMove(favorite, by: 1) { list.append(TileAction("Przesuń na dalsze miejsce") { move(1) }) }
+        return list + [TileAction("Lista ulubionych") { open(.favorites) }]
+    }
+}
+
+/// Kolejność i skład ulubionych.
+struct FavoritesView: View {
+    @EnvironmentObject private var store: TimerStore
+    @EnvironmentObject private var stopwatches: StopwatchStore
+
+    var body: some View {
+        List {
+            Section("Na ekranie głównym") {
+                if store.favorites.isEmpty { Text("Brak") }
+                ForEach(store.favorites, id: \.self) { favorite in
+                    HStack {
+                        Text(title(favorite))
+                        Spacer()
+                        Button("Wyżej", systemImage: "arrow.up") { store.move(favorite, by: -1) }.disabled(!store.canMove(favorite, by: -1))
+                        Button("Niżej", systemImage: "arrow.down") { store.move(favorite, by: 1) }.disabled(!store.canMove(favorite, by: 1))
+                        Button("Usuń", systemImage: "star.slash") { store.toggleFavorite(favorite) }
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(title(favorite))
+                    .accessibilityActions {
+                        if store.canMove(favorite, by: -1) { Button("Wyżej") { store.move(favorite, by: -1) } }
+                        if store.canMove(favorite, by: 1) { Button("Niżej") { store.move(favorite, by: 1) } }
+                        Button("Usuń z ulubionych") { store.toggleFavorite(favorite) }
+                    }
+                }
+            }
+            Section("Dodaj timer") { rows(store.items.map { .timer($0) }) }
+            Section("Dodaj stoper") { rows(stopwatches.items.map { .stopwatch($0) }) }
+        }
+        .navigationTitle("Ulubione")
+        .navigationBarTitleDisplayMode(.inline)
+        .contextHelp(.main)
+    }
+
+    @ViewBuilder private func rows(_ all: [Favorite]) -> some View {
+        let free = all.filter { !store.favorites.contains($0) }
+        if free.isEmpty { Text("Wszystkie są już w ulubionych") }
+        ForEach(free, id: \.self) { favorite in Button(title(favorite)) { store.toggleFavorite(favorite) }.accessibilityHint("Dodaje do ulubionych") }
+    }
+
+    private func title(_ favorite: Favorite) -> String {
+        switch favorite {
+        case .timer(let number): (store[number].name.map { "\($0), " } ?? "") + store[number].text
+        case .stopwatch(let number): stopwatches.title(number)
+        }
     }
 }
 
 private struct ClockButton: View {
     @EnvironmentObject private var commands: Commands
     @ObservedObject private var clock = ClockEngine.shared
-    /// Obok trwającego timera zostaje tylko mała tarcza.
-    let isSmall: Bool
     let open: (Route) -> Void
 
     var body: some View {
         TimelineView(.everyMinute) { context in
             VStack(spacing: 6) {
                 ClockFaceView(face: clock.settings.face ?? .analog, date: max(context.date, .now))
-                if !isSmall {
-                    Label(clock.settings.isOn ? "Zapowiedzi włączone" : "Zapowiedzi wyłączone",
-                          systemImage: clock.settings.isOn ? "bell.fill" : "bell.slash").font(.headline)
-                }
+                Label(clock.settings.isOn ? "Zapowiedzi włączone" : "Zapowiedzi wyłączone",
+                      systemImage: clock.settings.isOn ? "bell.fill" : "bell.slash").font(.headline)
             }
             .foregroundStyle(Color.primary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -327,17 +283,15 @@ private struct ClockButton: View {
     }
 
     private var actions: [TileAction] {
-        var list = [
+        [
             TileAction("Podaj godzinę") { clock.tellNow() },
-            TileAction("Zmień tarczę") { commands.say(changeFace(by: 1)) }
+            TileAction("Zmień tarczę") { commands.say(changeFace(by: 1)) },
+            TileAction("Ustawienia zegara") { open(.clock) }
         ]
-        if !isSmall, BandSettings.current.mode == .direct { list.append(TileAction("Test wibracji, iPhone na opasce") { open(.clockTest) }) }
-        list.append(TileAction("Ustawienia zegara") { open(.clock) })
-        return list
     }
 }
 
-/// Dyktuje nowy timer albo polecenie. Podyktowany timer pokazuje się na środku ekranu jako pasek postępu.
+/// Dyktuje nowy timer albo polecenie, także uruchomienie zapisanego timera po nazwie.
 private struct DictationButton: View {
     @EnvironmentObject private var store: TimerStore
     @EnvironmentObject private var session: MassageSession
@@ -345,8 +299,7 @@ private struct DictationButton: View {
     @EnvironmentObject private var dictation: Dictation
     let open: (Route) -> Void
 
-    private var preset: TimerPreset { store.presets[TimerPreset.dictated] }
-    private var title: String { session.running == nil ? "Podyktuj timer" : "Podyktuj polecenie" }
+    private var preset: TimerPreset { store[TimerPreset.dictated] }
 
     var body: some View {
         TimerTile(color: store.color(TimerPreset.dictated), progress: nil, isActive: dictation.isListening) {
@@ -355,7 +308,7 @@ private struct DictationButton: View {
                     Label("Słucham", systemImage: "waveform").font(.title2.bold())
                     Text(dictation.text).lineLimit(2)
                 } else {
-                    Label(title, systemImage: "mic.fill").font(.title2.bold())
+                    Label("Podyktuj polecenie", systemImage: "mic.fill").font(.title2.bold())
                     if store.hasDictated, session.running == nil { Text("Ostatni: \(preset.text)") }
                 }
             }
@@ -367,9 +320,9 @@ private struct DictationButton: View {
     private var element: some View {
         let store = store, session = session, commands = commands
         return LiveElement(
-            label: { session.running == nil ? "Podyktuj timer" : "Podyktuj polecenie" },
-            value: { store.hasDictated && session.running == nil ? "ostatni: \(store.presets[TimerPreset.dictated].spoken)" : "" },
-            hint: session.running == nil ? "Po sygnale powiedz na przykład: ustaw timer na 1 godzinę i 35 minut"
+            label: { "Podyktuj polecenie" },
+            value: { store.hasDictated && session.running == nil ? "ostatni timer: \(store[TimerPreset.dictated].spoken)" : "" },
+            hint: session.running == nil ? "Po sygnale powiedz na przykład: ustaw timer na 1 godzinę i 35 minut, albo uruchom i nazwę timera"
                 : "Po sygnale powiedz na przykład: wstrzymaj albo dodaj 5 minut",
             actions: actions, activate: { commands.dictate() }, onFocus: { commands.focused = .dictation })
     }
@@ -382,29 +335,6 @@ private struct DictationButton: View {
         list.append(TileAction("Ustawienia dyktowanego timera") { open(.timer(TimerPreset.dictated)) })
         return list
     }
-}
-
-extension RunningSession {
-    func progress(at date: Date) -> Double { preset.seconds > 0 ? elapsed(at: date) / preset.seconds : 1 }
-
-    /// Ten sam czas, który widać na przycisku.
-    func spokenLeft(at date: Date) -> String {
-        let left = left(at: date)
-        return "\(left >= 3600 ? "\(left / 3600) godz. " : "")\(left / 60 % 60) min \(left % 60) s"
-    }
-
-    /// Np. 14 min 15 s, wstrzymany, ustawiony na 15 minut.
-    func status(at date: Date) -> String { "\(spokenLeft(at: date)), \(isPaused ? "wstrzymany" : "trwa")\(rate > 1 ? ", \(speedText(rate).lowercased())" : ""), ustawiony na \(preset.spoken)" }
-
-    /// Chwila, od której liczone co sekundę odświeżenia ekranu wypadają tuż po zmianie pozostałego czasu.
-    var tickStart: Date? {
-        resumed.map { $0.addingTimeInterval((elapsed.rounded(.up) - elapsed) / rate + 0.02 - 1) }
-    }
-}
-
-/// Np. 4:05 albo 1:04:05.
-private func countdown(_ left: Int) -> String {
-    left >= 3600 ? String(format: "%d:%02d:%02d", left / 3600, left / 60 % 60, left % 60) : String(format: "%d:%02d", left / 60, left % 60)
 }
 
 /// Wybór własnego czasu: pokrętła, zmiana dopiero po zatwierdzeniu.

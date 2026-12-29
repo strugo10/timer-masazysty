@@ -6,11 +6,19 @@ enum VoiceCommand: Equatable {
     case alarm(hour: Int, minute: Int)
     case extend(seconds: Int)
     case stop, pause, resume, left, clock
+    /// Zapisany timer lub stoper, miejsce na liście nazw podanej do rozpoznania.
+    case saved(Int)
+    /// Polecenie uruchomienia czegoś, czego nie ma na liście.
+    case unknown(String)
 
     static let longest = 24 * 3600 - 1
 
-    static func parse(_ text: String) -> VoiceCommand? {
+    /// `names`: nazwy zapisanych timerów i stoperów, które można uruchomić głosem.
+    static func parse(_ text: String, names: [String] = []) -> VoiceCommand? {
         let words = self.words(text)
+        let isStart = words.first.map { word in starts.contains { word.hasPrefix($0) } } ?? false
+        // Nazwa idzie pierwsza, bo może zawierać liczbę albo słowo innego polecenia, np. „jajka 5 minut”.
+        if let found = saved(isStart ? Array(words.dropFirst()) : words, names, isExact: !isStart) { return .saved(found) }
         func has(_ starts: String...) -> Bool { words.contains { word in starts.contains { word.hasPrefix($0) } } }
         if has("dodaj", "przedłuż", "wydłuż") { return duration(words).map { .extend(seconds: $0) } }
         if has("wstrzym", "pauz") { return .pause }
@@ -19,7 +27,54 @@ enum VoiceCommand: Equatable {
         if has("ile") { return .left }
         if has("która") { return .clock }
         if let time = clockTime(words) { return .alarm(hour: time.0, minute: time.1) }
-        return duration(words).map { .timer(seconds: $0) }
+        let rest = isStart ? words.dropFirst().joined(separator: " ") : ""
+        // Numer stopera to nie minuty.
+        if rest.hasPrefix("stoper") { return .unknown(rest) }
+        if let seconds = duration(words) { return .timer(seconds: seconds) }
+        return rest.isEmpty ? nil : .unknown(rest)
+    }
+
+    // MARK: Nazwy
+
+    private static let starts = ["uruchom", "wystartuj", "startuj", "start", "rozpocz", "zaczni", "zacznij", "włącz", "odpal", "puść"]
+    /// Słowa, które można powiedzieć przed nazwą.
+    private static let kinds = ["timer", "timera", "minutnik", "stoper", "stopera", "zegar", "o", "nazwie", "mój", "na"]
+
+    /// Najlepiej pasująca nazwa. `isExact`: bez słowa „uruchom” polecenie musi być samą nazwą.
+    private static func saved(_ spoken: [String], _ names: [String], isExact: Bool) -> Int? {
+        let whole = spoken.map(plain)
+        let short = Array(whole.drop { kinds.contains($0) })
+        var best: (index: Int, score: Double)?
+        for (index, name) in names.enumerated() {
+            let wanted = words(name).map(plain)
+            guard !wanted.isEmpty else { continue }
+            for said in [whole, short] where said.count == wanted.count {
+                let marks = zip(said, wanted).map(likeness)
+                guard let worst = marks.min(), worst > 0 else { continue }
+                let score = marks.reduce(0, +) / Double(marks.count)
+                if isExact, score < 1 { continue }
+                if best == nil || score > best!.score { best = (index, score) }
+            }
+        }
+        return best?.index
+    }
+
+    /// Liczba słowem i cyfrą to ta sama nazwa: „stoper dwa” i „Stoper 2”.
+    private static func plain(_ word: String) -> String {
+        if let value = numbers[word], value == value.rounded() { return String(Int(value)) }
+        return ordinals[word] ?? word
+    }
+
+    private static let ordinals = ["pierwszy": "1", "drugi": "2", "trzeci": "3", "czwarty": "4", "piąty": "5",
+                                   "pierwszego": "1", "drugiego": "2", "trzeciego": "3", "czwartego": "4", "piątego": "5"]
+
+    /// 1 to samo słowo, 0 zupełnie inne. Odmiana zmienia zwykle dwie, trzy ostatnie litery.
+    private static func likeness(_ a: String, _ b: String) -> Double {
+        if a == b { return 1 }
+        // „1” i „12” to inne nazwy.
+        if a.contains(where: \.isNumber) || b.contains(where: \.isNumber) { return 0 }
+        let common = zip(a, b).prefix { $0 == $1 }.count, longer = max(a.count, b.count)
+        return common >= 3 && longer - common <= 3 ? Double(common) / Double(longer) : 0
     }
 
     /// Ile sekund zostało do najbliższej takiej godziny.

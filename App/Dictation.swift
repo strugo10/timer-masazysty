@@ -18,7 +18,8 @@ final class Dictation: ObservableObject {
 
     func finish() { wantsEnd = true }
 
-    func listen() async -> Outcome {
+    /// `names`: nazwy zapisanych timerów i stoperów, żeby rozpoznawanie ich nie przekręcało.
+    func listen(for names: [String] = []) async -> Outcome {
         guard !isListening, !KeepAlive.recording else { return .cancelled }
         guard UIApplication.shared.applicationState == .active else { return .failed("Otwórz tricky timer, żeby dyktować") }
         isListening = true
@@ -30,6 +31,7 @@ final class Dictation: ObservableObject {
             return .failed("Rozpoznawanie mowy jest teraz niedostępne. Sprawdź internet")
         }
 
+        PhoneFinder.shared.stop()
         KeepAlive.recording = true
         defer {
             KeepAlive.recording = false
@@ -47,7 +49,7 @@ final class Dictation: ObservableObject {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
-        request.contextualStrings = ["ustaw timer na", "minut", "godzinę", "sekund", "kwadrans", "alarm o"]
+        request.contextualStrings = ["ustaw timer na", "minut", "godzinę", "sekund", "kwadrans", "alarm o", "uruchom", "stoper"] + names.prefix(80)
         let engine = AVAudioEngine()
         guard Self.record(engine, into: request) else { return .failed("Mikrofon nie działa") }
         let state = Heard()

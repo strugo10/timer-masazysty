@@ -61,7 +61,6 @@ private struct ContextHelp: ViewModifier {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Pomoc") { isShown = true }.accessibilityHint("Objaśnia ten ekran")
                 }
-                ToolbarItem(placement: .topBarTrailing) { AppMenu() }
             }
             .sheet(isPresented: $isShown) { HelpView(page: page) }
             .task {
@@ -74,9 +73,6 @@ private struct ContextHelp: ViewModifier {
 }
 
 extension View {
-    /// Samo menu, na ekranie, który nie ma własnej pomocy.
-    func appMenu() -> some View { toolbar { ToolbarItem(placement: .topBarTrailing) { AppMenu() } } }
-
-    /// Przycisk Pomoc z objaśnieniem bieżącego ekranu i menu całej aplikacji.
+    /// Przycisk Pomoc z objaśnieniem bieżącego ekranu.
     func contextHelp(_ page: HelpPage) -> some View { modifier(ContextHelp(page: page)) }
 }

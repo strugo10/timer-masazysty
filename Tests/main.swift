@@ -703,6 +703,41 @@ print("Litery: \(letterGood) z \(letterTotal), pomyłki: \(letterErrors.joined(s
 check(Double(letterGood) >= Double(letterTotal) * 0.9, "krzywo napisane litery")
 check(LetterRecognizer.recognize([path([(0, 0), (90, 40), (10, 80), (100, 120), (0, 160), (90, 200), (0, 240)])]).letter.map { $0 != "A" } ?? true, "zygzak to nie A")
 check(LetterRecognizer.recognize([]).letter == nil && LetterRecognizer.spoken("A") == "A jak Adam" && LetterRecognizer.spoken("X") == "X", "brak litery i nazwy")
+// MARK: Wersja 6.0
+
+let names = ["gotowanie jajek", "Stoper 1", "Stoper 2", "Masaż pleców", "Jajka 5 minut"]
+for (text, place) in [("Uruchom gotowanie jajek", 0), ("wystartuj gotowania jajek", 0), ("rozpocznij timer gotowanie jajek", 0), ("gotowanie jajek", 0),
+                      ("uruchom stoper dwa", 2), ("włącz stoper drugi", 2), ("uruchom masaże pleców", 3), ("uruchom jajka 5 minut", 4)] {
+    check(VoiceCommand.parse(text, names: names) == .saved(place), "nazwa: \(text)")
+}
+check(VoiceCommand.parse("uruchom 30 minut", names: names) == .timer(seconds: 1800) && VoiceCommand.parse("włącz timer 15 minut", names: names) == .timer(seconds: 900), "uruchomienie po czasie")
+check(VoiceCommand.parse("uruchom zupę", names: names) == .unknown("zupę") && VoiceCommand.parse("uruchom stoper 12", names: names) == .unknown("stoper 12"), "nieznana nazwa")
+check(VoiceCommand.parse("wyłącz", names: names) == .stop && VoiceCommand.parse("alarm o 15:30", names: names) == .alarm(hour: 15, minute: 30), "nazwy nie zasłaniają poleceń")
+
+var catalog = Catalog(sections: [CatalogSection(id: 0, name: "Praca", items: [0, 1, 2]), CatalogSection(id: 1, name: "Kuchnia", items: [3, 4])])
+check(Favorite.standard(timers: catalog, stopwatches: Catalog(sections: [CatalogSection(id: 0, name: "Stopery", items: [0, 1, 2])]))
+      == [.timer(0), .timer(1), .timer(3), .timer(4), .stopwatch(0), .stopwatch(1)], "ulubione na start")
+catalog.move(item: 0, by: 1)
+catalog.move(item: 4, to: 0)
+check(catalog.items == [1, 0, 2, 4, 3] && !catalog.canMove(item: 3, by: 1), "kolejność timerów")
+check(catalog.addSection("Dom", after: 0) == 2 && catalog.sections.map(\.name) == ["Praca", "Dom", "Kuchnia"], "nowy nagłówek")
+check(catalog.removeKeeping(0) && catalog.sections.map(\.items) == [[1, 0, 2, 4], [3]], "nagłówek bez utraty timerów")
+check(catalog.removeWhole(2) == [1, 0, 2, 4] || catalog.removeWhole(1) == [3], "nagłówek z zawartością")
+check(!Catalog(sections: [CatalogSection(id: 0, name: "A", items: [1])]).canMove(section: 0, by: 1) && Catalog.free([0, 1, 3]) == 2, "wolny numer")
+check(TileColor.free(own: .red, used: TileColor.allCases) == TileColor.allCases && TileColor.next(used: [.yellow], number: 0) == .blue, "kolory przy wielu timerach")
+
+check(BandHuami.pattern(on: 280, off: 270, count: 5) == [0xFF, 24, 1, 14, 1, 5], "wzór wibracji Huami")
+check(BandHuami.call("ż") == [3, 1, 0xC5, 0xBC] && BandHuami.message(String(repeating: "ż", count: 200)).count <= 102, "napis na opasce Huami")
+check(BandHuami.event([7]) == .reject && BandHuami.event([9]) == .ignore && BandHuami.event([8]) == .findPhone && BandHuami.event([0xFE, 3]) == .key(.next)
+      && BandHuami.event([6]) == .state(BandState(worn: false)) && BandHuami.event([1]) == nil && BandHuami.event([]) == nil, "zdarzenia Huami")
+check(BandHuami.live([12, 0x10, 0x27, 0, 0]) == BandLive(steps: 10_000) && BandHuami.live([12]) == nil, "kroki Huami")
+let number = Array(UInt8(0)..<16)
+check(BandHuami.login([0x10, 0x82, 1] + number) { $0.reversed() } == .answer([0x83, 0] + number.reversed())
+      && BandHuami.login([0x10, 0x83, 1]) { $0 } == .done && BandHuami.login([0x10, 0x83, 7]) { $0 } == .refused, "logowanie Huami")
+var ownBand = BandSettings.huami
+ownBand.way = .mild
+check(try JSONDecoder().decode(BandSettings.self, from: JSONEncoder().encode(ownBand)) == ownBand, "zapis ustawień opaski Huami")
+
 check(LetterRecognizer.log([[CGPoint(x: 10, y: 10), CGPoint(x: 10, y: 110)]]) == "0,0 0,99 0,99", "litera w logu")
 
 // Machanie z małymi progami.

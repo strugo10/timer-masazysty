@@ -54,8 +54,6 @@ final class MassageSession: NSObject, ObservableObject {
     private var runID = UUID()
     /// Test nagrywa opaskę mikrofonem, więc iPhone nie gra wtedy sygnałów.
     var isQuiet = false
-    /// Timer, którego test wybrano na ekranie głównym.
-    @Published var testRequest: Int?
 
     override init() {
         super.init()
@@ -125,10 +123,10 @@ final class MassageSession: NSObject, ObservableObject {
         if let end = running?.end, end <= Date() { clear() } else { watchForEnd() }
         ScreenAwake.set(.session, running?.end != nil && running?.preset.keepScreenOn == true)
         ClockEngine.shared.restart()
-        BandControl.shared.refresh()
+        BandHub.shared.refresh()
         GestureControl.shared.becameActive()
         // Połączenie musi być gotowe, zanim zacznie się sesja.
-        if BandSettings.current.mode == .direct { BandLink.shared.connect() }
+        if BandSettings.current.mode == .direct { BandHub.shared.connect() }
         // Po ponownym uruchomieniu aplikacji w trakcie sesji.
         if bandTask == nil, !isBusy { startBand() }
     }
@@ -184,7 +182,7 @@ final class MassageSession: NSObject, ObservableObject {
         stopBand()
         let band = BandSettings.current
         // Niepołączona opaska dostaje sygnały zapasową drogą.
-        bandByNotifications = band.mode == .notifications || band.mode == .direct && BandLink.shared.state != .ready
+        bandByNotifications = band.mode == .notifications || band.mode == .direct && !BandHub.shared.isReady
         let bandPulses = bandByNotifications
         // Aplikacja sama steruje opaską i gra dźwięki, a powiadomienia są tylko w zapasie.
         let direct = band.mode == .direct && !bandByNotifications
@@ -356,34 +354,34 @@ final class MassageSession: NSObject, ObservableObject {
     private func startBand(started: Bool = false) {
         bandTask?.cancel()
         bandTask = nil
-        let settings = BandSettings.current
-        guard settings.mode == .direct, !bandByNotifications, let session = running, let resumed = session.resumed else { return }
+        let hub = BandHub.shared
+        guard BandSettings.current.mode == .direct, !bandByNotifications, let session = running, let resumed = session.resumed else { return }
         KeepAlive.add(.band)
-        BandLink.shared.connect()
-        if started { BandLink.shared.play([.buzzes(1)]) }
-        let events = BandPlan.events(for: session.preset, settings).filter { $0.second > session.elapsed(at: Date()) + session.rate }
+        hub.connect()
+        if started { hub.play { _ in [.buzzes(1)] } }
+        let preset = session.preset
+        // Chwile są wspólne, a wibracje każda opaska ma własne.
+        func beats(_ id: String, _ settings: BandSettings) -> [BandBeat] { BandPlan.events(for: preset, settings).first { $0.id == id }?.beats ?? [] }
+        let events = BandPlan.events(for: preset, .current).filter { $0.second > session.elapsed(at: Date()) + session.rate }
         bandTask = Task { [weak self] in
             for event in events {
                 let date = session.date(of: event.second, resumed: resumed)
                 try? await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow - 3)))
                 guard !Task.isCancelled, let self else { return }
                 // Bez opaski zostaje powiadomienie. Po uśpieniu aplikacji spóźnione sygnały tylko by myliły.
-                guard BandLink.shared.state == .ready, date.timeIntervalSinceNow > 0 else {
-                    BandLink.shared.connect()
+                guard hub.isReady, date.timeIntervalSinceNow > 0 else {
+                    hub.connect()
                     continue
                 }
                 // Opaska wibruje też na powiadomienia iPhone'a, więc to o tej samej chwili znika.
                 self.center.removePendingNotificationRequests(withIdentifiers: [event.id])
-                let lead = event.beats.first == .short ? 0 : settings.wakeLead
-                try? await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow - lead)))
-                guard !Task.isCancelled else { return }
-                BandLink.shared.play(event.beats)
+                hub.play(at: date) { beats(event.id, $0) }
                 try? await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow)))
                 guard !Task.isCancelled else { return }
                 self.playInstead(of: event.id, session)
             }
             // Ostatnie wibracje muszą zdążyć wyjść, zanim iOS uśpi aplikację.
-            let last = BandPlan.duration(events.last?.beats ?? [], settings)
+            let last = hub.ready.map { BandPlan.duration(beats("end", $0.settings), $0.settings) }.max() ?? 0
             try? await Task.sleep(for: .milliseconds(last + 4000))
             guard !Task.isCancelled else { return }
             KeepAlive.remove(.band)
@@ -412,7 +410,7 @@ final class MassageSession: NSObject, ObservableObject {
         guard let bandTask else { return }
         bandTask.cancel()
         self.bandTask = nil
-        BandLink.shared.silence()
+        BandHub.shared.silence()
         KeepAlive.remove(.band)
     }
 
@@ -433,7 +431,7 @@ final class MassageSession: NSObject, ObservableObject {
     private func finish() {
         guard let session = running, let end = session.end else { return }
         let onTime = abs(Date().timeIntervalSince(end)) < 2
-        let direct = bandTask != nil && BandLink.shared.state == .ready
+        let direct = bandTask != nil && BandHub.shared.isReady
         if onTime, !direct, UIApplication.shared.applicationState == .active, !session.alarmScheduled {
             sounds.play(file: session.preset.endSound.prepare(repeats: session.preset.endRepeats))
             haptics.playEnd()
@@ -444,7 +442,7 @@ final class MassageSession: NSObject, ObservableObject {
     private func save(_ session: RunningSession) {
         running = session
         ClockEngine.shared.sessionChanged(isRunning: true)
-        BandControl.shared.refresh()
+        BandHub.shared.refresh()
         if let data = try? JSONEncoder().encode(session) { defaults.set(data, forKey: Self.key) }
     }
 
@@ -453,13 +451,19 @@ final class MassageSession: NSObject, ObservableObject {
         finishTask = nil
         running = nil
         ClockEngine.shared.sessionChanged(isRunning: false)
-        BandControl.shared.refresh()
+        BandHub.shared.refresh()
         defaults.removeObject(forKey: Self.key)
         ScreenAwake.set(.session, false)
     }
 }
 
 extension MassageSession: UNUserNotificationCenterDelegate {
+    /// Stuknięcie, przycisk albo usunięcie powiadomienia o szukaniu iPhone'a wyłącza jego dzwonek.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard response.notification.request.identifier == PhoneFinder.notification else { return }
+        await PhoneFinder.shared.stop()
+    }
+
     /// Wywoływane, gdy sygnał przychodzi przy otwartej aplikacji.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
@@ -471,6 +475,7 @@ extension MassageSession: UNUserNotificationCenterDelegate {
         // Bez pokazania powiadomienia opaska by go nie dostała.
         if request.identifier.hasPrefix("band-") { return [.banner, .list] }
         if request.identifier == GestureMonitor.watchdogID { return [] }
+        if request.identifier == PhoneFinder.notification { return [.banner, .list] }
         let info = request.content.userInfo
         let file = info["file"] as? String ?? ""
         switch request.identifier {

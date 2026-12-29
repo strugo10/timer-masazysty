@@ -2,7 +2,7 @@ import Foundation
 
 /// Pomoc do ekranów, pisana jak w Markdownie: „# ” to nagłówek, „- ” punkt, „> ” link, a reszta to akapity.
 enum HelpPage: String, CaseIterable, Identifiable {
-    case main, timer, stopwatch, clock, band, bandInput, bluetooth, measure, gestures, tests, padTest, gestureTest, diagnostics, appSettings, signing
+    case main, timers, more, timer, stopwatch, clock, band, bandDevice, bandInput, measure, gestures, tests, padTest, gestureTest, diagnostics, appSettings, signing
 
     enum Block: Equatable {
         case heading(String), item(String), paragraph(String), link(String, URL)
@@ -13,14 +13,16 @@ enum HelpPage: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .main: "Pomoc: ekran główny"
+        case .timers: "Pomoc: timery"
+        case .more: "Pomoc: karta Więcej"
         case .timer: "Pomoc: ustawienia timera"
         case .stopwatch: "Pomoc: stopery"
         case .clock: "Pomoc: gadający zegar"
         case .signing: "Podpisywanie na iPhonie"
         case .appSettings: "Pomoc: ustawienia aplikacji"
-        case .band: "Pomoc: opaska"
+        case .band: "Pomoc: opaski"
         case .bandInput: "Pomoc: przyciski i ruchy opaski"
-        case .bluetooth: "Pomoc: sterowanie przez Bluetooth"
+        case .bandDevice: "Pomoc: ustawienia opaski"
         case .measure: "Pomoc: wibracje opaski"
         case .gestures: "Pomoc: gesty"
         case .gestureTest: "Pomoc: ruchy telefonu"
@@ -44,54 +46,91 @@ enum HelpPage: String, CaseIterable, Identifiable {
     private var text: String {
         switch self {
         case .main: """
-            # Cztery ekrany
-            Przechodzi się między nimi przesunięciem w lewo lub w prawo, z VoiceOverem trzema palcami. Wyjątkiem jest zegar, na którym ten gest zmienia tarczę. Potarcie dwoma palcami wraca na pierwszy.
-            - Pierwszy: trzy timery, zegar i dyktowanie.
-            - Drugi i trzeci: po trzy timery, na przykład do pracy i do kuchni.
-            - Czwarty: trzy stopery.
-            Nazwa ekranu jest na samej górze. Podwójne stuknięcie pozwala ją zmienić.
+            # Cztery karty
+            Karty są na dole ekranu.
+            - Główny: ulubione, zegar i dyktowanie.
+            - Timery: wszystkie timery pod nagłówkami.
+            - Stopery: wszystkie stopery pod nagłówkami.
+            - Więcej: zegar, opaski, gesty, testy i ustawienia.
+            Potarcie dwoma palcami wraca na kartę Główny.
+            # Ulubione
+            Na górze jest jeden ulubiony timer lub stoper. Następny wybiera przesunięcie trzema palcami w lewo, a poprzedni w prawo, tak samo jak przy tarczach zegara. Bez VoiceOvera wystarczy jeden palec. VoiceOver podaje też, który to z kolei.
+            - Podwójne stuknięcie uruchamia timer lub stoper. Otwiera się wtedy karta Timery albo Stopery, na której widać go w powiększeniu, a zegar zostaje odsłonięty.
+            - W czynnościach są zmiana miejsca, Usuń z ulubionych i Lista ulubionych.
+            - Nowe dodaje się czynnością Dodaj do ulubionych, na kartach Timery i Stopery.
+            To te same timery i stopery co na kartach, więc czas zgadza się wszędzie.
+            # Dyktowanie
+            Stuknij Podyktuj polecenie albo stuknij gdziekolwiek dwa razy dwoma palcami. Mów po sygnale. Koniec wypowiedzi aplikacja rozpozna sama.
+            - Uruchom gotowanie jajek: uruchamia timer lub stoper o takiej nazwie. Zamiast uruchom można powiedzieć wystartuj, rozpocznij, włącz albo samą nazwę.
+            - Uruchom stoper 2.
+            - Uruchom 30 minut: jeśli jest timer o takim czasie, rusza on, razem ze swoimi ustawieniami.
+            - Ustaw timer na 1 godzinę i 35 minut. Półtorej godziny. Kwadrans. 90 sekund.
+            - Alarm o 15:30: na koniec dzwoni alarm systemowy.
+            - Dodaj 5 minut, wstrzymaj, wznów, zatrzymaj, ile zostało, która godzina.
+            Podyktowany timer, którego nie ma na liście, jest paskiem wypełniającym się od lewej do prawej. Jego dźwięk końca, wygląd i gesty zmienia się czynnością Ustawienia dyktowanego timera. Rozpoznawanie mowy zapewnia Apple. Jeśli iPhone nie ma polskiego na urządzeniu, nagranie trafia na serwery Apple i potrzebny jest internet.
+            # Zegar
+            Stuknięcie włącza lub wyłącza zapowiedzi godzin. W czynnościach są Podaj godzinę, Zmień tarczę i Ustawienia zegara.
+            Gdy fokus VoiceOvera jest na zegarze, przesunięcie trzema palcami w lewo lub w prawo zmienia tarczę. Bez VoiceOvera wystarczy przesunąć po zegarze jednym palcem. Tarcz jest dziesięć, w tym sześć kolorowych.
+            """
+        case .timers: """
             # Jak uruchomić timer
-            - Z VoiceOverem machnij na timerze do czynności Rozpocznij i stuknij dwukrotnie.
-            - Na drugim i trzecim ekranie możesz ustawić fokus na timerze i stuknąć ekran dwa razy dwoma palcami. Ten sam gest wstrzymuje i wznawia.
-            - Bez VoiceOvera przytrzymaj timer i wybierz Rozpocznij.
-            Naraz działa jeden timer. Stopery działają niezależnie od niego.
-            # Czynności trwającego timera
-            VoiceOver najpierw podaje pozostały czas, ten sam co na ekranie, a potem stan i ustawioną długość.
+            - Podwójne stuknięcie uruchamia timer, a potem wstrzymuje go i wznawia.
+            - Możesz też stuknąć ekran dwa razy dwoma palcami, gdy fokus jest na timerze.
+            Naraz działa jeden timer. Gdy uruchomisz drugi, aplikacja zapyta, czy zakończyć pierwszy. Stopery działają niezależnie.
+            # Trwający timer
+            Jest powiększony na górze karty. VoiceOver najpierw podaje pozostały czas, ten sam co na ekranie, a potem stan i ustawioną długość.
             - Wstrzymaj lub Wznów.
             - Zatrzymaj bez potwierdzania: kończy od razu.
             - Zakończ: najpierw pyta.
             - Dodaj minutę.
+            # Czynności każdego timera
             - Ustawienia timera.
-            Trwający timer jest na środku ekranu i zajmuje jego większą część. Na pierwszym ekranie widać tak każdy timer, także uruchomiony na innym. Stuknięcie wstrzymuje go i wznawia.
-            # Dyktowanie
-            Stuknij Podyktuj timer albo na pierwszym ekranie stuknij gdziekolwiek dwa razy dwoma palcami. Mów po sygnale. Koniec wypowiedzi aplikacja rozpozna sama.
-            Jeśli gotowy timer ma taki sam czas, uruchomi się on, razem ze swoimi ustawieniami.
-            - Ustaw timer na 1 godzinę i 35 minut.
-            - Półtorej godziny. Kwadrans. 90 sekund.
-            - Alarm o 15:30: na koniec dzwoni alarm systemowy.
-            - Dodaj 5 minut, wstrzymaj, wznów, zatrzymaj, ile zostało, która godzina.
-            Podyktowany timer jest paskiem, który wypełnia się od lewej do prawej. Dźwięk końca, wygląd i gesty podyktowanego timera zmienia się czynnością Ustawienia dyktowanego timera. Rozpoznawanie mowy zapewnia Apple. Jeśli iPhone nie ma polskiego na urządzeniu, nagranie trafia na serwery Apple i potrzebny jest internet.
-            # Zegar
-            Stuknięcie włącza lub wyłącza zapowiedzi godzin. W czynnościach są Podaj godzinę, Zmień tarczę i Ustawienia zegara.
-            Gdy fokus VoiceOvera jest na zegarze, przesunięcie trzema palcami w lewo lub w prawo zmienia tarczę. Bez VoiceOvera wystarczy przesunąć po zegarze jednym palcem. Tarcz jest dziesięć, w tym sześć kolorowych. Każda ma ciemną i jasną wersję, zależnie od kolorów aplikacji. Żeby tym gestem przejść na inny ekran, najpierw ustaw fokus gdzie indziej, na przykład na timerze.
-            # Menu
-            Przycisk Menu jest w prawym górnym rogu każdego ekranu, obok przycisku Pomoc. Prowadzi do wszystkich części aplikacji.
-            - Ekrany: cztery ekrany z timerami i stoperami.
-            - Funkcje: gadający zegar, opaska, gesty i panel palców.
-            - Testy: opaski i gestów.
-            - Aplikacja: ustawienia aplikacji oraz instalacja i podpisywanie.
+            - Dodaj do ulubionych: pokaże się na karcie Główny.
+            - Przesuń wyżej lub niżej i Przenieś pod inny nagłówek.
+            - Usuń timer: najpierw pyta.
+            # Nagłówki
+            Podwójne stuknięcie nagłówka zwija go lub rozwija. Pokrętłem VoiceOvera możesz skakać po samych nagłówkach.
+            - Dodaj timer: nowy timer ma 10 minut i od razu otwiera swoje ustawienia.
+            - Zmień nazwę nagłówka.
+            - Dodaj nagłówek poniżej.
+            - Przesuń nagłówek wyżej lub niżej.
+            - Usuń nagłówek: gdy coś pod nim jest, wybierasz, czy usunąć wszystko, czy tylko nagłówek.
+            Bez VoiceOvera te czynności są pod przytrzymaniem. Nowy timer i nowy nagłówek dodaje też przycisk Dodaj w lewym górnym rogu.
+            """
+        case .more: """
+            # Funkcje
+            - Gadający zegar: zapowiedzi godzin i kwadransów.
+            - Opaski: wibracje, przyciski i połączenie każdej opaski.
+            - Gesty: ruchy telefonu i gesty palcami przypisane do czynności.
+            - Otwórz panel palców: miejsce na gesty z palcami.
+            - Ulubione na ekranie głównym: skład i kolejność.
+            # Sprawdzanie
+            Wszystkie testy i wysyłanie ich wyników są w jednej pozycji.
+            # Aplikacja
+            Wspólne ustawienia, instrukcja podpisywania i numer wersji.
             """
         case .stopwatch: """
             # Do czego służą stopery
-            Trzy stopery działają niezależnie od siebie, od timera i także po zamknięciu aplikacji.
+            Stopery działają niezależnie od siebie, od timera i także po zamknięciu aplikacji. Może ich być dowolnie dużo.
             # Jak używać
             - Stuknięcie uruchamia lub zatrzymuje stoper.
             - Stuknięcie ekranu dwa razy dwoma palcami robi to samo ze stoperem, na którym jest fokus.
+            - Ostatnio używany stoper jest powiększony na górze karty, dopóki go nie wyzerujesz.
             # Czynności
             - Międzyczas: zapisuje czas i go odczytuje, a stoper biegnie dalej.
             - Podaj czas.
             - Wyzeruj, a po pomyłce Cofnij wyzerowanie.
             - Ustawienia i międzyczasy.
+            - Dodaj do ulubionych, zmiana miejsca i Usuń stoper.
+            Każdy komunikat podaje na końcu nazwę stopera, także na zablokowanym ekranie.
+            # Nagłówki
+            Podwójne stuknięcie nagłówka zwija go lub rozwija. Pokrętłem VoiceOvera możesz skakać po samych nagłówkach.
+            - Dodaj stoper.
+            - Zmień nazwę nagłówka.
+            - Dodaj nagłówek poniżej.
+            - Przesuń nagłówek wyżej lub niżej.
+            - Usuń nagłówek: gdy coś pod nim jest, wybierasz, czy usunąć wszystko, czy tylko nagłówek.
+            Bez VoiceOvera te czynności są pod przytrzymaniem. Nowy stoper i nowy nagłówek dodaje też przycisk Dodaj w lewym górnym rogu.
             # Ustawienia
             - Nazwa i kolor stopera.
             - Podawaj czas głosem: na przykład co minutę, także na zablokowanym ekranie. Zużywa to więcej baterii.
@@ -165,7 +204,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Potem jedynki: wibracja na minutę oznacza jedną godzinę.
             - Przykład: siódma to jedna piątka i dwie jedynki.
             - Kwadrans zaczyna się od stuknięcia. Jedno bzyknięcie to kwadrans po, dwa to wpół do, trzy to za kwadrans.
-            Rodzaj wibracji na minutę i pięć minut zmienia się na ekranie Opaska.
+            Rodzaj wibracji na minutę i pięć minut zmienia się w ustawieniach każdej opaski.
             # Żeby zegar nie milkł
             - Nie zamykaj tricky timer w przełączniku aplikacji. Jeśli iOS zamknie aplikację, przez kilka godzin zapowiedzi przychodzą jako powiadomienia.
             - Po ponownym uruchomieniu iPhone'a otwórz aplikację.
@@ -183,8 +222,6 @@ enum HelpPage: String, CaseIterable, Identifiable {
             Kolor zmienia się od góry do dołu albo od lewej do prawej, tak samo we wszystkich timerach w kształcie prostokąta.
             # Głos aplikacji
             Mówi nim zegar, a także stoper i gesty, gdy ekran jest zablokowany albo VoiceOver wyłączony. Zmiana odtwarza próbkę.
-            # Nazwy ekranów
-            Pusta nazwa przywraca domyślną.
             # Kiedy działają gesty bez palców
             - Tylko przy otwartej aplikacji: najmniejsze zużycie baterii.
             - Także po zablokowaniu: działają, jeśli w chwili zablokowania tricky timer był na wierzchu. Po przejściu do innej aplikacji wyłączają się po kilkunastu sekundach. Wymaga kodu blokady iPhone'a.
@@ -241,43 +278,37 @@ enum HelpPage: String, CaseIterable, Identifiable {
             """
         case .band: """
             # Do czego służy ten ekran
-            Opaska lub zegarek może wibrować razem z sygnałami timera. Tu wybierasz, jak wygląda każda wibracja.
+            Opaska lub zegarek może wibrować razem z sygnałami timera. Opasek może być kilka i mogą działać jednocześnie.
             # Dwa sposoby działania
             - Przez powiadomienia: działa z opaskami różnych firm. Sygnały różnią się tylko liczbą wibracji.
-            - Przez Bluetooth: działa z opaskami Xiaomi i Redmi, po podaniu klucza. Sygnały różnią się rodzajem wibracji. Włącza się go na ekranie Sterowanie przez Bluetooth.
-            # Wibracje przy sterowaniu przez Bluetooth
-            Są dwa rodzaje: krótkie stuknięcie i seria bzyknięć. Sygnał składa się z części od największej do najmniejszej.
-            - Przykład: 16 minut to wibracja na dziesięć minut, potem na pięć i na minutę.
-            - Finisz zaczyna się od stuknięcia, po którym są pary bzyknięć.
-            - Koniec to jedna długa seria. Wybierasz jej czas.
-            - Dłuższy czas ma zawsze więcej bzyknięć, żeby sygnały się nie myliły. Dlatego lista wyboru zależy od poprzednich pozycji.
-            - Przerwa oddziela części jednego sygnału.
-            Podwójne stuknięcie pozycji odtwarza jej wibrację na opasce.
-            # Przyciski opaski
-            Przy sterowaniu przez Bluetooth przyciski i ruchy opaski mogą sterować timerem. Czynności wybiera się na dole tego ekranu, a Test przycisków i ruchów opaski sprawdza, co działa.
+            - Przez Bluetooth: każda opaska ma własne wibracje, przyciski, klucz i testy.
+            # Dodawanie opaski przez Bluetooth
+            - Połącz opaskę z iPhone'em w aplikacji producenta, na przykład Mi Fitness albo Zepp Life.
+            - Wybierz tutaj Przez Bluetooth i stuknij Szukaj opasek.
+            - Opaska pojawi się na liście sama. Otwórz ją i zrób test wibracji.
+            # Które opaski działają przez Bluetooth
+            - Xiaomi i Redmi z Mi Fitness, takie jak Redmi Band Pro. Potrzebny jest klucz.
+            - Mi Smart Band 4 i podobne z Zepp Life. Klucz zwykle nie jest potrzebny.
+            - Inne opaski, które udostępniają zwykłą usługę alarmu Bluetooth.
+            - Jeśli przy opasce słychać, że nie pozwala sterować wibracją, użyj powiadomień.
             # Kiedy opaska wibruje
-            O tym decydują interwały i finisz w ustawieniach timera.
+            O tym decydują interwały i finisz w ustawieniach timera. Gdy żadna opaska nie jest połączona, sygnały przychodzą jako powiadomienia.
             # Wibracje przez powiadomienia
             - Liczba wibracji to liczba powiadomień wysłanych na opaskę.
             - Gdy opaska gubi wibracje, zwiększ odstęp między nimi.
             - Zmiany działają od następnego rozpoczęcia lub wznowienia sesji.
             - Przy próbie zablokuj telefon. Pierwsza wibracja przyjdzie po 10 sekundach.
             # Gdy opaska nie wibruje przez powiadomienia
-            - Połącz opaskę z iPhone'em w aplikacji jej producenta.
             - W Ustawieniach iPhone'a wybierz Bluetooth, Więcej informacji przy opasce i włącz „Udostępniaj powiadomienia systemowe”. Niektóre opaski nie mają tej pozycji.
             - W aplikacji producenta włącz powiadomienia i zaznacz tricky timer. Jeśli go tam nie ma, najpierw wyślij próbę.
             - Wyłącz tryb Nie przeszkadzać na opasce i tryb skupienia na iPhonie.
-            # Gdy opaska nie wibruje przez Bluetooth
-            - Zamknij aplikację producenta, bo może przejąć opaskę.
-            - Na ekranie Sterowanie przez Bluetooth wybierz Połącz ponownie.
-            - Nie zamykaj tricky timer w przełączniku aplikacji podczas sesji.
             """
         case .bandInput: """
             # Do czego służy ten ekran
-            Sprawdza, co iPhone odbiera z opaski, i na bieżąco mówi, co przyszło. Tu też wybierasz, co robią przyciski opaski.
+            Sprawdza, co iPhone odbiera z tej opaski, i na bieżąco mówi, co przyszło. Każda opaska ma własny test.
             # Przygotowanie
             - Załóż opaskę na rękę.
-            - Zamknij aplikację Mi Fitness w przełączniku aplikacji, bo może przejąć opaskę.
+            - Przy opasce z Mi Fitness zamknij tę aplikację w przełączniku, bo może przejąć opaskę. Zepp Life zostaw otwarte.
             - Pozycja Opaska na początku ekranu powinna mieć wartość Połączona.
             - Zatrzymaj timer i muzykę.
             # Test krok po kroku
@@ -299,7 +330,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             Nie ma poleceń ani limitu kroków. Robisz z opaską, co chcesz, a iPhone mówi, co odebrał, i od razu wykonuje przypisane czynności. Działa też podczas trwania timera.
             - Liczenie stuknięć: cztery krótkie próby, które sprawdzają, czy opaska odróżnia jedno stuknięcie od kilku.
             # Czynności opaski
-            Wybiera się je na ekranach Opaska i Gesty, machnięciem w górę lub w dół.
+            Wybiera się je w ustawieniach opaski, machnięciem w górę lub w dół.
             - Machanie ręką, zdjęcie i założenie opaski uruchamiają wybraną czynność.
             - Zapytaj na opasce: opaska bzyczy przez 12 sekund, a Ty stukasz w dół albo w górę jej ekranu. Każde stuknięcie ma swoją czynność.
             - Na początku machanie zadaje pytanie. Stuknięcie w dole wstrzymuje lub wznawia timer, a w górze podaje czas.
@@ -312,38 +343,50 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Zwykle machanie działa tylko wtedy, gdy trwa timer lub stoper. Odczyt przez cały czas szybciej zużywa baterię opaski.
             - Pierwszy odczyt przychodzi po dwóch, trzech sekundach i zwykle od razu pokazuje około sześciu machnięć. Dlatego wartości od 2 do 5 reagują najwcześniej, ale podobnie do siebie.
             - Gdy pytanie pojawia się samo, zwiększ liczbę machnięć albo wybierz inną czynność.
-            # Czego opaska nie przysyła
-            Ma czujnik obrotów, ale znany protokół nie udostępnia jego odczytów. Dlatego obrót nadgarstka i pojedyncze machnięcie nie dotrą do iPhone'a.
+            # Różnice między opaskami
+            - Redmi Band Pro nie udostępnia odczytów czujnika obrotów, więc obrót nadgarstka i pojedyncze machnięcie nie dotrą do iPhone'a.
+            - Mi Smart Band 4 zgłasza zdjęcie z ręki, ale nie zgłasza założenia. Przyciski muzyki iPhone może na niej obsługiwać sam.
             # Wyniki
-            Raport zbiera wszystkie kroki, także robione osobno. Wysyła się go z ekranu Testy. Raport jest publiczny. Zawiera odebrane sygnały i przyrost kroków, bez tętna i bez klucza.
+            Raport zbiera wszystkie kroki, także robione osobno, i podaje nazwę opaski. Wysyła się go z ekranu Wyniki testów. Raport jest publiczny. Zawiera odebrane sygnały i przyrost kroków, bez tętna i bez klucza.
             """
-        case .bluetooth: """
+        case .bandDevice: """
             # Do czego służy ten ekran
-            Aplikacja może sterować wibracjami opaski Xiaomi lub Redmi bez powiadomień. Dzięki temu są różne rodzaje wibracji. Sprawdzono to na Redmi Band Pro.
-            # Co się zmienia po włączeniu
-            - Dźwięki sesji odtwarza sama aplikacja, także przy zablokowanym ekranie i w trybie cichym.
-            - Nie zamykaj tricky timer w przełączniku aplikacji podczas sesji.
-            - Gdy opaska się rozłączy, sygnały przychodzą jako zwykłe powiadomienia.
+            Wszystko na nim dotyczy tylko tej jednej opaski: wibracje, przyciski, testy i połączenie.
+            # Wibracje sygnałów
+            Są dwa rodzaje: krótkie stuknięcie i seria bzyknięć. Sygnał składa się z części od największej do najmniejszej.
+            - Przykład: 16 minut to wibracja na dziesięć minut, potem na pięć i na minutę.
+            - Finisz zaczyna się od stuknięcia, po którym są pary bzyknięć.
+            - Koniec to jedna długa seria. Wybierasz jej czas.
+            - Dłuższy czas ma zawsze więcej bzyknięć, żeby sygnały się nie myliły. Dlatego lista wyboru zależy od poprzednich pozycji.
+            Podwójne stuknięcie pozycji odtwarza jej wibrację na opasce.
+            # Sposób wibracji
+            Ta pozycja jest tylko przy opaskach działających bez klucza. Różne modele przyjmują różne polecenia. Najlepszy sposób znajdzie test wibracji, pozycja Dobierz wibracje.
+            # Przyciski opaski
+            Czynności wybierasz osobno dla każdej opaski. Test przycisków i ruchów sprawdza, co ona przysyła.
             # Klucz opaski
-            Opaska przyjmuje polecenia tylko z kluczem. Ma go aplikacja Mi Fitness.
+            Opaski z Mi Fitness przyjmują polecenia tylko z kluczem.
             - Wybierz Znajdź klucz w plikach Mi Fitness.
             - W oknie, które się otworzy, wybierz Przeglądaj, Na moim iPhonie, Mi Fitness i Otwórz.
             - Możesz też skopiować klucz i wybrać Wklej klucz ze schowka.
-            Klucz zostaje tylko na tym iPhonie. Zmienia się, gdy usuniesz opaskę z aplikacji Xiaomi.
-            # Pomiary i testy
-            iPhone położony na opasce sprawdza jej wibracje i dobiera ustawienia.
+            Klucz zostaje tylko na tym iPhonie. Zmienia się, gdy usuniesz opaskę z aplikacji producenta. Mi Smart Band 4 zwykle działa bez niego.
+            # Gdy opaska nie wibruje
+            - Przy opasce z Mi Fitness zamknij Mi Fitness, bo może przejąć opaskę.
+            - Przy opasce z Zepp Life zostaw Zepp Life otwarte w tle, bo to ono utrzymuje połączenie.
+            - Wybierz Połącz ponownie. Jeśli to nie pomoże, skopiuj raport połączenia.
+            - Nie zamykaj tricky timer w przełączniku aplikacji podczas sesji.
             """
         case .measure: """
             # Do czego służy ten ekran
             iPhone leży na opasce, mierzy jej wibracje i sprawdza, czy zgadzają się z sygnałami timera. Mikrofon mierzy tylko siłę drgań, a dźwięk nie jest nagrywany.
             # Przygotowanie
             - Zdejmij opaskę i połóż ją na czymś miękkim, na przykład na złożonym ręczniku.
-            - Zamknij Mi Fitness, wstrzymaj muzykę i zadbaj o ciszę.
+            - Przy opasce z Mi Fitness zamknij tę aplikację. Wstrzymaj muzykę i zadbaj o ciszę.
             - Wybierz ułożenie, potem test i połóż iPhone'a na miejscu.
-            # Trzy testy
-            - Test timera: przyspieszona sesja timera, który jest wybrany na ekranie głównym. Możesz go też zacząć z ustawień timera albo z czynności timera, pozycją Test wibracji.
-            - Test zegara: opaska gra osiem sygnałów, od pierwszej do dwunastej i trzy kwadranse. Zaczyna się też z ustawień zegara i z czynności zegara na ekranie głównym.
-            - Pełny test automatyczny: sprawdza też pojedyncze sygnały według planu i wysyła wyniki.
+            # Testy
+            - Dobierz wibracje: tylko przy opaskach bez klucza. Sprawdza po kolei cztery sposoby i zapisuje najlepszy. Zrób go jako pierwszy.
+            - Test timera: przyspieszona sesja timera, który wybierasz w pozycji Timer do testu.
+            - Test zegara: opaska gra osiem sygnałów, od pierwszej do dwunastej i trzy kwadranse.
+            - Pełny test automatyczny: tylko przy opaskach z kluczem. Sprawdza też pojedyncze sygnały według planu i wysyła wyniki.
             # Ułożenie
             - iPhone leży na opasce: opaska zdjęta, rozłożona na miękkim, tarczą do góry. Dolny brzeg iPhone'a, tam gdzie port ładowania, leży na tarczy.
             - Opaska zapięta na iPhonie: zapnij ją jak na nadgarstku, około dwóch centymetrów nad dolnym brzegiem telefonu, tarczą na jego plecach. Pasek nie może zakrywać portu ani otworów obok niego, bo jest tam mikrofon. Połóż telefon na miękkim, ekranem do góry.
@@ -356,7 +399,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             # Po teście
             - Gra melodia: rosnąca, gdy się udało, opadająca, gdy nie. Milknie, gdy podniesiesz iPhone'a.
             - Potem słychać wynik. Po pełnym teście otwiera się strona GitHuba z gotowym raportem. Zatwierdź go przyciskiem Create.
-            - Wyniki testu timera i zegara czekają na wysłanie z ekranu Testy.
+            - Wyniki testu timera i zegara czekają na wysłanie z ekranu Wyniki testów.
             - Po powrocie do aplikacji usłyszysz, czy raport dotarł.
             # Co jest w raporcie
             Zgłoszenie jest publiczne. Zawiera pomiary, model iPhone'a i opaski oraz wersję iOS. Nie ma w nim klucza ani nazw urządzeń.
@@ -386,12 +429,16 @@ enum HelpPage: String, CaseIterable, Identifiable {
             # Panel dotykowy
             To panel testów. Można go otworzyć własnym gestem, do sprawdzania gestów albo do pisania liter. Na razie tylko mówi, co rozpoznał, a czynności wykonuje panel palców. Zamyka go przycisk Zamknij w lewym górnym rogu.
             # Szukanie iPhone'a
-            iPhone dzwoni przez 20 sekund, także w trybie cichym. Ta sama czynność drugi raz albo otwarcie aplikacji kończy dzwonienie.
+            iPhone dzwoni przez 20 sekund z własnego głośnika, także w trybie cichym i z podłączonymi słuchawkami. Muzyka na ten czas cichnie i też może zagrać z głośnika. Dzwonek jest tak głośny, jak ostatnio ustawiono głośnik iPhone'a.
+            Dzwonienie kończy każda z tych rzeczy:
+            - Przycisk głośności, w górę lub w dół. Gdy głośność jest już największa, naciśnij w dół.
+            - Powiadomienie Tu jest iPhone: stuknij je dwukrotnie albo wybierz czynność Wyłącz dźwięk, także na zablokowanym ekranie.
+            - Ta sama czynność drugi raz albo otwarcie aplikacji.
             # Muzyka
             Steruje aplikacją Muzyka firmy Apple. Za pierwszym razem stuknij Pozwól na sterowanie muzyką. Innymi odtwarzaczami, na przykład Spotify, iOS nie pozwala sterować z naszej aplikacji.
             # Panel palców
             Gesty z jednym palcem lub kilkoma wykonuje się na panelu, bo resztę ekranu obsługuje VoiceOver.
-            - Otwórz go wybranym gestem albo pozycją Panel palców w Menu. Panel otworzy się nad każdym ekranem aplikacji. Wyjątkiem są ekrany testów.
+            - Otwórz go wybranym gestem albo przyciskiem Otwórz panel palców na karcie Więcej. Panel otworzy się nad każdym ekranem aplikacji. Wyjątkiem są ekrany testów.
             - Połóż palce i wykonaj gest. Dźwięk mówi, ile palców widzi aplikacja.
             - Panel zostaje otwarty do następnych gestów. Zamyka go potarcie dwoma palcami, przycisk Zamknij, ten sam gest albo minuta bez dotyku.
             # Zsuwanie i rozsuwanie palców
@@ -401,20 +448,20 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Na początku nie mają przypisanej czynności.
             # Próba liczby palców
             Gesty od dwóch do czterech palców są na listach od razu. Pięć palców nie na każdym iPhonie dociera do aplikacji, więc ich gesty pojawiają się dopiero po udanej próbie.
-            - Stuknij Próba liczby palców na panelu.
+            - Na karcie Więcej otwórz Testy i stuknij Próba liczby palców.
             - Przyłóż pięć palców i oderwij je. Usłyszysz, ile palców dotarło i czy system przerwał dotyk.
             - Przyłóż pięć palców jeszcze raz i rozsuń je. Gdy usłyszysz nazwę gestu, próba się udała.
             - Zamknij panel potarciem dwoma palcami.
             # Testy i mimowolne gesty
-            Są na osobnych ekranach. Przejdziesz do nich z początku tego ekranu albo z Menu.
+            Są na karcie Więcej, w pozycji Testy i wysyłanie wyników.
             """
         case .tests: """
             # Do czego służy ten ekran
-            Zbiera wszystkie testy i jedno wysyłanie wyników.
+            Zbiera wszystkie testy: gesty bez dotykania ekranu, gesty na ekranie i osobną część dla każdej opaski.
             # Jak używać
             - Wybierz test i wykonaj go. Wyniki zapisują się same.
             - Wróć tutaj i zrób następny test, jeśli chcesz.
-            - Na końcu stuknij Wyślij wszystkie wyniki na GitHub. Przycisk jest w ostatniej części ekranu, pod nagłówkiem Wyniki.
+            - Na końcu wybierz Wyniki i wysyłanie, na samej górze ekranu Testy, i stuknij Wyślij wszystkie wyniki na GitHub.
             # Wysyłanie bez tokenu
             - Otworzy się strona GitHuba z gotowym raportem. Znajdź na niej przycisk Create i stuknij go.
             - Gdy raport jest długi, przycisków jest kilka: Wyślij część 1, część 2 i tak dalej. Wyślij każdą.

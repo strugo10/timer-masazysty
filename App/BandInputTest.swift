@@ -88,7 +88,7 @@ final class BandInputTest: ObservableObject {
 
     var isOn: Bool { task != nil }
 
-    private let link = BandLink.shared
+    let link: BandLink
     private let speaker = Speaker()
     private let sounds = SoundPlayer()
     private let haptics = Haptics()
@@ -101,6 +101,8 @@ final class BandInputTest: ObservableObject {
     private var arrived = 0
     private var live: BandLive?, startSteps: Int?
     private var volume: NSKeyValueObservation?
+
+    init(link: BandLink) { self.link = link }
 
     // MARK: Sterowanie
 
@@ -139,7 +141,7 @@ final class BandInputTest: ObservableObject {
         ScreenAwake.set(.bandInput, false)
         step = nil
         task = nil
-        BandControl.shared.linkReady()
+        link.control.linkReady()
     }
 
     // MARK: Przebieg
@@ -175,7 +177,7 @@ final class BandInputTest: ObservableObject {
         hasPulse = nil
         live = nil
         startSteps = nil
-        log("--- \(current.title)")
+        log("--- \(current.title), \(link.name)")
         // Inna aplikacja mogła w tym czasie przejąć opaskę.
         if link.state != .ready {
             link.connect()
@@ -319,7 +321,7 @@ final class BandInputTest: ObservableObject {
         case .findPhoneEnded: break
         default: add(event.name)
         }
-        if step == .free, let done = BandControl.shared.handle(event) { log("Wykonano: \(done)") }
+        if step == .free, let done = link.control.handle(event) { log("Wykonano: \(done)") }
     }
 
     private func received(_ new: BandLive) {
@@ -438,8 +440,13 @@ final class NowPlaying {
 
 struct BandInputView: View {
     @EnvironmentObject private var session: MassageSession
-    @ObservedObject private var link = BandLink.shared
-    @StateObject private var test = BandInputTest()
+    @ObservedObject private var link: BandLink
+    @StateObject private var test: BandInputTest
+
+    init(link: BandLink) {
+        self.link = link
+        _test = StateObject(wrappedValue: BandInputTest(link: link))
+    }
 
     var body: some View {
         Form {
@@ -449,11 +456,10 @@ struct BandInputView: View {
             }
             stepList
             if !test.isOn {
-                Section { Button("Wyniki i wysyłanie: ekran Testy") { Navigator.shared.open(.tests) } }
+                Section { Button("Wyniki i wysyłanie") { Navigator.shared.open(.results) } }
             }
-            BandButtonRows()
         }
-        .navigationTitle("Przyciski i ruchy opaski")
+        .navigationTitle("Przyciski: \(link.name)")
         .navigationBarTitleDisplayMode(.inline)
         .contextHelp(.bandInput)
         .magicTap {

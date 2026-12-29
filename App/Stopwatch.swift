@@ -20,6 +20,7 @@ struct Stopwatch: Codable, Equatable {
     /// Stan sprzed wyzerowania, do cofnięcia pomyłki.
     var past: Past?
 
+    /// Tyle stoperów jest na start.
     static let count = 3
     static let everyOptions = [0, 5, 10, 15, 30, 60, 120, 300, 600]
 

@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Przyciski i ruchy opaski sterują aplikacją. Działa tylko przy sterowaniu przez Bluetooth.
+/// Przyciski i ruchy jednej opaski sterują aplikacją. Działa tylko przy sterowaniu przez Bluetooth.
 @MainActor
 final class BandControl: ObservableObject {
-    static let shared = BandControl()
+    weak var link: BandLink?
+    private let id: String
 
     /// Machanie wymaga ciągłego odczytu kroków, który zużywa baterię opaski.
     enum WaveScope: String, CaseIterable {
@@ -17,7 +18,7 @@ final class BandControl: ObservableObject {
         }
     }
 
-    private static let key = "bandButtons", answersKey = "bandAnswers", scopeKey = "waveScope", stepsKey = "waveSteps", splitKey = "bandSplit"
+    private static let key = "bandButtons", scopeKey = "waveScope", stepsKey = "waveSteps"
     private static let pause = 1.0
     /// Tyle sekund opaska bzyczy, czekając na odpowiedź.
     private static let askTime = 12.0
@@ -48,18 +49,18 @@ final class BandControl: ObservableObject {
     }
     @Published var waveScope: WaveScope {
         didSet {
-            UserDefaults.standard.set(waveScope.rawValue, forKey: Self.scopeKey)
+            UserDefaults.standard.set(waveScope.rawValue, forKey: "\(Self.scopeKey)-\(id)")
             refresh()
         }
     }
     @Published var waveSteps: Int {
         didSet {
-            UserDefaults.standard.set(waveSteps, forKey: Self.stepsKey)
+            UserDefaults.standard.set(waveSteps, forKey: "\(Self.stepsKey)-\(id)")
             waves = WaveTracker(needed: waveSteps)
         }
     }
     /// Czy trwa timer lub stoper; ustawia Commands.
-    var isTiming: () -> Bool = { false }
+    static var isTiming: () -> Bool = { false }
 
     private let sounds = SoundPlayer()
     private var lastDone = Date.distantPast
@@ -69,42 +70,33 @@ final class BandControl: ObservableObject {
     private var question: Task<Void, Never>?
     private var asksAboutMusic = false
 
-    private init() {
+    /// Czynności na start, takie jak dotąd.
+    private static let standard: [String: GestureTarget] = [
+        BandButton.findPhone.rawValue: GestureTarget(item: .phone, action: .ring),
+        BandButton.play.rawValue: GestureTarget(item: .music, action: .toggle),
+        BandButton.next.rawValue: GestureTarget(item: .music, action: .next),
+        BandButton.previous.rawValue: GestureTarget(item: .music, action: .previous),
+        BandButton.wave.rawValue: ask,
+        BandButton.answerReject.rawValue: GestureTarget(item: .anyTimer, action: .toggle),
+        BandButton.answerIgnore.rawValue: GestureTarget(item: .focused, action: .tell)
+    ]
+
+    init(id: String) {
+        self.id = id
         let defaults = UserDefaults.standard
-        var saved = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([String: GestureTarget].self, from: $0) }
-            ?? [BandButton.findPhone.rawValue: GestureTarget(item: .focused, action: .tell)]
-        // Pytanie na opasce doszło w wersji 5.3 i od razu ma gotowe odpowiedzi.
-        let isNew = !defaults.bool(forKey: Self.answersKey)
-        if isNew {
-            saved[BandButton.wave.rawValue] = Self.ask
-            saved[BandButton.answerReject.rawValue] = GestureTarget(item: .anyTimer, action: .toggle)
-            saved[BandButton.answerIgnore.rawValue] = GestureTarget(item: .focused, action: .tell)
-            defaults.set(true, forKey: Self.answersKey)
-        }
-        // Wersja 5.6 rozdzieliła timery i stopery, a szukanie telefonu i przyciski muzyki dostały swoje czynności.
-        let isMixed = !defaults.bool(forKey: Self.splitKey)
-        if isMixed {
-            defaults.set(true, forKey: Self.splitKey)
-            for (button, target) in saved where target.item == .focused && target.action != .tell {
-                saved[button] = GestureTarget(item: target.action == .lap ? .anyStopwatch : .anyTimer, action: target.action)
-            }
-            if saved[BandButton.findPhone.rawValue] == GestureTarget(item: .focused, action: .tell) {
-                saved[BandButton.findPhone.rawValue] = GestureTarget(item: .phone, action: .ring)
-            }
-            for (button, action) in [(BandButton.play, GestureTarget.Action.toggle), (.next, .next), (.previous, .previous)] where saved[button.rawValue] == nil {
-                saved[button.rawValue] = GestureTarget(item: .music, action: action)
-            }
-        }
-        targets = saved
-        waveScope = defaults.string(forKey: Self.scopeKey).flatMap { WaveScope(rawValue: $0) } ?? .timing
-        let steps = defaults.object(forKey: Self.stepsKey) as? Int ?? 10
+        /// Własny zapis opaski, a bez niego wspólny z wersji do 5.6, żeby nowa opaska zaczynała tak samo jak stara.
+        func saved(_ key: String) -> Any? { defaults.object(forKey: "\(key)-\(id)") ?? defaults.object(forKey: key) }
+        targets = (saved(Self.key) as? Data).flatMap { try? JSONDecoder().decode([String: GestureTarget].self, from: $0) } ?? Self.standard
+        waveScope = (saved(Self.scopeKey) as? String).flatMap { WaveScope(rawValue: $0) } ?? .timing
+        let steps = saved(Self.stepsKey) as? Int ?? 10
         waveSteps = steps
         waves = WaveTracker(needed: steps)
-        if isNew || isMixed { save() }
     }
 
+    static func remove(_ id: String) { for key in [key, scopeKey, stepsKey] { UserDefaults.standard.removeObject(forKey: "\(key)-\(id)") } }
+
     private func save() {
-        if let data = try? JSONEncoder().encode(targets) { UserDefaults.standard.set(data, forKey: Self.key) }
+        if let data = try? JSONEncoder().encode(targets) { UserDefaults.standard.set(data, forKey: "\(Self.key)-\(id)") }
     }
 
     func binding(_ button: BandButton) -> Binding<GestureTarget?> {
@@ -148,7 +140,10 @@ final class BandControl: ObservableObject {
         guard !KeepAlive.recording, Date().timeIntervalSince(lastDone) > Self.pause else { return nil }
         lastDone = Date()
         sounds.play("etap2")
-        GestureControl.shared.perform?(target)
+        // Pytanie wraca na tę samą opaskę.
+        if target == Self.ask { askOnBand() } else if target == GestureTarget(item: .music, action: .ask) { askOnBand(aboutMusic: true) } else {
+            GestureControl.shared.perform?(target)
+        }
         return target.fullName
     }
 
@@ -157,8 +152,7 @@ final class BandControl: ObservableObject {
     /// Opaska bzyczy jak przy połączeniu, a stuknięcie w dół lub w górę ekranu wybiera czynność.
     /// Pytanie o muzykę ma stałe odpowiedzi, więc zastępuje panel odtwarzacza bez szukania go w menu opaski.
     func askOnBand(aboutMusic: Bool = false) {
-        let link = BandLink.shared
-        guard question == nil, link.state == .ready, !link.isPlaying else { return }
+        guard question == nil, let link, link.state == .ready, !link.isPlaying else { return }
         asksAboutMusic = aboutMusic
         let low = aboutMusic ? "odtwarzaj lub wstrzymaj" : targets[BandButton.answerReject.rawValue]?.fullName ?? "nic"
         let high = aboutMusic ? "następny utwór" : targets[BandButton.answerIgnore.rawValue]?.fullName ?? "nic"
@@ -192,17 +186,21 @@ final class BandControl: ObservableObject {
 
     /// Włącza lub wyłącza odczyt kroków, zależnie od ustawień i od tego, czy coś trwa.
     func refresh() {
-        let isWanted = targets[BandButton.wave.rawValue] != nil && BandSettings.current.mode == .direct && (waveScope == .always || isTiming())
-        if isWanted { KeepAlive.add(.wave) } else { KeepAlive.remove(.wave) }
+        let isWanted = targets[BandButton.wave.rawValue] != nil && BandSettings.current.mode == .direct && (link.map { BandHub.shared.isOn($0) } ?? false) && (waveScope == .always || Self.isTiming())
+        wantsWaves = isWanted
+        // Czuwanie jest wspólne, więc kończy się dopiero wtedy, gdy nie potrzebuje go żadna opaska.
+        if BandHub.shared.links.contains(where: { $0.control.wantsWaves }) { KeepAlive.add(.wave) } else { KeepAlive.remove(.wave) }
         // Test przycisków sam steruje odczytem.
-        guard isWanted != isCounting, BandLink.shared.onEvent == nil else { return }
-        if BandLink.shared.request(.live(isWanted)) { isCounting = isWanted }
+        guard isWanted != isCounting, let link, link.onEvent == nil else { return }
+        if link.request(.live(isWanted)) { isCounting = isWanted }
     }
+
+    private var wantsWaves = false
 }
 
 /// Wybór czynności dla przycisków i ruchów opaski.
 struct BandButtonRows: View {
-    @ObservedObject private var control = BandControl.shared
+    @ObservedObject var control: BandControl
 
     var body: some View {
         Section {
@@ -212,28 +210,28 @@ struct BandButtonRows: View {
                 ChoiceRow(title: "Ile machnięć", options: WaveTracker.stepOptions, selection: $control.waveSteps) { "około \($0)" }
             }
         } header: {
-            Text("Opaska: ruch i noszenie")
+            Text("Ruch i noszenie")
         } footer: {
             Text("Opaska liczy machnięcia jak kroki, więc początek marszu też działa jak machanie. Pierwszy odczyt przychodzi po 2-3 sekundach i zwykle od razu pokazuje około 6, więc wartości od 2 do 5 działają podobnie do siebie.")
         }
         Section {
             rows(BandButton.answers)
         } header: {
-            Text("Opaska: odpowiedź na pytanie")
+            Text("Odpowiedź na pytanie")
         } footer: {
             Text("Czynność Zapytaj na opasce włącza bzyczenie na 12 sekund. W tym czasie stuknij w dół albo w górę jej ekranu. Zapytaj na opasce o muzykę działa tak samo, ale dół zawsze odtwarza lub wstrzymuje, a góra przechodzi do następnego utworu.")
         }
         Section {
             rows(BandButton.signal)
         } header: {
-            Text("Opaska: podczas sygnału timera")
+            Text("Podczas sygnału timera")
         } footer: {
             Text("Stuknięcie zawsze kończy bzyczenie. Tu wybierasz, co jeszcze ma zrobić.")
         }
         Section {
             rows(BandButton.others)
         } header: {
-            Text("Opaska: pozostałe przyciski")
+            Text("Pozostałe przyciski")
         } footer: {
             Text("Szukanie telefonu i ekran muzyki są w menu opaski.")
         }
