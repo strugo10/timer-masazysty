@@ -75,7 +75,36 @@ private struct SectionedList: View {
     @State private var removing: Int?
     @State private var removingSection: CatalogSection?
 
+    /// W kilku częściach, bo całość jest za długa dla kompilatora.
     var body: some View {
+        named
+            .confirmationDialog("Pod który nagłówek przenieść?", isPresented: shown($moving), titleVisibility: .visible, presenting: moving) { moveChoices($0) }
+            .confirmationDialog("Usunąć na stałe?", isPresented: shown($removing), titleVisibility: .visible, presenting: removing) { removeChoices($0) }
+            .confirmationDialog("Usunąć nagłówek z zawartością?", isPresented: shown($removingSection), titleVisibility: .visible, presenting: removingSection) { sectionChoices($0) }
+    }
+
+    private var named: some View {
+        page
+            .padding(.horizontal)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarLeading) { addMenu } }
+            .alert(isRenaming ? "Nazwa nagłówka" : "Nowy nagłówek", isPresented: shown($naming)) {
+                TextField("Nazwa", text: $name)
+                Button("Zapisz") { finishNaming() }
+                Button("Anuluj", role: .cancel) {}
+            }
+    }
+
+    private var addMenu: some View {
+        Menu("Dodaj") {
+            ForEach(catalog.sections) { section in
+                Button("Nowy \(nouns.one): \(section.name)") { addItem(section.id) }
+            }
+            Button("Nowy nagłówek") { begin(.new(after: nil)) }
+        }
+    }
+
+    private var page: some View {
         VStack(spacing: 8) {
             TimerNotices()
             if let large {
@@ -91,62 +120,54 @@ private struct SectionedList: View {
                     }
                     ForEach(catalog.sections) { section in
                         header(section)
-                        if section.isOpen {
-                            if section.items.isEmpty { Text("Pusto").foregroundStyle(.secondary) }
-                            ForEach(section.items, id: \.self) { number in
-                                TileButton(item: item(number), size: .row, open: open, extra: extra(number)).frame(height: 88)
-                            }
-                        }
+                        if section.isOpen { rows(section) }
                     }
                 }
                 .padding(.bottom)
             }
         }
-        .padding(.horizontal)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Menu("Dodaj") {
-                    ForEach(catalog.sections) { section in Button("Nowy \(nouns.one): \(section.name)") { addItem(section.id) } }
-                    Button("Nowy nagłówek") { begin(.new(after: nil)) }
-                }
+    }
+
+    @ViewBuilder private func rows(_ section: CatalogSection) -> some View {
+        if section.items.isEmpty { Text("Pusto").foregroundStyle(Color.secondary) }
+        ForEach(section.items, id: \.self) { (number: Int) in
+            TileButton(item: item(number), size: .row, open: open, extra: extra(number)).frame(height: 88)
+        }
+    }
+
+    // MARK: Pytania
+
+    @ViewBuilder private func moveChoices(_ number: Int) -> some View {
+        ForEach(catalog.sections.filter { !$0.items.contains(number) }) { section in
+            Button(section.name) {
+                catalog.move(item: number, to: section.id)
+                commands.say("Przeniesiono pod: \(section.name)", after: 0.6)
             }
         }
-        .alert(isRenaming ? "Nazwa nagłówka" : "Nowy nagłówek", isPresented: shown($naming)) {
-            TextField("Nazwa", text: $name)
-            Button("Zapisz") { finishNaming() }
-            Button("Anuluj", role: .cancel) {}
+        Button("Anuluj", role: .cancel) {}
+    }
+
+    @ViewBuilder private func removeChoices(_ number: Int) -> some View {
+        Button("Usuń: \(title(number))", role: .destructive) {
+            let name = title(number)
+            remove(number)
+            commands.say("Usunięto: \(name)", after: 0.6)
         }
-        .confirmationDialog("Pod który nagłówek przenieść?", isPresented: shown($moving), titleVisibility: .visible, presenting: moving) { number in
-            ForEach(catalog.sections.filter { !$0.items.contains(number) }) { section in
-                Button(section.name) {
-                    catalog.move(item: number, to: section.id)
-                    commands.say("Przeniesiono pod: \(section.name)", after: 0.6)
-                }
+        Button("Anuluj", role: .cancel) {}
+    }
+
+    @ViewBuilder private func sectionChoices(_ section: CatalogSection) -> some View {
+        if catalog.sections.count > 1 {
+            Button("Usuń tylko nagłówek, zawartość przenieś obok") {
+                catalog.removeKeeping(section.id)
+                commands.say("Usunięto nagłówek \(section.name)", after: 0.6)
             }
-            Button("Anuluj", role: .cancel) {}
         }
-        .confirmationDialog("Usunąć na stałe?", isPresented: shown($removing), titleVisibility: .visible, presenting: removing) { number in
-            Button("Usuń: \(title(number))", role: .destructive) {
-                let name = title(number)
-                remove(number)
-                commands.say("Usunięto: \(name)", after: 0.6)
-            }
-            Button("Anuluj", role: .cancel) {}
+        Button("Usuń nagłówek i wszystko pod nim", role: .destructive) {
+            for number in catalog.removeWhole(section.id) { remove(number) }
+            commands.say("Usunięto \(section.name) z zawartością", after: 0.6)
         }
-        .confirmationDialog("Usunąć nagłówek z zawartością?", isPresented: shown($removingSection), titleVisibility: .visible, presenting: removingSection) { section in
-            if catalog.sections.count > 1 {
-                Button("Usuń tylko nagłówek, zawartość przenieś obok") {
-                    catalog.removeKeeping(section.id)
-                    commands.say("Usunięto nagłówek \(section.name)", after: 0.6)
-                }
-            }
-            Button("Usuń nagłówek i wszystko pod nim", role: .destructive) {
-                for number in catalog.removeWhole(section.id) { remove(number) }
-                commands.say("Usunięto \(section.name) z zawartością", after: 0.6)
-            }
-            Button("Anuluj", role: .cancel) {}
-        }
+        Button("Anuluj", role: .cancel) {}
     }
 
     private func shown<Value>(_ value: Binding<Value?>) -> Binding<Bool> {
