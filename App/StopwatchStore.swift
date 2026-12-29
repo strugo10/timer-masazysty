@@ -29,6 +29,9 @@ final class StopwatchStore: ObservableObject {
             catalog = Catalog(sections: [CatalogSection(id: 0, name: names.count == 4 ? names[3] : "Stopery", items: Array(0..<Stopwatch.count))])
         }
         selected = catalog.items.first ?? 0
+        // Zapis od razu, bo stopery i ich kolejność muszą być w pamięci razem.
+        save()
+        if let data = try? JSONEncoder().encode(catalog) { defaults.set(data, forKey: "stopwatchCatalog") }
     }
 
     subscript(index: Int) -> Stopwatch { watches[index] ?? Stopwatch() }

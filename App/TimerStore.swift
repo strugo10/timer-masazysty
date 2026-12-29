@@ -68,23 +68,29 @@ final class TimerStore: ObservableObject {
         let defaults = UserDefaults.standard
         func load<Value: Decodable>(_ type: Value.Type, _ key: String) -> Value? { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(type, from: $0) } }
         let names = defaults.stringArray(forKey: "pageNames") ?? []
-        if let saved = load([Int: TimerPreset].self, "timers"), let list = load(Catalog.self, "timerCatalog") {
-            timers = saved
-            catalog = list
+        let start: [Int: TimerPreset], list: Catalog
+        if let saved = load([Int: TimerPreset].self, "timers"), let order = load(Catalog.self, "timerCatalog") {
+            start = saved
+            list = order
         } else {
             // Do wersji 5.6 było dziewięć timerów na trzech ekranach i jeden dyktowany.
             let old = load([TimerPreset].self, "presets") ?? []
             let all = Array((old + TimerPreset.all.dropFirst(old.count)).prefix(TimerPreset.all.count))
-            timers = Dictionary(uniqueKeysWithValues: all.enumerated().map { ($0.offset, $0.element) })
+            start = Dictionary(uniqueKeysWithValues: all.enumerated().map { ($0.offset, $0.element) })
             let count = TimerPreset.count
-            catalog = Catalog(sections: ["Podstawowe", "Praca", "Kuchnia"].enumerated().map { number, name in
+            list = Catalog(sections: ["Podstawowe", "Praca", "Kuchnia"].enumerated().map { number, name in
                 let own = names.indices.contains(number) && !["tricky timer", "tiny timer"].contains(names[number]) ? names[number] : name
                 return CatalogSection(id: number, name: own, items: Array(number * count..<(number + 1) * count))
             })
         }
-        let list = catalog
-        favorites = load([Favorite].self, "favorites") ?? .init(Favorite.standard(timers: list, stopwatches: stopwatches))
+        timers = start
+        catalog = list
+        favorites = load([Favorite].self, "favorites") ?? Favorite.standard(timers: list, stopwatches: stopwatches)
         selected = defaults.object(forKey: "selectedTimer") as? Int ?? list.items.first ?? TimerPreset.dictated
         hasDictated = defaults.bool(forKey: "hasDictated")
+        // Zapis od razu, bo timery i ich kolejność muszą być w pamięci razem.
+        save(start, "timers")
+        save(list, "timerCatalog")
+        save(favorites, "favorites")
     }
 }
