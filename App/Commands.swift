@@ -57,7 +57,8 @@ final class Commands: ObservableObject {
 
     /// Po uruchomieniu z ekranu głównego otwiera się karta, na której timer lub stoper widać w powiększeniu.
     private func show(_ item: Favorite) {
-        let navigator = Navigator.shared, tab = { if case .timer = item { Navigator.Tab.timers } else { .stopwatches } }()
+        let navigator = Navigator.shared
+        let tab: Navigator.Tab = if case .timer = item { .timers } else { .stopwatches }
         guard UIApplication.shared.applicationState == .active, [.main, tab].contains(navigator.tab), navigator.path.isEmpty else { return }
         awaited = item
         navigator.tab = tab
