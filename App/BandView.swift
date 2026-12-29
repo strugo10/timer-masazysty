@@ -18,7 +18,9 @@ struct BandsView: View {
             switch settings.mode {
             case .off: EmptyView()
             case .notifications: notifications
-            case .direct: bands
+            case .direct:
+                bands
+                reminders
             }
         }
         .navigationTitle("Opaski")
@@ -69,6 +71,17 @@ struct BandsView: View {
         }
     }
 
+    private var reminders: some View {
+        Section {
+            ChoiceRow(title: "Niski stan baterii", options: BatteryReminder.limits, selection: $hub.lowBattery) { $0 == 0 ? "Wyłączone" : "Od \($0) procent" }
+            ChoiceRow(title: "Rozłączona opaska", options: BandHub.lostOptions, selection: $hub.lostAfter) { $0 == 0 ? "Wyłączone" : "Po \($0) min" }
+        } header: {
+            Text("Przypomnienia o opaskach")
+        } footer: {
+            Text("Przychodzą jako powiadomienia. O rozłączeniu słychać też przy rozpoczynaniu timera. Dotyczą tylko opasek, których używasz.")
+        }
+    }
+
     @ViewBuilder private var notifications: some View {
         Section("Sygnały") {
             ChoiceRow(title: "Wibracje przy interwale", options: BandSettings.signalCounts, selection: $settings.signalCount) {
@@ -100,7 +113,7 @@ private struct BandRow: View {
         NavigationLink(value: Route.band(link.id)) {
             VStack(alignment: .leading) {
                 Text(link.name).font(.headline)
-                Text(hub.isOn(link) ? link.state.text : "Wyłączona").font(.subheadline).foregroundStyle(Color.secondary)
+                Text(hub.isOn(link) ? link.state.text + (link.battery.map { ", bateria \($0.spoken)" } ?? "") : "Wyłączona").font(.subheadline).foregroundStyle(Color.secondary)
             }
         }
     }
@@ -114,6 +127,7 @@ struct BandView: View {
     @State private var hasKey = false
     @State private var choosingFolder = false
     @State private var confirmsRemoval = false
+    @State private var confirmsRestart = false
     /// Kilka urządzeń na koncie, użytkownik wybiera opaskę.
     @State private var candidates: [BandKeyFile.Found] = []
 
@@ -123,9 +137,15 @@ struct BandView: View {
         Form {
             Section {
                 LabeledContent("Stan", value: hub.isOn(link) ? link.state.text : "Wyłączona")
+                if hub.isOn(link) { LabeledContent("Bateria", value: link.battery?.spoken ?? "Brak odczytu") }
                 Toggle("Używaj tej opaski", isOn: Binding(get: { hub.isOn(link) }, set: { hub.set(link, on: $0) }))
             }
             if hub.isOn(link) {
+                Section {
+                    Button(link.isCalled ? "Zakończ przywoływanie" : "Przywołaj opaskę") { if !link.callBand() { speaker.say(link.state.text) } }
+                } footer: {
+                    Text("Opaska wibruje przez 15 sekund, żeby dało się ją znaleźć.")
+                }
                 vibrations
                 Section {
                     NavigationLink("Test przycisków i ruchów", value: Route.bandInput(link.id))
@@ -138,6 +158,7 @@ struct BandView: View {
                 BandButtonRows(control: link.control)
             }
             connection
+            if hub.isOn(link) { advanced }
         }
         .navigationTitle(link.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -148,6 +169,7 @@ struct BandView: View {
         .onAppear {
             hasKey = link.hasKey
             link.connect()
+            link.request(.battery)
         }
     }
 
@@ -206,6 +228,26 @@ struct BandView: View {
     /// Np. 0,5 s.
     private static func seconds(_ milliseconds: Int) -> String {
         "\((Double(milliseconds) / 1000).formatted(.number.locale(Locale(identifier: "pl")))) s"
+    }
+
+    // MARK: Zaawansowane
+
+    private var advanced: some View {
+        Section {
+            if link.isHuami {
+                Button("Uruchom opaskę ponownie") { confirmsRestart = true }
+                    .confirmationDialog("Uruchomić opaskę ponownie?", isPresented: $confirmsRestart, titleVisibility: .visible) {
+                        Button("Uruchom ponownie") {
+                            speaker.say(link.restart() ? "Wysłano polecenie. Opaska wróci po około minucie" : "Ta opaska nie przyjmuje teraz tego polecenia", after: 0.6)
+                        }
+                        Button("Wróć", role: .cancel) {}
+                    }
+            }
+        } header: {
+            Text("Zaawansowane")
+        } footer: {
+            Text(link.isHuami ? "Dane i ustawienia opaski zostają. Połączenie wraca samo." : "Tej opaski nie da się uruchomić ponownie z aplikacji. Zrobisz to w jej menu: Ustawienia, potem Uruchom ponownie.")
+        }
     }
 
     // MARK: Połączenie

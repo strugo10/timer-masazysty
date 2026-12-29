@@ -14,7 +14,18 @@ enum Route: Hashable {
 final class Navigator: ObservableObject {
     static let shared = Navigator()
 
-    enum Tab: Hashable, CaseIterable { case main, timers, stopwatches, more }
+    enum Tab: Hashable, CaseIterable {
+        case main, timers, stopwatches, more
+
+        var name: String {
+            switch self {
+            case .main: "Główny"
+            case .timers: "Timery"
+            case .stopwatches: "Stopery"
+            case .more: "Więcej"
+            }
+        }
+    }
 
     @Published var tab = Tab.main
     @Published private var paths: [Tab: [Route]] = [:]
@@ -29,6 +40,15 @@ final class Navigator: ObservableObject {
 
     private init() {}
 
+    /// Trzy palce w lewo to następna karta, w prawo poprzednia, w kółko. Działa tylko na samych kartach, a nie na ekranach otwartych z nich.
+    func scroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        guard path.isEmpty, direction == .left || direction == .right, let place = Tab.allCases.firstIndex(of: tab) else { return false }
+        let count = Tab.allCases.count, next = (place + (direction == .left ? 1 : count - 1)) % count
+        tab = Tab.allCases[next]
+        UIAccessibility.post(notification: .pageScrolled, argument: "\(tab.name), karta \(next + 1) z \(count)")
+        return true
+    }
+
     func open(_ route: Route) { if path.last != route { path.append(route) } }
 }
 
@@ -37,23 +57,43 @@ struct MorePage: View {
     var body: some View {
         List {
             Section("Funkcje") {
-                NavigationLink("Gadający zegar", value: Route.clock)
-                NavigationLink("Opaski", value: Route.bands)
-                NavigationLink("Gesty", value: Route.gestures)
-                Button("Otwórz panel palców") { GestureControl.shared.openPanel() }
-                NavigationLink("Ulubione na ekranie głównym", value: Route.favorites)
+                row("Gadający zegar", .clock)
+                row("Opaski", .bands)
+                row("Gesty", .gestures)
+                MoreRow(title: "Otwórz panel palców", isLink: false) { GestureControl.shared.openPanel() }
+                row("Ulubione na ekranie głównym", .favorites)
             }
             Section("Sprawdzanie") {
-                NavigationLink("Testy i wysyłanie wyników", value: Route.tests)
+                row("Testy i wysyłanie wyników", .tests)
             }
             Section("Aplikacja") {
-                NavigationLink("Ustawienia aplikacji", value: Route.appSettings)
-                NavigationLink("Instalacja i podpisywanie", value: Route.signing)
+                row("Ustawienia aplikacji", .appSettings)
+                row("Instalacja i podpisywanie", .signing)
                 LabeledContent("Wersja", value: AppInfo.version)
             }
         }
         .navigationTitle("Więcej")
         .navigationBarTitleDisplayMode(.inline)
         .contextHelp(.more)
+    }
+
+    private func row(_ title: String, _ route: Route) -> some View { MoreRow(title: title) { Navigator.shared.open(route) } }
+}
+
+/// Wiersz z własną obsługą VoiceOvera, bo zwykła lista nie oddaje przesunięcia trzema palcami w bok.
+private struct MoreRow: View {
+    let title: String
+    var isLink = true
+    let run: () -> Void
+
+    var body: some View {
+        HStack {
+            Text(title).foregroundStyle(isLink ? Color.primary : Color.accentColor)
+            Spacer()
+            if isLink { Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(Color.secondary) }
+        }
+        .frame(minHeight: 32)
+        .accessibilityHidden(true)
+        .overlay { LiveElement(label: { title }, value: { "" }, activate: run) }
     }
 }

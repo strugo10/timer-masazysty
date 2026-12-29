@@ -81,7 +81,13 @@ final class BandLink: NSObject, ObservableObject {
         case silent = "Opaska nie odpowiedziała"
     }
 
-    @Published private(set) var state = State.idle
+    @Published private(set) var state = State.idle { didSet { if state != oldValue { BandHub.shared.stateChanged(self) } } }
+    /// Ostatnio odczytany poziom. Zostaje po rozłączeniu.
+    @Published private(set) var battery: BandBattery?
+    private var batteryDate = Date.distantPast
+    /// Opaska wibruje, żeby ją znaleźć.
+    @Published private(set) var isCalled = false
+    private var calling: Task<Void, Never>?
     /// Przebieg ostatniej próby, do przesłania autorowi.
     @Published private(set) var log: [String] = []
 
@@ -165,6 +171,8 @@ final class BandLink: NSObject, ObservableObject {
         peripheral = nil
         forget()
         waiting = nil
+        isCalled = false
+        calling?.cancel()
         state = .idle
         if let old { BandHub.shared.cancel(old) }
     }
@@ -345,6 +353,60 @@ final class BandLink: NSObject, ObservableObject {
         try? await Task.sleep(for: .milliseconds(900))
     }
 
+    // MARK: Bateria, przywołanie i restart
+
+    /// Zwraca świeży odczyt, a gdy opaska nie odpowie w porę, ostatni znany.
+    func readBattery() async -> BandBattery? {
+        guard state == .ready else { return battery }
+        let before = Date()
+        request(.battery)
+        for _ in 0..<15 where batteryDate < before { try? await Task.sleep(for: .milliseconds(100)) }
+        return battery
+    }
+
+    private func received(_ new: BandBattery) {
+        var new = new
+        // Zwykła cecha baterii nie podaje, czy opaska się ładuje.
+        if new.isCharging == nil { new.isCharging = battery?.isCharging }
+        batteryDate = Date()
+        if new != battery { battery = new }
+        BandHub.shared.batteryChanged(self, new)
+    }
+
+    /// Tyle sekund wibruje przywołana opaska.
+    private static let callTime = 15.0
+
+    /// Drugie użycie kończy. Fałsz, gdy opaska nie jest połączona.
+    @discardableResult
+    func callBand() -> Bool {
+        if isCalled { stopCalling(); return true }
+        guard state == .ready else { return false }
+        if isHuami {
+            run([.buzzes(Int(Self.callTime * 1000) / max(100, settings.usedTiming.period))], settings)
+        } else {
+            request(.findBand(true))
+        }
+        isCalled = true
+        calling = Task {
+            try? await Task.sleep(for: .seconds(Self.callTime))
+            if !Task.isCancelled { stopCalling() }
+        }
+        return true
+    }
+
+    func stopCalling() {
+        guard isCalled else { return }
+        isCalled = false
+        calling?.cancel()
+        if isHuami { silence() } else { request(.findBand(false)) }
+    }
+
+    /// Znany jest tylko restart opasek Huami. Fałsz, gdy opaska go nie przyjmuje.
+    func restart() -> Bool {
+        guard isHuami, state == .ready else { return false }
+        return write(BandHuami.restart, to: BandHuami.firmware)
+    }
+
     func askBattery() async { _ = await confirmed { $0.askBattery() } }
 
     /// Wysyła polecenie i czeka, aż opaska je odbierze. Fałsz oznacza przerwanie.
@@ -374,6 +436,10 @@ final class BandLink: NSObject, ObservableObject {
                 peripheral?.setNotifyValue(on, for: steps)
                 if on { peripheral?.readValue(for: steps) }
             case .endFindPhone: write(BandHuami.endFindPhone, to: BandHuami.settings)
+            case .battery:
+                guard let part = parts[CBUUID(string: BandHuami.battery)] ?? parts[CBUUID(string: BandHuami.commonBattery)] else { return false }
+                peripheral?.readValue(for: part)
+            case .findBand: return false
             // Noszenia ta opaska na pytanie nie podaje, a muzykę iPhone obsługuje na niej sam.
             case .state, .music: break
             }
@@ -391,6 +457,8 @@ final class BandLink: NSObject, ObservableObject {
     func hideMessage() { if state == .ready { session?.hideMessage() } }
 
     private func received(_ event: BandEvent) {
+        if case .battery(let battery) = event { return received(battery) }
+        if event == .foundBand { isCalled = false; calling?.cancel() }
         if case .live = event {} else { note("Opaska przysłała: \(event.name)") }
         switch event {
         // Dotknięcie kończy cały sygnał, także jego dalsze części.
@@ -515,6 +583,7 @@ final class BandLink: NSObject, ObservableObject {
         }
         waiting = nil
         control.linkReady()
+        request(.battery)
     }
 
     private var sessionID: UUID?
@@ -597,7 +666,7 @@ final class BandLink: NSObject, ObservableObject {
     }
 
     private func startHuami() {
-        for id in [BandHuami.events] { if let part = parts[CBUUID(string: id)] { peripheral?.setNotifyValue(true, for: part) } }
+        for id in [BandHuami.events, BandHuami.battery, BandHuami.commonBattery] { if let part = parts[CBUUID(string: id)] { peripheral?.setNotifyValue(true, for: part) } }
         if let login = parts[CBUUID(string: BandHuami.login)], hasKey {
             state = .loggingIn
             peripheral?.setNotifyValue(true, for: login)
@@ -633,6 +702,9 @@ final class BandLink: NSObject, ObservableObject {
             case nil: break
             }
         case CBUUID(string: BandHuami.steps): if let live = BandHuami.live(data) { received(.live(live)) }
+        case CBUUID(string: BandHuami.battery): if let battery = BandHuami.battery(data) { received(.battery(battery)) }
+        case CBUUID(string: BandHuami.commonBattery):
+            if let level = data.first, let battery = BandBattery(level: Int(level)) { received(.battery(battery)) }
         case CBUUID(string: BandHuami.events):
             note("Opaska: zdarzenie \(data.prefix(4).map { String(format: "%02x", $0) }.joined(separator: " "))")
             if let event = BandHuami.event(data) { received(event) }
@@ -698,6 +770,8 @@ final class BandLink: NSObject, ObservableObject {
     func disconnected(_ error: Error?) {
         timeout?.cancel()
         note("Rozłączono: \(error?.localizedDescription ?? "bez błędu")")
+        isCalled = false
+        calling?.cancel()
         forget()
         lost(.noAnswer)
     }

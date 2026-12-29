@@ -52,12 +52,16 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Timery: wszystkie timery pod nagłówkami.
             - Stopery: wszystkie stopery pod nagłówkami.
             - Więcej: zegar, opaski, gesty, testy i ustawienia.
+            Między kartami przechodzisz trzema palcami: w lewo do następnej, w prawo do poprzedniej, w kółko. Na karcie Główny ustaw najpierw fokus na przycisku Podyktuj polecenie, bo na ulubionych i na zegarze ten gest przewija ich zawartość.
             Potarcie dwoma palcami wraca na kartę Główny.
+            # Bateria opaski
+            W lewym górnym rogu karty Główny jest stan baterii używanych opasek. Stuknięcie otwiera ekran Opaski.
             # Ulubione
-            Na górze jest jeden ulubiony timer lub stoper. Następny wybiera przesunięcie trzema palcami w lewo, a poprzedni w prawo, tak samo jak przy tarczach zegara. Bez VoiceOvera wystarczy jeden palec. VoiceOver podaje też, który to z kolei.
+            Na górze są obok siebie trzy ulubione timery lub stopery. Następne trzy wybiera przesunięcie trzema palcami w lewo, a poprzednie w prawo, tak samo jak przy tarczach zegara. Bez VoiceOvera wystarczy jeden palec.
             - Podwójne stuknięcie uruchamia timer lub stoper. Otwiera się wtedy karta Timery albo Stopery, na której widać go w powiększeniu, a zegar zostaje odsłonięty.
             - W czynnościach są zmiana miejsca, Usuń z ulubionych i Lista ulubionych.
             - Nowe dodaje się czynnością Dodaj do ulubionych, na kartach Timery i Stopery.
+            - Usunięte przywraca potrząśnięcie telefonem.
             To te same timery i stopery co na kartach, więc czas zgadza się wszędzie.
             # Dyktowanie
             Stuknij Podyktuj polecenie albo stuknij gdziekolwiek dwa razy dwoma palcami. Mów po sygnale. Koniec wypowiedzi aplikacja rozpozna sama.
@@ -67,6 +71,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Ustaw timer na 1 godzinę i 35 minut. Półtorej godziny. Kwadrans. 90 sekund.
             - Alarm o 15:30: na koniec dzwoni alarm systemowy.
             - Dodaj 5 minut, wstrzymaj, wznów, zatrzymaj, ile zostało, która godzina.
+            - Bateria opaski. Znajdź opaskę.
             Podyktowany timer, którego nie ma na liście, jest paskiem wypełniającym się od lewej do prawej. Jego dźwięk końca, wygląd i gesty zmienia się czynnością Ustawienia dyktowanego timera. Rozpoznawanie mowy zapewnia Apple. Jeśli iPhone nie ma polskiego na urządzeniu, nagranie trafia na serwery Apple i potrzebny jest internet.
             # Zegar
             Stuknięcie włącza lub wyłącza zapowiedzi godzin. W czynnościach są Podaj godzinę, Zmień tarczę i Ustawienia zegara.
@@ -88,6 +93,8 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Dodaj do ulubionych: pokaże się na karcie Główny.
             - Przesuń wyżej lub niżej i Przenieś pod inny nagłówek.
             - Usuń timer: najpierw pyta.
+            # Przywracanie usuniętych
+            Potrząśnij telefonem i wybierz Przywróć. Wraca ostatnio usunięty timer, stoper, ulubiony albo cały nagłówek, razem z ustawieniami i gestami. Kolejne potrząśnięcie przywraca wcześniejszy. To samo robi pozycja Przywróć pod przyciskiem Dodaj. Działa do zamknięcia aplikacji.
             # Nagłówki
             Podwójne stuknięcie nagłówka zwija go lub rozwija. Pokrętłem VoiceOvera możesz skakać po samych nagłówkach.
             - Dodaj timer: nowy timer ma 10 minut i od razu otwiera swoje ustawienia.
@@ -121,8 +128,12 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Podaj czas.
             - Wyzeruj, a po pomyłce Cofnij wyzerowanie.
             - Ustawienia i międzyczasy.
-            - Dodaj do ulubionych, zmiana miejsca i Usuń stoper.
+            - Dodaj do ulubionych, zmiana miejsca i Usuń stoper. Usunięty stoper przywraca potrząśnięcie telefonem.
             Każdy komunikat podaje na końcu nazwę stopera, także na zablokowanym ekranie.
+            # Wspólne gesty stoperów
+            - Podaj czas: mówi tylko o biegnących stoperach. Gdy żaden nie biegnie, podaje zatrzymane i jeszcze niewyzerowane.
+            - Wyzeruj: każde użycie zeruje jeden stoper i mówi, który będzie następny. Wyzerowany znika z odczytu.
+            - Gest wybrany w ustawieniach jednego stopera działa tylko na niego.
             # Nagłówki
             Podwójne stuknięcie nagłówka zwija go lub rozwija. Pokrętłem VoiceOvera możesz skakać po samych nagłówkach.
             - Dodaj stoper.
@@ -282,6 +293,10 @@ enum HelpPage: String, CaseIterable, Identifiable {
             # Dwa sposoby działania
             - Przez powiadomienia: działa z opaskami różnych firm. Sygnały różnią się tylko liczbą wibracji.
             - Przez Bluetooth: każda opaska ma własne wibracje, przyciski, klucz i testy.
+            # Przypomnienia
+            - Niski stan baterii: powiadomienie po zejściu do wybranego poziomu i potem co kolejne 5 procent.
+            - Rozłączona opaska: powiadomienie, gdy opaska, której używasz, jest rozłączona dłużej niż wybrany czas. Przychodzi raz, a następne dopiero po ponownym połączeniu.
+            Przy rozpoczynaniu timera aplikacja też mówi, że opaska jest rozłączona.
             # Dodawanie opaski przez Bluetooth
             - Połącz opaskę z iPhone'em w aplikacji producenta, na przykład Mi Fitness albo Zepp Life.
             - Wybierz tutaj Przez Bluetooth i stuknij Szukaj opasek.
@@ -339,7 +354,12 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Podczas zwykłego sygnału timera stuknięcie kończy bzyczenie. Możesz dodać mu jeszcze jedną czynność.
             - Przyciski muzyki sterują na początku aplikacją Muzyka firmy Apple. Możesz im przypisać inne czynności, na przykład timera.
             # Machanie ręką
-            Opaska liczy machnięcia jak kroki. Dlatego początek marszu też działa jak machanie, a pojedyncze machnięcie nie wystarczy.
+            Opaska liczy machnięcia jak kroki. Dlatego pojedyncze machnięcie nie wystarczy, a idąca osoba dla opaski też macha.
+            - Machanie podczas marszu, Raz: czynność wykona się na początku ruchu, a potem dopiero po przerwie w marszu. Kilka przypadkowych ruchów ręki przerwy nie psuje.
+            - Machanie podczas marszu, Wcale: czynność wykona się tylko wtedy, gdy pomachasz krócej niż 15 sekund i zatrzymasz rękę. Usłyszysz ją około 4 sekund po zatrzymaniu.
+            - Po każdym zatrzymaniu ręki: tak jak do wersji 6.0.
+            - Przerwę, po której machanie zadziała znowu, wybierasz od 10 sekund do 5 minut.
+            - Czynność z opaski zaczyna się trzema krótkimi stuknięciami w dół skali. Gest telefonu ma inny dźwięk.
             - Zwykle machanie działa tylko wtedy, gdy trwa timer lub stoper. Odczyt przez cały czas szybciej zużywa baterię opaski.
             - Pierwszy odczyt przychodzi po dwóch, trzech sekundach i zwykle od razu pokazuje około sześciu machnięć. Dlatego wartości od 2 do 5 reagują najwcześniej, ale podobnie do siebie.
             - Gdy pytanie pojawia się samo, zwiększ liczbę machnięć albo wybierz inną czynność.
@@ -352,6 +372,10 @@ enum HelpPage: String, CaseIterable, Identifiable {
         case .bandDevice: """
             # Do czego służy ten ekran
             Wszystko na nim dotyczy tylko tej jednej opaski: wibracje, przyciski, testy i połączenie.
+            # Bateria i przywołanie
+            - Bateria: ostatni odczyt. Aplikacja odświeża go po połączeniu i co 20 minut.
+            - Przywołaj opaskę: opaska wibruje przez 15 sekund. Drugie użycie ją ucisza.
+            Obie czynności można też przypisać do gestu na ekranie Gesty, w części Opaski, albo powiedzieć: bateria opaski, znajdź opaskę.
             # Wibracje sygnałów
             Są dwa rodzaje: krótkie stuknięcie i seria bzyknięć. Sygnał składa się z części od największej do najmniejszej.
             - Przykład: 16 minut to wibracja na dziesięć minut, potem na pięć i na minutę.
@@ -363,6 +387,10 @@ enum HelpPage: String, CaseIterable, Identifiable {
             Ta pozycja jest tylko przy opaskach działających bez klucza. Różne modele przyjmują różne polecenia. Najlepszy sposób znajdzie test wibracji, pozycja Dobierz wibracje.
             # Przyciski opaski
             Czynności wybierasz osobno dla każdej opaski. Test przycisków i ruchów sprawdza, co ona przysyła.
+            # Czego nie da się ustawić
+            Siły wibracji te opaski nie pozwalają zmieniać. Aplikacja wybiera tylko ich długość i liczbę.
+            # Ponowne uruchomienie
+            Mi Smart Band 4 i podobne uruchomisz ponownie z części Zaawansowane, na końcu ekranu. Opaski z Mi Fitness tylko z ich własnego menu.
             # Klucz opaski
             Opaski z Mi Fitness przyjmują polecenia tylko z kluczem.
             - Wybierz Znajdź klucz w plikach Mi Fitness.
@@ -482,7 +510,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Możesz powtarzać ten sam gest albo wybrać Następny, żeby przejść całą listę po kolei.
             # Zamykanie panelu
             Przycisk Zamknij jest w lewym górnym rogu. Poza pisaniem liter panel zamyka też potarcie dwoma palcami.
-            # Obroty i dźgnięcia z palcami
+            # Obroty, odchylenia i pchnięcia z palcami
             - Połóż tyle palców, ile podaje nazwa. Usłyszysz tyle stuknięć, ile palców widzi aplikacja.
             - Nie odrywając ich, obróć telefon i wróć do pozycji początkowej.
             # Zsuwanie i rozsuwanie

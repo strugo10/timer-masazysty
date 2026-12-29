@@ -10,7 +10,8 @@ func check(_ condition: Bool, _ name: String) {
 let dt = 0.01
 let gravities: [Gesture.Pose: Vector] = [
     .screenUp: Vector(x: 0, y: 0, z: -1), .screenDown: Vector(x: 0, y: 0, z: 1),
-    .leftEdge: Vector(x: -1, y: 0, z: 0), .rightEdge: Vector(x: 1, y: 0, z: 0)
+    .leftEdge: Vector(x: -1, y: 0, z: 0), .rightEdge: Vector(x: 1, y: 0, z: 0),
+    .upright: Vector(x: 0, y: -1, z: 0)
 ]
 
 func play(_ samples: [MotionSample], expected: Gesture?) -> (order: String, attempts: [Attempt]) {
@@ -53,26 +54,28 @@ func turn(peak: Double, end: Double = 0, time: Double = 0.4, hold: Double = 0.1,
 }
 
 /// Odchylenie z pionu o `peak` stopni w podaną stronę i powrót.
-func tilt(_ direction: Gesture.Direction, peak: Double, time: Double = 0.5) -> [MotionSample] {
-    var samples = still(0.6, gravity: TiltTracker.vertical)
+func tilt(_ direction: Gesture.Direction, peak: Double, time: Double = 0.5, fingers: Int = 0) -> [MotionSample] {
+    var samples = still(0.6, gravity: TiltTracker.vertical, fingers: fingers)
     var t = 0.0
     while t < time * 2 + 1 {
         let angle = (t < time ? t / time : max(0, 2 - t / time)) * peak
         let rate = t < time ? peak / time : t < time * 2 ? -peak / time : 0
         let a = angle * .pi / 180
-        let sample: MotionSample = switch direction {
+        var sample: MotionSample = switch direction {
         case .forward: MotionSample(rate: Vector(x: -rate), gravity: Vector(x: 0, y: -cos(a), z: -sin(a)))
         case .back: MotionSample(rate: Vector(x: rate), gravity: Vector(x: 0, y: -cos(a), z: sin(a)))
         case .left: MotionSample(rate: Vector(z: rate), gravity: Vector(x: -sin(a), y: -cos(a), z: 0))
         case .right: MotionSample(rate: Vector(z: -rate), gravity: Vector(x: sin(a), y: -cos(a), z: 0))
         }
+        sample.fingers = fingers
         samples.append(sample)
         t += dt
     }
     return samples
 }
 
-/// Dźgnięcie na `distance` metrów w czasie `time`, przerwa i powrót. `bias` udaje błąd czujnika w g.
+/// Pchnięcie do tyłu na `distance` metrów w czasie `time`, przerwa i powrót. Ujemna droga to pchnięcie do przodu. `bias` udaje błąd czujnika w g.
+/// Znak przyspieszenia taki jak w iPhonie: odwrotny do ruchu.
 func stab(_ pose: Gesture.Pose, distance: Double, time: Double = 0.3, pause: Double = 0,
           fingers: Int = 0, bias: Double = 0) -> [MotionSample] {
     var samples = still(0.6, gravity: gravities[pose]!, fingers: fingers)
@@ -84,7 +87,7 @@ func stab(_ pose: Gesture.Pose, distance: Double, time: Double = 0.3, pause: Dou
             : t < time + pause ? 0
             : t < time * 2 + pause ? -sin(2 * .pi * (t - time - pause) / time) * force : 0
         samples.append(MotionSample(rate: Vector(x: 5, y: 8, z: 3), gravity: gravities[pose]!,
-                                    acceleration: Vector(x: 0.02, y: a + bias, z: 0.02), dt: dt, fingers: fingers))
+                                    acceleration: pose == .upright ? Vector(x: 0.02, y: 0.02, z: -a - bias) : Vector(x: 0.02, y: a + bias, z: 0.02), dt: dt, fingers: fingers))
         t += dt
     }
     return samples
@@ -93,8 +96,8 @@ func stab(_ pose: Gesture.Pose, distance: Double, time: Double = 0.3, pause: Dou
 func samples(for gesture: Gesture) -> [MotionSample] {
     switch gesture.motion {
     case .turn(let right, let angle): turn(peak: Double(right ? angle : -angle), fingers: { _ in gesture.fingers })
-    case .tilt(let direction): tilt(direction, peak: 90)
-    case .stab(let pose): stab(pose, distance: 0.08, fingers: gesture.fingers)
+    case .tilt(let direction): tilt(direction, peak: 90, fingers: gesture.fingers)
+    case .stab(let pose, let push): stab(pose, distance: push == .back ? 0.08 : -0.08, fingers: gesture.fingers)
     case .pinch: []
     }
 }
@@ -108,7 +111,7 @@ func turnGesture(_ right: Bool, _ angle: Int, fingers: Int = 0) -> Gesture {
     Gesture(fingers: fingers, motion: .turn(right: right, angle: angle))
 }
 
-check(Gesture.all.count == 28 && Set(Gesture.all.map(\.id)).count == 28, "28 różnych gestów")
+check(Gesture.all.count == 46 && Set(Gesture.all.map(\.id)).count == 46 && Set(Gesture.all.map(\.name)).count == 46, "46 różnych gestów")
 for gesture in Gesture.all {
     let one = play(samples(for: gesture), expected: gesture)
     check(recognized(one.attempts) == gesture.id && one.order == "12", gesture.name)
@@ -133,7 +136,7 @@ func pinches(_ frames: [[CGPoint]]) -> [String] {
 }
 func hold(_ points: [CGPoint], _ count: Int = 15) -> [[CGPoint]] { Array(repeating: points, count: count) }
 func slide(_ fingers: Int, from: Double, to: Double) -> [[CGPoint]] { (0...30).map { fingersAt(fingers, from + (to - from) * Double($0) / 30) } }
-check(Gesture.pinches.map(\.id) == ["2RO", "2ZS", "3RO", "3ZS", "4RO", "4ZS", "5RO", "5ZS"] && Set((Gesture.all + Gesture.pinches).map(\.id)).count == 36, "osiem gestów palców")
+check(Gesture.pinches.map(\.id) == ["2RO", "2ZS", "3RO", "3ZS", "4RO", "4ZS", "5RO", "5ZS"] && Set((Gesture.all + Gesture.pinches).map(\.id)).count == 54, "osiem gestów palców")
 for count in 2...5 {
     check(pinches(hold(fingersAt(count, 60)) + slide(count, from: 60, to: 120) + [[]]) == ["\(count)RO"], "rozsunięcie, palce: \(count)")
     check(pinches(hold(fingersAt(count, 120)) + slide(count, from: 120, to: 60) + [[]]) == ["\(count)ZS"], "zsunięcie, palce: \(count)")
@@ -175,15 +178,16 @@ let forward = Gesture(fingers: 0, motion: .tilt(.forward))
 check(outcome(tilt(.forward, peak: 45), forward) == .small, "za małe odchylenie")
 check(recognized(play(tilt(.left, peak: 110, time: 0.25), expected: nil).attempts) == "0OL", "szybkie, duże odchylenie")
 
-let push = Gesture(fingers: 0, motion: .stab(.screenUp))
+let push = Gesture(fingers: 0, motion: .stab(.screenUp, .back))
 for (distance, time) in [(0.05, 0.2), (0.05, 0.3), (0.1, 0.25), (0.1, 0.45)] {
     for bias in [-0.02, 0, 0.02] {
         let result = play(stab(.screenUp, distance: distance, time: time, bias: bias), expected: push)
-        check(recognized(result.attempts) == "0DG", "dźgnięcie \(Int(distance * 100)) cm w \(time) s, błąd \(bias) g")
+        check(recognized(result.attempts) == "0DG", "pchnięcie \(Int(distance * 100)) cm w \(time) s, błąd \(bias) g")
     }
 }
-check(recognized(play(stab(.leftEdge, distance: 0.08, pause: 0.5), expected: nil).attempts) == "0DL", "dźgnięcie z przerwą")
-check(outcome(stab(.screenUp, distance: -0.08), push) == .backwards, "najpierw w tył")
+check(recognized(play(stab(.leftEdge, distance: 0.08, pause: 0.5), expected: nil).attempts) == "0DL", "pchnięcie z przerwą")
+check(recognized(play(stab(.screenUp, distance: -0.08), expected: push).attempts) == "0FG", "pchnięcie w drugą stronę")
+check(recognized(play(stab(.upright, distance: -0.1, bias: 0.02), expected: nil).attempts) == "0FP", "pionowo do przodu z błędem czujnika")
 check(play(stab(.screenUp, distance: 0.01), expected: nil).attempts.isEmpty, "drgnięcie 1 cm pominięte")
 check(play(still(5, gravity: gravities[.screenUp]!), expected: nil).attempts.isEmpty, "bezruch")
 
@@ -389,10 +393,33 @@ check(event(10, 3, Proto.bytes(12, [])) == .weather && BandButton(.state(BandSta
       && BandButton(.state(BandState(worn: true, isAnswer: true))) == nil && BandButton(.state(BandState(charging: true))) == nil, "założenie i zdjęcie opaski")
 check(Set(BandButton.signal + BandButton.answers + BandButton.moves + BandButton.others) == Set(BandButton.allCases), "każdy przycisk opaski jest na liście")
 /// Ile razy machanie zadziałało dla kolejnych odczytów: sekunda i licznik kroków.
-func waves(_ readings: [(Double, Int)]) -> Int {
-    var tracker = WaveTracker(needed: 10)
-    return readings.filter { tracker.add(steps: $0.1, time: $0.0) }.count
+func waves(_ readings: [(Double, Int)], _ walk: WaveTracker.Walk = .every, rest: Double = 30) -> Int {
+    var tracker = WaveTracker(needed: 10, walk: walk, rest: rest), fired = 0
+    for (index, reading) in readings.enumerated() {
+        if tracker.add(steps: reading.1, time: reading.0) { fired += 1 }
+        let next = index + 1 < readings.count ? readings[index + 1].0 : reading.0 + 10
+        for time in stride(from: reading.0 + 0.5, to: next, by: 0.5) where tracker.tick(time: time) { fired += 1 }
+    }
+    return fired
 }
+/// Marsz: dwa kroki na sekundę od podanej chwili.
+func walk(_ from: Int, _ to: Int, base: Int = 0) -> [(Double, Int)] { (from...to).map { (Double($0), 5000 + base + ($0 - from) * 2) } }
+let strollWithStop = walk(0, 60) + walk(75, 130, base: 121), longStop = walk(0, 60) + walk(100, 130, base: 121)
+check(waves(strollWithStop) == 2 && waves(strollWithStop, .once) == 1 && waves(longStop, .once) == 2, "marsz z postojem: raz, a po długiej przerwie ponownie")
+check(waves(strollWithStop, .short) == 0 && waves(walk(0, 7), .short) == 1 && waves(walk(0, 7) + walk(60, 67, base: 15), .short) == 2, "krótkie machanie działa, marsz nie")
+let stray = walk(0, 60) + [(70, 5121), (85, 5122)] + walk(95, 130, base: 122)
+check(waves(stray, .once) == 2 && waves(walk(0, 60) + [(68, 5126), (80, 5132)] + walk(92, 120, base: 132), .once) == 1, "przypadkowe ruchy nie psują przerwy, dreptanie tak")
+// Opaska przysyła kroki rzadko, dużymi porcjami.
+check(waves((0...12).map { (Double($0) * 10, 700 + $0 * 18) }, .once) == 1, "rzadkie odczyty podczas marszu")
+
+var reminder = BatteryReminder()
+let levels = [40, 21, 20, 19, 16, 15, 14, 9].map { reminder.add(level: $0, isCharging: false, limit: 20) }
+check(levels == [false, false, true, false, false, true, false, true], "przypomnienia o baterii")
+check(!reminder.add(level: 9, isCharging: true, limit: 20) && reminder.add(level: 9, isCharging: false, limit: 20) && !reminder.add(level: 3, isCharging: false, limit: 0), "ładowanie zaczyna od nowa")
+let powered = Proto.bytes(4, Proto.bytes(2, Proto.bytes(1, Proto.number(1, 72) + Proto.number(2, 1))))
+check(event(2, 1, powered) == .battery(BandBattery(level: 72, isCharging: true)!) && BandBattery(level: 101) == nil, "bateria opaski Xiaomi")
+check(BandHuami.battery([0x0F, 64, 0, 1]) == BandBattery(level: 64, isCharging: false) && BandHuami.battery([0x0F]) == nil, "bateria opaski Huami")
+check(hex(BandRequest.findBand(true).body) == "0802101222022800" && hex(BandRequest.battery.body) == "08021001", "przywołanie opaski")
 check(waves((0...20).map { (Double($0), 5000 + $0 * 2) }) == 1, "machanie raz na ciąg ruchu")
 check(waves((0...60).map { (Double($0), 5000 + $0 / 10) }) == 0, "pojedyncze kroki to nie machanie")
 check(waves((0...8).map { (Double($0), 100 + $0 * 2) } + [(9, 116), (20, 116)] + (21...30).map { (Double($0), 116 + ($0 - 20) * 2) }) == 2, "drugie machanie po przerwie")
@@ -617,7 +644,7 @@ for (gesture, times) in [("0L90", 3), ("0DG", 1)] {
     let motion = samples(for: Gesture.all.first { $0.id == gesture }!)
     for index in 0..<times { stats.add(play(motion, expected: nil).attempts[0], locked: index == 0) }
 }
-check(stats.ranking.prefix(2).map(\.id) == ["0L90", "0DG"] && stats.ranking.count == 12, "ranking gestów")
+check(stats.ranking.prefix(2).map(\.id) == ["0L90", "0DG"] && stats.ranking.count == 18, "ranking gestów")
 check(GestureStats.describe(stats.ranking[0]) == "3 razy, 1,5 na godzinę, na zablokowanym ekranie 1", "opis w raporcie")
 print(stats.report(disabled: ["0L90"]))
 
@@ -712,6 +739,7 @@ for (text, place) in [("Uruchom gotowanie jajek", 0), ("wystartuj gotowania jaje
 }
 check(VoiceCommand.parse("uruchom 30 minut", names: names) == .timer(seconds: 1800) && VoiceCommand.parse("włącz timer 15 minut", names: names) == .timer(seconds: 900), "uruchomienie po czasie")
 check(VoiceCommand.parse("uruchom zupę", names: names) == .unknown("zupę") && VoiceCommand.parse("uruchom stoper 12", names: names) == .unknown("stoper 12"), "nieznana nazwa")
+check(VoiceCommand.parse("jaka jest bateria opaski", names: names) == .battery && VoiceCommand.parse("ile baterii ma opaska") == .battery && VoiceCommand.parse("znajdź opaskę") == .findBand, "opaska głosem")
 check(VoiceCommand.parse("wyłącz", names: names) == .stop && VoiceCommand.parse("alarm o 15:30", names: names) == .alarm(hour: 15, minute: 30), "nazwy nie zasłaniają poleceń")
 
 var catalog = Catalog(sections: [CatalogSection(id: 0, name: "Praca", items: [0, 1, 2]), CatalogSection(id: 1, name: "Kuchnia", items: [3, 4])])
@@ -723,6 +751,17 @@ check(catalog.items == [1, 0, 2, 4, 3] && !catalog.canMove(item: 3, by: 1), "kol
 check(catalog.addSection("Dom", after: 0) == 2 && catalog.sections.map(\.name) == ["Praca", "Dom", "Kuchnia"], "nowy nagłówek")
 check(catalog.removeKeeping(0) && catalog.sections.map(\.items) == [[1, 0, 2, 4], [3]], "nagłówek bez utraty timerów")
 check(catalog.removeWhole(2) == [1, 0, 2, 4] || catalog.removeWhole(1) == [3], "nagłówek z zawartością")
+var trash = Catalog(sections: [CatalogSection(id: 0, name: "Praca", items: [0, 1, 2]), CatalogSection(id: 1, name: "Kuchnia", items: [3])])
+let wholeTrash = trash, middle = trash.place(of: 1)!
+trash.remove(1)
+trash.insert(1, at: middle)
+check(trash == wholeTrash, "przywrócenie timera na miejsce")
+let kitchen = trash.sections[1]
+trash.insert(kitchen, items: trash.removeWhole(1), at: 1)
+check(trash == wholeTrash, "przywrócenie nagłówka z zawartością")
+_ = trash.removeWhole(0)
+trash.insert(1, at: middle)
+check(trash.sections.map(\.name) == ["Kuchnia", "Praca"] && trash.items == [3, 1], "przywrócenie, gdy nagłówka już nie ma")
 check(!Catalog(sections: [CatalogSection(id: 0, name: "A", items: [1])]).canMove(section: 0, by: 1) && Catalog.free([0, 1, 3]) == 2, "wolny numer")
 check(TileColor.free(own: .red, used: TileColor.allCases) == TileColor.allCases && TileColor.next(used: [.yellow], number: 0) == .blue, "kolory przy wielu timerach")
 

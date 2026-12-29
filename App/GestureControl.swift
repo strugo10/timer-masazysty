@@ -15,6 +15,8 @@ struct GestureTarget: Codable, Hashable {
         case music, phone
         /// Opaska bzyczy i czeka na jedno z dwóch stuknięć.
         case bandQuestion
+        /// Bateria i przywołanie opasek.
+        case bandCare
 
         var actions: [Action] {
             switch self {
@@ -28,6 +30,7 @@ struct GestureTarget: Codable, Hashable {
             case .music: [.toggle, .next, .previous]
             case .phone: [.ring]
             case .bandQuestion: [.ask]
+            case .bandCare: [.tell, .ring]
             }
         }
     }
@@ -50,6 +53,8 @@ struct GestureTarget: Codable, Hashable {
         case (.music, .next): "Następny utwór"
         case (.music, .previous): "Poprzedni utwór"
         case (.music, _): "Zapytaj na opasce o muzykę"
+        case (.bandCare, .ring): "Przywołaj opaskę"
+        case (.bandCare, _): "Podaj stan baterii opaski"
         case (.focused, _): "Podaj czas wszystkiego, co trwa"
         case (.stopwatch, .toggle), (.anyStopwatch, .toggle): "Uruchom lub zatrzymaj"
         case (_, .toggle): "Rozpocznij, wstrzymaj lub wznów"
@@ -205,6 +210,15 @@ final class GestureControl: ObservableObject {
 
     func remove(_ gesture: String) { targets[gesture] = nil }
 
+    /// Gesty usuwanego timera lub stopera, do przywrócenia razem z nim.
+    func gestures(of item: GestureTarget.Item) -> [String: GestureTarget.Action] { targets.filter { $0.value.item == item }.mapValues(\.action) }
+
+    /// Gest zajęty w międzyczasie przez coś innego zostaje tam, gdzie jest.
+    func restore(_ saved: [String: GestureTarget.Action], to item: GestureTarget.Item) {
+        guard !saved.isEmpty else { return }
+        targets.merge(saved.mapValues { GestureTarget(item: item, action: $0) }) { old, _ in old }
+    }
+
     /// Usunięty timer albo stoper nie blokuje już gestów.
     func forget(_ item: GestureTarget.Item) { if targets.values.contains(where: { $0.item == item }) { targets = targets.filter { $0.value.item != item } } }
     func clear() { targets = [:] }
@@ -356,7 +370,7 @@ final class GestureControl: ObservableObject {
             perform?(target)
         } else if isPanelOpen, gesture.fingers > 0 {
             lastDone = Date()
-            speaker.say("Gest bez przypisania: \(Self.name(gesture.id))", always: true)
+            speaker.say("Gest bez przypisania: \(gesture.reportName), \(Gesture.fingersName(gesture.fingers).lowercased())", always: true)
         }
         if isPanelOpen { waitForTouch() }
     }
@@ -553,9 +567,10 @@ struct GestureRows: View {
         } footer: {
             switch item {
             case .anyTimer: Text("Dotyczą trwającego timera, a gdy żaden nie trwa, tego, na którym ostatnio był fokus. Nigdy nie ruszają stoperów.")
-            case .anyStopwatch: Text("Dotyczą stopera, na którym jest fokus, a bez niego ostatnio używanego. Nigdy nie ruszają timerów.")
+            case .anyStopwatch: Text("Dotyczą stopera, na którym jest fokus, a na zablokowanym ekranie i bez fokusu tego, który biegnie. Wyzeruj za każdym razem zeruje następny stoper. Gest z ustawień jednego stopera działa tylko na niego. Podaj czas mówi tylko o biegnących.")
             case .focused: Text("Najpierw timer, potem każdy biegnący stoper.")
             case .testPanel: Text("Panel dotykowy na razie tylko mówi, co rozpoznał: stuknięcia, przesunięcia i litery. Zamyka go przycisk Zamknij.")
+            case .bandCare: Text("Dotyczą wszystkich opasek połączonych przez Bluetooth. Przywołana opaska wibruje 15 sekund, a ta sama czynność drugi raz ją ucisza.")
             case .phone: Text("Dzwoni przez 20 sekund. Ta sama czynność drugi raz kończy dzwonienie.")
             case .music: Text("Steruje aplikacją Muzyka firmy Apple. Innymi odtwarzaczami iOS nie pozwala sterować z naszej aplikacji.")
             case .panel: Text("Na panelu wykonuje się gesty z jednym palcem lub kilkoma. Bez VoiceOvera zsuwanie i rozsuwanie dwóch palców działa też na zwykłych ekranach.")

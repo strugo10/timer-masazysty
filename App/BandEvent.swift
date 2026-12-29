@@ -8,6 +8,20 @@ struct BandState: Equatable {
     var isAnswer = false
 }
 
+/// Poziom baterii w procentach. Opaska nie zawsze mówi, czy się ładuje.
+struct BandBattery: Equatable {
+    var level: Int
+    var isCharging: Bool?
+
+    init?(level: Int, isCharging: Bool? = nil) {
+        guard (0...100).contains(level) else { return nil }
+        self.level = level
+        self.isCharging = isCharging
+    }
+
+    var spoken: String { "\(level) procent\(isCharging == true ? ", ładuje się" : "")" }
+}
+
 /// Bieżące liczniki opaski, przysyłane mniej więcej co sekundę.
 struct BandLive: Equatable {
     var steps: Int?
@@ -37,7 +51,7 @@ enum BandEvent: Equatable {
     case findPhone, findPhoneEnded, foundBand
     case musicOpened, key(Key)
     case silentMode, workout, weather
-    case state(BandState), live(BandLive)
+    case state(BandState), live(BandLive), battery(BandBattery)
     case other(Int, Int)
 
     var name: String {
@@ -57,6 +71,7 @@ enum BandEvent: Equatable {
         case .state(let state):
             state.worn == true ? "opaska na ręce" : state.worn == false ? "opaska zdjęta" : "stan opaski"
         case .live: "liczniki ruchu"
+        case .battery(let battery): "bateria, \(battery.spoken)"
         case .other(let type, let subtype): "nieznany sygnał \(type)/\(subtype)"
         }
     }
@@ -73,7 +88,12 @@ enum BandEvent: Equatable {
         func part(_ field: Int) -> [Int: Proto.Value]? { command.bytes(field).flatMap(Proto.parse) }
         let system = part(4)
         switch (type, subtype) {
-        case (1, _), (2, 1), (2, 2): return nil
+        case (2, 1):
+            // 1 oznacza ładowanie, 2 jego brak.
+            guard let power = system?.bytes(2).flatMap(Proto.parse)?.bytes(1).flatMap(Proto.parse), let level = power.number(1),
+                  let battery = BandBattery(level: level, isCharging: power.number(2).map { $0 == 1 }) else { return nil }
+            self = .battery(battery)
+        case (1, _), (2, 2): return nil
         case (7, 1): self = .dismissed
         case (7, 2): self = .reject
         case (7, 5): self = .ignore
@@ -117,6 +137,10 @@ enum BandRequest {
     case live(Bool)
     /// Kończy szukanie telefonu, żeby opaska wróciła do zwykłego ekranu.
     case endFindPhone
+    /// Poziom baterii.
+    case battery
+    /// Opaska wibruje, żeby dało się ją znaleźć, albo przestaje.
+    case findBand(Bool)
     /// Treść ekranu muzyki. Bez niej opaska nie pokazuje przycisków.
     case music(isPlaying: Bool, track: String = "tricky timer")
 
@@ -125,6 +149,8 @@ enum BandRequest {
         case .state: "pytanie o noszenie"
         case .live(let on): on ? "liczniki włączone" : "liczniki wyłączone"
         case .endFindPhone: "koniec szukania telefonu"
+        case .battery: "pytanie o baterię"
+        case .findBand(let on): on ? "szukanie opaski" : "koniec szukania opaski"
         case .music: "ekran muzyki"
         }
     }
@@ -135,6 +161,8 @@ enum BandRequest {
         case .state: return command(2, 78)
         case .live(let on): return command(8, on ? 45 : 46)
         case .endFindPhone: return command(2, 17) + Proto.bytes(4, Proto.number(5, 1))
+        case .battery: return command(2, 1)
+        case .findBand(let on): return command(2, 18) + Proto.bytes(4, Proto.number(5, on ? 0 : 1))
         case .music(let isPlaying, let track):
             var info: [UInt8] = Proto.number(1, isPlaying ? 1 : 2)
             info += Proto.number(2, BandEvent.volume)
@@ -144,36 +172,6 @@ enum BandRequest {
             info += Proto.number(7, 600)
             return command(18, 1) + Proto.bytes(20, Proto.bytes(1, info))
         }
-    }
-}
-
-/// Rozpoznaje machanie ręką po liczniku kroków. Jeden ciąg ruchu, także marsz, daje jeden sygnał.
-struct WaveTracker {
-    static let stepOptions = [2, 3, 4, 5, 6, 10, 15, 20]
-    /// Tyle sekund bez nowych kroków kończy ciąg ruchu.
-    static let rest = 8.0
-
-    var needed = 10
-    private var last: Int?
-    private var lastChange = -Double.infinity
-    private var count = 0
-    private var isArmed = true
-
-    init(needed: Int = 10) { self.needed = needed }
-
-    /// Prawda w chwili, gdy uzbiera się dość kroków.
-    mutating func add(steps: Int, time: Double) -> Bool {
-        defer { last = steps }
-        guard let last, steps > last else { return false }
-        if time - lastChange > Self.rest {
-            count = 0
-            isArmed = true
-        }
-        lastChange = time
-        count += steps - last
-        guard isArmed, count >= needed else { return false }
-        isArmed = false
-        return true
     }
 }
 

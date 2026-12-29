@@ -80,6 +80,27 @@ struct Catalog: Codable, Equatable {
 
     mutating func remove(_ item: Int) { for index in sections.indices { sections[index].items.removeAll { $0 == item } } }
 
+    /// Miejsce, na które można wrócić po usunięciu.
+    struct Place { let section: Int, name: String, index: Int }
+
+    func place(of item: Int) -> Place? {
+        guard let section = section(of: item), let index = sections[section].items.firstIndex(of: item) else { return nil }
+        return Place(section: sections[section].id, name: sections[section].name, index: index)
+    }
+
+    /// Gdy nagłówka już nie ma, powstaje na nowo.
+    mutating func insert(_ item: Int, at place: Place) {
+        let section = index(place.section) ?? index(addSection(place.name)) ?? 0
+        sections[section].items.insert(item, at: min(place.index, sections[section].items.count))
+        sections[section].isOpen = true
+    }
+
+    /// Cały usunięty nagłówek. `items` mogą mieć nowe numery.
+    mutating func insert(_ section: CatalogSection, items: [Int], at index: Int) {
+        let id = self.index(section.id) == nil ? section.id : Self.free(sections.map(\.id))
+        sections.insert(CatalogSection(id: id, name: section.name, items: items), at: min(index, sections.count))
+    }
+
     func canMove(item: Int, by step: Int) -> Bool {
         guard let section = section(of: item), let place = sections[section].items.firstIndex(of: item) else { return false }
         return sections[section].items.indices.contains(place + step)

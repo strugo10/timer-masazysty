@@ -62,7 +62,7 @@ private struct Recording {
     }
 }
 
-/// Rozpoznaje obroty, odchylenia i dźgnięcia. Każdy rodzaj śledzony jest osobno.
+/// Rozpoznaje obroty, odchylenia i pchnięcia. Każdy rodzaj śledzony jest osobno.
 struct GestureRecognizer {
     enum Event {
         /// Etap 1: telefon doszedł do celu. Podaje gesty, które mogą z tego wyjść.
@@ -276,7 +276,7 @@ struct TiltTracker {
     }
 }
 
-/// Dźgnięcie wzdłuż dłuższej osi. Prędkość powstaje z sumowania przyspieszenia
+/// Pchnięcie do przodu lub do tyłu i powrót. Prędkość powstaje z sumowania przyspieszenia
 /// i zeruje się w każdym bezruchu, więc błąd czujnika nie narasta.
 struct StabTracker {
     /// Prędkości w metrach na sekundę, droga w metrach.
@@ -286,14 +286,21 @@ struct StabTracker {
     static let maxRotation = 35.0
     static let timeout = 2.5
 
-    private enum Phase { case waiting, ready, forward, back }
+    private enum Phase { case waiting, ready, there, back }
 
     private var phase = Phase.waiting
     private var quiet = 0.0
     private var pose: Gesture.Pose?
-    private var speed = 0.0, distance = 0.0, maxSpeed = 0.0, minSpeed = 0.0, farthest = 0.0, turnTime = 0.0
+    private var push = Gesture.Push.forward
+    /// Dodatnia w kierunku pierwszego ruchu, a przed jego początkiem do przodu.
+    private var speed = 0.0
+    private var distance = 0.0, maxSpeed = 0.0, minSpeed = 0.0, farthest = 0.0, turnTime = 0.0
     private var rotation = Vector()
     private var recording = Recording(step: 0.02)
+
+    /// iOS podaje przyspieszenie z odwrotnym znakiem: ruch w stronę górnej krawędzi daje wartość ujemną.
+    /// Pionowo trzymany telefon porusza się w poprzek ekranu, a w innych pozycjach wzdłuż dłuższej osi.
+    static func forward(_ acceleration: Vector, _ pose: Gesture.Pose?) -> Double { pose == .upright ? acceleration.z : -acceleration.y }
 
     mutating func add(_ sample: MotionSample) -> GestureRecognizer.Event? {
         let still = sample.acceleration.length < 0.08 && sample.rate.length < 40
@@ -305,12 +312,13 @@ struct StabTracker {
                 phase = pose == nil ? .waiting : .ready
                 speed = 0
                 rotation = Vector()
+                push = .forward
                 return nil
             }
             guard phase == .ready else { return nil }
         }
 
-        speed += sample.acceleration.y * 9.81 * sample.dt
+        speed += Self.forward(sample.acceleration, pose) * (push == .forward ? 1 : -1) * 9.81 * sample.dt
         rotation = rotation + sample.rate * sample.dt
 
         if phase == .ready {
@@ -318,12 +326,11 @@ struct StabTracker {
             guard abs(speed) >= Self.startSpeed else { return nil }
             recording = Recording(step: 0.02)
             distance = 0; maxSpeed = 0; minSpeed = 0; farthest = 0; turnTime = 0
-            guard speed > 0 else {
-                minSpeed = speed
-                recording.add(speed * 20, fingers: sample.fingers, dt: sample.dt)
-                return finish(.backwards)
+            if speed < 0 {
+                push = .back
+                speed = -speed
             }
-            phase = .forward
+            phase = .there
         }
 
         recording.add(speed * 20, fingers: sample.fingers, dt: sample.dt)
@@ -332,19 +339,19 @@ struct StabTracker {
         guard rotation.largest < Self.maxRotation else { return finish(.turned) }
         guard recording.time < Self.timeout else { return finish(phase == .back ? .noReturn : .small) }
 
-        if phase == .forward {
+        if phase == .there {
             maxSpeed = max(maxSpeed, speed)
             guard speed <= maxSpeed * 0.25 || quiet >= 0.12 else { return nil }
             guard maxSpeed >= Self.requiredSpeed, farthest >= Self.minDistance else { return finish(.small) }
             phase = .back
             turnTime = recording.time
-            return .reached(pose.map { [.stab($0)] } ?? [])
+            return .reached(pose.map { [.stab($0, push)] } ?? [])
         }
         // Przy zatrzymaniu na końcu ruchu błąd prędkości wraca do zera.
         if quiet >= 0.12, minSpeed > -Self.startSpeed { speed = 0 }
         minSpeed = min(minSpeed, speed)
         guard minSpeed <= -Self.startSpeed, speed >= minSpeed * 0.25 || quiet >= 0.12, let pose else { return nil }
-        return finish(.recognized(Gesture(fingers: recording.held, motion: .stab(pose))))
+        return finish(.recognized(Gesture(fingers: recording.held, motion: .stab(pose, push))))
     }
 
     private static func pose(_ gravity: Vector) -> Gesture.Pose? {
@@ -352,6 +359,7 @@ struct StabTracker {
         if gravity.z > 0.75 { return .screenDown }
         if gravity.x < -0.75 { return .leftEdge }
         if gravity.x > 0.75 { return .rightEdge }
+        if gravity.y < -0.75 { return .upright }
         return nil
     }
 

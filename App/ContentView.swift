@@ -44,6 +44,7 @@ struct ContentView: View {
         // Kafelki z czasem same odbierają te gesty, bo są elementami UIKit.
         .onAppear { connectGestures() }
         .accessibilityAction(.magicTap) { magicTap() }
+        .asksToRestore()
         .task { if ProcessInfo.processInfo.arguments.contains("-panel") { GestureControl.shared.openPanel() } }
         .confirmationDialog("Zakończyć timer przed czasem?", isPresented: $commands.confirmsStop, titleVisibility: .visible) {
             Button("Zakończ", role: .destructive) { session.stop() }
@@ -121,13 +122,14 @@ struct MainPage: View {
     var body: some View {
         VStack(spacing: 12) {
             TimerNotices()
-            FavoritesTile(open: open).frame(maxHeight: 210)
+            FavoritesTile(open: open).frame(maxHeight: 190)
             ClockButton(open: open)
             DictationButton(open: open).frame(maxHeight: 100)
         }
         .padding()
         .navigationTitle("tricky timer")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .topBarLeading) { BandBatteryButton(open: open) } }
         .contextHelp(.main)
     }
 }
@@ -144,14 +146,21 @@ struct TimerNotices: View {
     }
 }
 
-/// Jeden ulubiony timer lub stoper naraz. Przewija się je tak jak tarcze zegara: trzema palcami, a bez VoiceOvera jednym.
+/// Trzy ulubione timery lub stopery obok siebie. Następne trzy wybiera się tak jak tarcze zegara: trzema palcami, a bez VoiceOvera jednym.
 private struct FavoritesTile: View {
+    private static let visible = 3
+
     @EnvironmentObject private var store: TimerStore
     @EnvironmentObject private var stopwatches: StopwatchStore
-    @AppStorage("favoritePlace") private var place = 0
+    @AppStorage("favoritePage") private var saved = 0
     let open: (Route) -> Void
 
-    private var index: Int { min(max(0, place), max(0, store.favorites.count - 1)) }
+    private var count: Int { store.favorites.count }
+    private var pages: Int { max(1, (count + Self.visible - 1) / Self.visible) }
+    private var page: Int { min(max(0, saved), pages - 1) }
+
+    /// Na ostatniej stronie też są trzy, więc jej początek może powtarzać poprzednią.
+    private func start(_ page: Int) -> Int { max(0, min(page * Self.visible, count - Self.visible)) }
 
     var body: some View {
         if store.favorites.isEmpty {
@@ -160,27 +169,29 @@ private struct FavoritesTile: View {
             }
             .buttonStyle(.bordered)
         } else {
-            let favorite = store.favorites[index]
             VStack(spacing: 4) {
-                TileButton(item: favorite, size: .favorite, open: open, extra: extra(favorite), position: position, onScroll: scroll)
-                Text(position).font(.subheadline.bold()).accessibilityHidden(true)
+                HStack(spacing: 8) {
+                    // Miejsca są stałe, więc fokus zostaje na tym samym przycisku.
+                    ForEach(0..<min(Self.visible, count), id: \.self) { slot in
+                        let place = start(page) + slot, favorite = store.favorites[place]
+                        TileButton(item: favorite, size: .favorite, open: open, extra: extra(favorite), position: "\(place + 1) z \(count)", onScroll: scroll)
+                    }
+                }
+                if pages > 1 { Text("Strona \(page + 1) z \(pages)").font(.subheadline.bold()).accessibilityHidden(true) }
             }
         }
     }
 
-    private var position: String { "\(index + 1) z \(store.favorites.count)" }
-
     /// Dalej jest się w kółko, jak przy tarczach.
     private func scroll(_ step: Int) -> String {
-        let count = store.favorites.count
-        guard count > 0 else { return "" }
-        place = (index + step + count) % count
-        return "\(title(store.favorites[place])), \(place + 1) z \(count)"
+        let next = (page + step + pages) % pages, first = start(next)
+        saved = next
+        return "\(store.favorites[first..<min(first + Self.visible, count)].map(title).joined(separator: ", ")). Strona \(next + 1) z \(pages)"
     }
 
     private func title(_ favorite: Favorite) -> String {
         switch favorite {
-        case .timer(let number): store[number].name.map { "\($0), \(store[number].spoken)" } ?? store[number].spoken
+        case .timer(let number): store[number].name ?? store[number].spoken
         case .stopwatch(let number): stopwatches.title(number)
         }
     }
@@ -188,7 +199,7 @@ private struct FavoritesTile: View {
     private func extra(_ favorite: Favorite) -> [TileAction] {
         func move(_ step: Int) {
             store.move(favorite, by: step)
-            place = store.favorites.firstIndex(of: favorite) ?? 0
+            if let place = store.favorites.firstIndex(of: favorite), !(start(page)..<start(page) + Self.visible).contains(place) { saved = place / Self.visible }
         }
         var list: [TileAction] = []
         if store.canMove(favorite, by: -1) { list.append(TileAction("Przesuń na wcześniejsze miejsce") { move(-1) }) }
@@ -197,13 +208,36 @@ private struct FavoritesTile: View {
     }
 }
 
+/// Bateria używanych opasek, na pasku ekranu głównego.
+private struct BandBatteryButton: View {
+    @ObservedObject private var hub = BandHub.shared
+    let open: (Route) -> Void
+
+    var body: some View {
+        if !hub.used.isEmpty {
+            Button { open(.bands) } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: hub.missing.isEmpty ? "applewatch" : "applewatch.slash")
+                    Text(hub.used.map { $0.state == .ready ? $0.battery.map { "\($0.level)%" } ?? "?" : "–" }.joined(separator: " "))
+                }
+                .font(.subheadline.bold())
+            }
+            .accessibilityLabel("Bateria opaski")
+            .accessibilityValue(hub.used.map { BandHub.batteryText($0, $0.battery) }.joined(separator: ". "))
+            .accessibilityHint("Otwiera ekran opasek")
+        }
+    }
+}
+
 /// Kolejność i skład ulubionych.
 struct FavoritesView: View {
     @EnvironmentObject private var store: TimerStore
     @EnvironmentObject private var stopwatches: StopwatchStore
+    @ObservedObject private var trash = Trash.shared
 
     var body: some View {
         List {
+            if let last = trash.last { Button("Przywróć: \(last.title)") { trash.restoreLast() } }
             Section("Na ekranie głównym") {
                 if store.favorites.isEmpty { Text("Brak") }
                 ForEach(store.favorites, id: \.self) { favorite in
@@ -212,7 +246,7 @@ struct FavoritesView: View {
                         Spacer()
                         Button("Wyżej", systemImage: "arrow.up") { store.move(favorite, by: -1) }.disabled(!store.canMove(favorite, by: -1))
                         Button("Niżej", systemImage: "arrow.down") { store.move(favorite, by: 1) }.disabled(!store.canMove(favorite, by: 1))
-                        Button("Usuń", systemImage: "star.slash") { store.toggleFavorite(favorite) }
+                        Button("Usuń", systemImage: "star.slash") { store.toggleFavorite(favorite, title: title(favorite)) }
                     }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
@@ -221,7 +255,7 @@ struct FavoritesView: View {
                     .accessibilityActions {
                         if store.canMove(favorite, by: -1) { Button("Wyżej") { store.move(favorite, by: -1) } }
                         if store.canMove(favorite, by: 1) { Button("Niżej") { store.move(favorite, by: 1) } }
-                        Button("Usuń z ulubionych") { store.toggleFavorite(favorite) }
+                        Button("Usuń z ulubionych") { store.toggleFavorite(favorite, title: title(favorite)) }
                     }
                 }
             }
@@ -236,7 +270,7 @@ struct FavoritesView: View {
     @ViewBuilder private func rows(_ all: [Favorite]) -> some View {
         let free = all.filter { !store.favorites.contains($0) }
         if free.isEmpty { Text("Wszystkie są już w ulubionych") }
-        ForEach(free, id: \.self) { favorite in Button(title(favorite)) { store.toggleFavorite(favorite) }.accessibilityHint("Dodaje do ulubionych") }
+        ForEach(free, id: \.self) { favorite in Button(title(favorite)) { store.toggleFavorite(favorite, title: title(favorite)) }.accessibilityHint("Dodaje do ulubionych") }
     }
 
     private func title(_ favorite: Favorite) -> String {

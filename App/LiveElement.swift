@@ -21,6 +21,8 @@ struct LiveElement: UIViewRepresentable {
     let value: () -> String
     var hint = ""
     var isSelected = false
+    /// Nagłówek, po którym skacze pokrętło VoiceOvera.
+    var isHeader = false
     var actions: [TileAction] = []
     let activate: () -> Void
     var onFocus: () -> Void = {}
@@ -61,6 +63,7 @@ struct LiveElement: UIViewRepresentable {
         view.adjusted = nil
         var traits: UIAccessibilityTraits = onAdjust == nil ? .button : .adjustable
         if isSelected { traits.insert(.selected) }
+        if isHeader { traits.insert(.header) }
         // Od początku, bo VoiceOver pamięta też cechy. Dzięki temu pyta o czas od nowa.
         if timeState != nil { traits.insert(.updatesFrequently) }
         view.accessibilityTraits = traits
@@ -233,9 +236,10 @@ struct LiveElement: UIViewRepresentable {
             refresh?.cancel()
         }
 
-        /// Fałsz oddaje gest ekranom, które przewijają się tak jak dotąd.
+        /// Fałsz oddaje gest ekranom, które przewijają się w górę i w dół.
         override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
-            guard let onScroll else { return false }
+            // Element bez własnego przewijania oddaje ruch w bok kartom.
+            guard let onScroll else { return Navigator.shared.scroll(direction) }
             let step: Int
             switch direction {
             case .left, .next: step = 1

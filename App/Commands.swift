@@ -1,3 +1,4 @@
+import CallKit
 import SwiftUI
 import UIKit
 
@@ -27,6 +28,7 @@ final class Commands: ObservableObject {
     private let session: MassageSession
     private let stopwatches: StopwatchStore
     private let speaker = Speaker()
+    private let calls = CXCallObserver()
 
     init(store: TimerStore, session: MassageSession, stopwatches: StopwatchStore) {
         self.store = store
@@ -50,7 +52,7 @@ final class Commands: ObservableObject {
         Task {
             await session.start(pending.preset, index: pending.index)
             if session.running != nil {
-                say("Rozpoczęto, \(pending.preset.name.map { $0 + ", " } ?? "")\(pending.preset.spoken)", after: 0.6)
+                say(["Rozpoczęto, \(pending.preset.name.map { $0 + ", " } ?? "")\(pending.preset.spoken)", BandHub.shared.missingText].compactMap { $0 }.joined(separator: ". "), after: 0.6)
             }
         }
     }
@@ -103,16 +105,13 @@ final class Commands: ObservableObject {
         session.running.map { "\($0.isPaused ? "Wstrzymany, pozostało" : "Pozostało") \(spokenTime($0.left(at: Date())))" }
     }
 
-    /// Czas wszystkiego, co trwa: najpierw timera, potem stoperów. Wskazany stoper jest pierwszy, także zatrzymany.
+    /// Czas wszystkiego, co trwa: najpierw timera, potem biegnących stoperów. Zatrzymane liczą się dopiero, gdy nic nie trwa.
     func tellAll() {
-        var watches = stopwatches.running, texts: [String] = []
-        if case .stopwatch(let index)? = focused {
-            watches.removeAll { $0 == index }
-            texts.append(stopwatches.text(index))
-        }
+        let watches = session.running == nil && stopwatches.running.isEmpty ? stopwatches.stopped : runningWatches
+        var texts: [String] = []
         // Sam timer nie wymaga nazwy, ale obok stopera już tak.
         if let running = session.running, let left = leftText {
-            texts.append(watches.isEmpty && texts.isEmpty ? left : "\(store.title(running.index)): \(left.prefix(1).lowercased() + left.dropFirst())")
+            texts.append(watches.isEmpty ? left : "\(store.title(running.index)): \(left.prefix(1).lowercased() + left.dropFirst())")
         }
         texts += watches.map { stopwatches.text($0) }
         say(texts.isEmpty ? "Żaden timer ani stoper nie trwa" : texts.joined(separator: ". "))
@@ -130,6 +129,8 @@ final class Commands: ObservableObject {
 
     func dictate() {
         if dictation.isListening { return dictation.finish() }
+        // Rozmowa zajmuje mikrofon.
+        if calls.calls.contains(where: { !$0.hasEnded }) { return say("Podczas rozmowy telefonicznej dyktowanie nie działa") }
         Task {
             switch await dictation.listen(for: named.map(\.name)) {
             case .cancelled: break
@@ -176,6 +177,8 @@ final class Commands: ObservableObject {
         case .resume: if session.running?.isPaused == true { Task { await session.resume() } } else { tellLeft() }
         case .left: tellAll()
         case .clock: ClockEngine.shared.tellNow()
+        case .battery: tellBatteries()
+        case .findBand: findBand()
         }
     }
 
@@ -204,13 +207,15 @@ final class Commands: ObservableObject {
         case (.anyTimer, _): toggle(session.running?.index ?? focusedTimer ?? store.selected)
         case (.anyStopwatch, .toggle): stopwatches.toggle(watch)
         case (.anyStopwatch, .lap): stopwatches.lap(watch)
-        case (.anyStopwatch, .reset): stopwatches.reset(watch)
+        case (.anyStopwatch, .reset): resetNext()
         case (.anyStopwatch, _): tellWatches()
         case (.stopwatch(let index), .toggle): stopwatches.toggle(index)
         case (.stopwatch(let index), .lap): stopwatches.lap(index)
         case (.stopwatch(let index), .tell): stopwatches.tell(index)
         case (.stopwatch(let index), .reset): stopwatches.reset(index)
         case (.dictation, _): dictate()
+        case (.bandCare, .ring): findBand()
+        case (.bandCare, _): tellBatteries()
         case (.bandQuestion, _): BandHub.shared.ask()
         case (.focused, _): tellAll()
         case (.testPanel, .letters): PadTest.shared.open(.anyLetter)
@@ -225,16 +230,49 @@ final class Commands: ObservableObject {
         }
     }
 
-    /// Stoper, którego dotyczy wspólny gest: ten z fokusem, a bez niego ostatnio używany.
-    private var watch: Int {
-        if case .stopwatch(let index)? = focused { return index }
-        return stopwatches.active ?? stopwatches.selected
+    /// Stoper z fokusem VoiceOvera. Na zablokowanym ekranie fokusu nie widać ani nie słychać, więc się nie liczy.
+    private var focusedWatch: Int? {
+        guard UIApplication.shared.applicationState == .active, case .stopwatch(let index)? = focused else { return nil }
+        return index
     }
 
-    /// Wszystkie biegnące stopery, zaczynając od wskazanego, który może też stać.
+    /// Stoper, którego dotyczy wspólny gest: ten z fokusem, a bez niego ostatnio używany.
+    private var watch: Int { focusedWatch ?? stopwatches.active ?? stopwatches.selected }
+
+    /// Biegnące stopery, zaczynając od ostatnio używanego.
+    private var runningWatches: [Int] {
+        let all = stopwatches.running
+        guard let first = focusedWatch.flatMap({ all.contains($0) ? $0 : nil }) ?? stopwatches.active else { return all }
+        return [first] + all.filter { $0 != first }
+    }
+
+    /// Tylko biegnące, a gdy żaden nie biegnie, zatrzymane i jeszcze niewyzerowane.
     private func tellWatches() {
-        let others = stopwatches.running.filter { $0 != watch }
-        say(([watch] + others).map { stopwatches.text($0) }.joined(separator: ". "))
+        let list = stopwatches.running.isEmpty ? stopwatches.stopped : runningWatches
+        say(list.isEmpty ? "Żaden stoper nie biegnie" : list.map { stopwatches.text($0) }.joined(separator: ". "))
+    }
+
+    /// Wspólny gest zeruje po jednym stoperze: najpierw ten z fokusem lub ostatnio używany, potem biegnące i zatrzymane.
+    private func resetNext() {
+        var queue = runningWatches + stopwatches.stopped
+        if let first = [focusedWatch, stopwatches.selected].compactMap({ $0 }).first(where: queue.contains) { queue = [first] + queue.filter { $0 != first } }
+        guard let first = queue.first else { return say("Wszystkie stopery są wyzerowane") }
+        stopwatches.reset(first, next: queue.dropFirst().first)
+    }
+
+    // MARK: Opaski
+
+    private func tellBatteries() { Task { say(await BandHub.shared.readBatteries(), after: 0) } }
+
+    /// Przywołuje wszystkie używane opaski, a drugi raz je ucisza.
+    private func findBand() {
+        let hub = BandHub.shared, called = hub.ready.filter(\.isCalled)
+        guard called.isEmpty else {
+            called.forEach { $0.stopCalling() }
+            return say("Koniec przywoływania")
+        }
+        let names = hub.ready.filter { $0.callBand() }.map(\.name)
+        say(names.isEmpty ? hub.missingText ?? "Żadna opaska nie jest połączona przez Bluetooth" : "Wibruje: \(names.joined(separator: ", "))")
     }
 
     func toggleClock() {
@@ -256,7 +294,7 @@ final class Commands: ObservableObject {
         case .testPanel: "Panel dotykowy"
         case .music: "Muzyka"
         case .phone: "iPhone"
-        case .bandQuestion: "Opaska"
+        case .bandQuestion, .bandCare: "Opaska"
         }
     }
 

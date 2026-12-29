@@ -284,6 +284,7 @@ final class MassageSession: NSObject, ObservableObject {
         EndAlarm.cancel()
         // Diagnostyka gestów ma własne powiadomienie, które właśnie zniknęło.
         GestureMonitor.shared.renewWatchdog()
+        BandHub.shared.renewAlerts()
     }
 
     /// Powiadomienie bez dźwięku nie wibruje, dlatego odtwarzany jest plik z ciszą.
@@ -475,6 +476,7 @@ extension MassageSession: UNUserNotificationCenterDelegate {
         // Bez pokazania powiadomienia opaska by go nie dostała.
         if request.identifier.hasPrefix("band-") { return [.banner, .list] }
         if request.identifier == GestureMonitor.watchdogID { return [] }
+        if request.identifier.hasPrefix("opaska-") { return [.banner, .list, .sound] }
         if request.identifier == PhoneFinder.notification { return [.banner, .list] }
         let info = request.content.userInfo
         let file = info["file"] as? String ?? ""

@@ -209,6 +209,7 @@ struct GestureMonitorView: View {
             GestureRows(item: .focused, title: "Timery i stopery razem")
             GestureRows(item: .panel, title: "Panel palców")
             GestureRows(item: .testPanel, title: "Panel dotykowy")
+            GestureRows(item: .bandCare, title: "Opaski")
             GestureRows(item: .phone, title: "Szukanie iPhone'a")
             GestureRows(item: .music, title: "Muzyka")
             MusicAccessRow()

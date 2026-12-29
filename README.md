@@ -18,7 +18,7 @@ Dziesięć tarcz na ekranie głównym, w tym sześć kolorowych, przewijanych z 
 
 ## Opaski i zegarki
 
-Pozycja „Opaski” na karcie Więcej. Kilka opasek może działać naraz, a każda ma własne wibracje, przyciski, klucz i testy (`App/BandHub.swift`, `App/BandLink.swift`).
+Pozycja „Opaski” na karcie Więcej. Kilka opasek może działać naraz, a każda ma własne wibracje, przyciski, klucz i testy (`App/BandHub.swift`, `App/BandLink.swift`). Aplikacja pokazuje baterię opasek, przypomina o ładowaniu i rozłączeniu, przywołuje opaskę wibracją i odróżnia machanie od marszu (`App/BandCare.swift`).
 
 - Przez powiadomienia, z opaskami dowolnej firmy, które pokazują powiadomienia z iPhone'a. Ustawia się liczbę wibracji i odstęp między nimi, a próby odtwarzają cały sygnał.
 - Bezpośrednio przez Bluetooth, dla opasek Xiaomi z usługą FE95 (sprawdzone na Redmi Band Pro). Sygnały zapisuje się krótkim stuknięciem i seriami bzyknięć, a liczbę bzyknięć minuty, pięciu i dziesięciu minut, finiszu i końca można ustawić. Wymaga klucza opaski, który aplikacja znajduje w folderze Mi Fitness w Plikach iPhone'a albo przyjmuje ze schowka. Protokół odtworzono na podstawie projektu Gadgetbridge.
@@ -50,8 +50,8 @@ Pozycja „Gesty” na karcie Więcej. Działa niezależnie od timera.
 
 Pozycja na karcie Więcej, podzielona na gesty bez dotykania ekranu, gesty na ekranie i osobną część dla każdej opaski. Zbiera próby ze wszystkich testów w jeden raport, który można wysłać jako publiczne zgłoszenie. Bez tokenu jest spakowany (xz, base64url).
 
-- Panel dotykowy: obroty i dźgnięcia z palcami na ekranie, zsuwanie i rozsuwanie, 41 gestów znanych z TalkBacka (`App/TouchGestures.swift`) i pisanie liter od A do Z palcem (`App/LetterRecognizer.swift`).
-- Ruchy telefonu: obroty, odchylenia i dźgnięcia bez palców.
+- Panel dotykowy: obroty, odchylenia i pchnięcia z palcami na ekranie, zsuwanie i rozsuwanie, 41 gestów znanych z TalkBacka (`App/TouchGestures.swift`) i pisanie liter od A do Z palcem (`App/LetterRecognizer.swift`).
+- Ruchy telefonu: obroty, odchylenia i pchnięcia bez palców.
 - Przyciski i ruchy opaski oraz jej wibracje.
 
 Elementy z wartością odpowiadają VoiceOverowi same (`App/LiveElement.swift`), bo SwiftUI przekazuje mu zmiany z opóźnieniem. Sprawdza to `App/VoiceOverCheck.swift` w symulatorze.
