@@ -133,7 +133,11 @@ final class BandLink: NSObject, ObservableObject {
     func report(_ new: State) { state = new }
 
     /// Czy trzeba zaczynać od nowa.
-    var needsConnection: Bool { !(peripheral?.state == .connected && (state == .ready || state == .loggingIn)) && !state.isPending }
+    /// Sam napis „Łączenie” nie wystarcza, bo pojawia się też, zanim telefon włączy Bluetooth.
+    var needsConnection: Bool {
+        guard let peripheral, [.connected, .connecting].contains(peripheral.state) else { return true }
+        return state != .ready && !state.isPending
+    }
 
     /// Łączy od nowa i czeka na wynik.
     func reconnect() async -> State {

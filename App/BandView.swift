@@ -55,9 +55,9 @@ struct BandsView: View {
             if hub.links.isEmpty { LabeledContent("Opaski", value: hub.state == .idle ? "Brak" : hub.state.text) }
             Button("Szukaj opasek") {
                 speaker.say("Szukam opasek")
-                hub.connect()
+                hub.searchForNew()
                 Task {
-                    try? await Task.sleep(for: .seconds(hub.links.isEmpty ? 13 : 5))
+                    try? await Task.sleep(for: .seconds(13))
                     let names = hub.links.map { "\($0.name): \($0.state.text)" }
                     speaker.say(names.isEmpty ? BandLink.State.notFound.text : names.joined(separator: ". "))
                 }

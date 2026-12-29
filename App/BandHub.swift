@@ -115,6 +115,13 @@ final class BandHub: NSObject, ObservableObject {
         updated(central)
     }
 
+    /// Szukanie na życzenie: gdy żadna nowa opaska nie jest połączona z iPhone'em, słucha też tych, które się rozgłaszają.
+    func searchForNew() {
+        let before = links.count
+        connect()
+        if let central, central.state == .poweredOn, links.count == before { scan(central) }
+    }
+
     func disconnectAll() { links.forEach { $0.disconnect() } }
 
     func cancel(_ peripheral: CBPeripheral) { if central?.state == .poweredOn { central?.cancelPeripheralConnection(peripheral) } }
@@ -168,7 +175,7 @@ final class BandHub: NSObject, ObservableObject {
             guard !Task.isCancelled else { return }
             central.stopScan()
             search = nil
-            state = .notFound
+            state = links.isEmpty ? .notFound : .idle
         }
     }
 }
@@ -183,11 +190,11 @@ extension BandHub: CBCentralManagerDelegate {
                                     advertisementData: [String: Any], rssi RSSI: NSNumber) {
         let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name
         MainActor.assumeIsolated {
-            guard search != nil, Self.isBand(name) else { return }
+            guard search != nil, Self.isBand(name), link(peripheral.identifier.uuidString) == nil else { return }
             search?.cancel()
             search = nil
             central.stopScan()
-            if link(peripheral.identifier.uuidString) == nil { add(peripheral) }
+            add(peripheral)
             state = .idle
             link(peripheral.identifier.uuidString)?.open(peripheral, central)
         }
