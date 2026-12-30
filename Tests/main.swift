@@ -151,6 +151,10 @@ for count in 2...5 {
 }
 check(pinches(hold(fingersAt(2, 60)) + slide(2, from: 60, to: 120) + slide(2, from: 120, to: 50) + slide(2, from: 50, to: 130) + [[]]) == ["2RO"], "bez powtórzenia przed oderwaniem palców")
 check(pinches(hold(fingersAt(2, 60)) + slide(2, from: 60, to: 120) + [[]] + hold(fingersAt(2, 120)) + slide(2, from: 120, to: 60)) == ["2RO", "2ZS"], "następny gest po oderwaniu")
+for count in 3...5 {
+    let moving = (0...30).map { fingersAt(count, 110 - Double($0) * 1.2, y: 400 - Double($0) * 3) }
+    check(pinches(hold(fingersAt(count, 110)) + moving + [[]]) == ["\(count)ZS"], "zsunięcie z ruchem w górę, palce: \(count)")
+}
 let scrub = (0...60).map { step -> [CGPoint] in
     // Potarcie w bok i z powrotem, z palcami trochę zmieniającymi odległość.
     let t = Double(step) / 60
@@ -707,12 +711,71 @@ held.cancel()
 check(held.ended(1, at: CGPoint(x: 0, y: 0), time: 1) == nil && held.tick(time: 5) == nil, "palce trzymane podczas obrotu telefonu")
 
 // Litery: same wzory, a potem krzywo napisane, w innym miejscu, wielkości i proporcjach.
-for sample in LetterRecognizer.samples {
-    check(LetterRecognizer.recognize(sample.strokes).letter == sample.letter, "wzór litery \(sample.letter)")
+for kind in LetterRecognizer.Kind.allCases {
+    for sample in LetterRecognizer.samples(kind) {
+        let large = sample.strokes.map { $0.map { CGPoint(x: $0.x * 3, y: $0.y * 3) } }
+        check(LetterRecognizer.recognize(large, kinds: [kind]).letter == sample.letter, "wzór znaku \(sample.letter)")
+    }
+    check(Set(LetterRecognizer.samples(kind).map(\.letter)).union(kind == .symbols ? [".", ","] : []) == Set(kind.characters), "wzory: \(kind.rawValue)")
 }
+check(Set(LetterRecognizer.all).count == LetterRecognizer.all.count && Set(LetterRecognizer.all.map(LetterRecognizer.spoken)).count == LetterRecognizer.all.count, "różne znaki i nazwy")
+
+// Prawdziwe próby użytkownika z wersji 5.6, których nie ma we wzorach.
+var realGood = 0, realTotal = 0, realAll = 0
+for line in try String(contentsOfFile: "Tests/proby-liter.txt", encoding: .utf8).split(separator: "\n") {
+    let drawn = LetterRecognizer.read(String(line.dropFirst(2)))
+    realTotal += 1
+    if LetterRecognizer.recognize(drawn).letter == line.first { realGood += 1 }
+    if LetterRecognizer.recognize(drawn, kinds: LetterRecognizer.Kind.allCases).letter == line.first { realAll += 1 }
+}
+print("Prawdziwe litery: \(realGood) z \(realTotal), wśród wszystkich znaków: \(realAll)")
+check(realTotal > 100 && Double(realGood) >= Double(realTotal) * 0.95 && Double(realAll) >= Double(realTotal) * 0.9, "prawdziwe próby liter")
+
+let circle: [[CGPoint]] = [(0...24).map { (step: Int) -> CGPoint in
+    let angle = Double(step) * Double.pi / 12
+    return CGPoint(x: 150 + 80 * cos(angle), y: 150 + 110 * sin(angle))
+}]
+let anyKind = LetterRecognizer.Kind.allCases
+check(LetterRecognizer.recognize(circle, kinds: anyKind).letter == "O" && LetterRecognizer.recognize(circle, kinds: anyKind, preferred: ["0"]).letter == "0", "zero wygrywa z O, gdy ma czynność")
+let touchDot = [[CGPoint(x: 50, y: 50)]], twoDots = [[CGPoint(x: 50, y: 50)], [CGPoint(x: 55, y: 200)]]
+func symbol(_ strokes: [[CGPoint]]) -> Character? { LetterRecognizer.recognize(strokes, kinds: [.symbols]).letter }
+let commaStroke = [[CGPoint(x: 80, y: 50), CGPoint(x: 60, y: 120)]], slashStroke = [[CGPoint(x: 180, y: 50), CGPoint(x: 80, y: 300)]]
+check(symbol(touchDot) == "." && symbol(twoDots) == ":", "kropka i dwukropek")
+check(symbol(commaStroke) == "," && symbol(slashStroke) == "/", "przecinek i ukośnik")
+// Nauka: kształt, którego nie ma we wzorach.
+let odd: [[CGPoint]] = [path([(0, 0), (120, 20), (10, 90), (130, 130), (60, 260)])]
+let learned: [Character: [[[CGPoint]]]] = ["Q": [LetterRecognizer.read(LetterRecognizer.log(odd))]]
+check(LetterRecognizer.recognize(odd).letter != "Q" && LetterRecognizer.recognize(odd, own: learned).letter == "Q", "nauka własnego pisma")
+
+// Pisanie na wspólnym panelu.
+var pad = PadWriter()
+pad.began(1, at: CGPoint(x: 10, y: 10), time: 0)
+pad.moved(1, to: CGPoint(x: 14, y: 12))
+check(!pad.hasInk, "spokojny palec nie pisze")
+pad.moved(1, to: CGPoint(x: 90, y: 12))
+pad.ended(1, time: 1)
+check(pad.hasInk && pad.take(time: 1.5) == nil && pad.take(time: 2.1)?.count == 1 && pad.take(time: 9) == nil, "znak kończy się po sekundzie i raz")
+pad.began(1, at: .zero, time: 10)
+pad.moved(1, to: CGPoint(x: 0, y: 90))
+pad.began(2, at: CGPoint(x: 50, y: 0), time: 10.2)
+pad.moved(1, to: CGPoint(x: 0, y: 190))
+pad.ended(1, time: 10.5)
+pad.ended(2, time: 10.6)
+check(!pad.hasInk && pad.take(time: 20) == nil, "drugi palec to gest, a nie pisanie")
+pad.began(3, at: .zero, time: 21)
+pad.moved(3, to: CGPoint(x: 0, y: 90))
+pad.ended(3, time: 21.4)
+check(pad.take(time: 23) != nil, "po geście znowu można pisać")
+var palm = PadWriter(ignoresOthers: true)
+palm.began(1, at: .zero, time: 0)
+palm.began(2, at: CGPoint(x: 9, y: 9), time: 0.1)
+palm.moved(1, to: CGPoint(x: 0, y: 90))
+palm.ended(1, time: 1)
+palm.ended(2, time: 1)
+check(palm.take(time: 3)?.count == 1, "oparta dłoń nie przeszkadza w samym pisaniu")
 var letterTotal = 0, letterGood = 0
 var letterErrors: [String] = []
-for sample in LetterRecognizer.samples {
+for sample in LetterRecognizer.samples(.letters) {
     for (angle, slant, width) in [(-8.0, 0.1, 0.7), (6.0, -0.12, 0.9), (0.0, 0.2, 0.6), (9.0, 0.0, 1.1), (-5.0, 0.15, 0.8)] {
         let turn = angle * .pi / 180
         let written = sample.strokes.enumerated().map { index, stroke in

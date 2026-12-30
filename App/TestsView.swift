@@ -16,7 +16,7 @@ enum TestLog {
         func saved(_ key: String) -> [String] { UserDefaults.standard.stringArray(forKey: key) ?? [] }
         let stats = GestureMonitor.shared.stats
         return [
-            Part(title: "Panel dotykowy", legend: PadTest.legend, lines: saved(PadTest.linesKey)),
+            Part(title: "Panel testowy", legend: PadTest.legend, lines: saved(PadTest.linesKey)),
             Part(title: "Ruchy telefonu", legend: GestureLog.legend, lines: saved(GestureTest.linesKey)),
             Part(title: "Przyciski i ruchy opaski", legend: "Czas w sekundach od początku.", lines: saved(bandInputKey)),
             Part(title: wibracje, legend: BandMeasure.legend, lines: lastRuns(saved(measureKey))),
@@ -40,7 +40,7 @@ enum TestLog {
         return runs.filter { !($0.last ?? "").contains("Przerwano") }.suffix(5).flatMap { $0 }
     }
 
-    /// Nazwa zgłoszenia mówi, czego dotyczą wpisy, np. „Panel dotykowy, Test wibracji zegara”.
+    /// Nazwa zgłoszenia mówi, czego dotyczą wpisy, np. „Panel testowy, Test wibracji zegara”.
     nonisolated static func title(_ topics: [String]) -> String {
         var names: [String] = []
         for topic in topics where !names.contains(topic) { names.append(topic) }
@@ -91,7 +91,7 @@ struct TestsView: View {
                 link("Ruchy telefonu", "Obroty, odchylenia i pchnięcia", .gestureTest)
             }
             Section {
-                link("Panel dotykowy", "Gesty palcami, gesty TalkBacka i pisanie liter", .padTest)
+                link("Panel testowy", "Gesty z palcami i pisanie razem, osobno gesty TalkBacka i nauka pisma", .padTest)
                 Button("Próba liczby palców") {
                     control.tellsFingers = true
                     control.openPanel()

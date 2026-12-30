@@ -50,7 +50,7 @@ Pozycja „Gesty” na karcie Więcej. Działa niezależnie od timera.
 
 Pozycja na karcie Więcej, podzielona na gesty bez dotykania ekranu, gesty na ekranie i osobną część dla każdej opaski. Zbiera próby ze wszystkich testów w jeden raport, który można wysłać jako publiczne zgłoszenie. Bez tokenu jest spakowany (xz, base64url).
 
-- Panel dotykowy: obroty, odchylenia i pchnięcia z palcami na ekranie, zsuwanie i rozsuwanie, 41 gestów znanych z TalkBacka (`App/TouchGestures.swift`) i pisanie liter od A do Z palcem (`App/LetterRecognizer.swift`).
+- Panel palców łączy obroty, odchylenia i pchnięcia z palcami, zsuwanie i rozsuwanie oraz pisanie liter, cyfr i znaków, którym można przypisać czynności. Panel testowy sprawdza to samo, uczy się pisma użytkownika (`App/Handwriting.swift`) i osobno ćwiczy 41 gestów znanych z TalkBacka (`App/TouchGestures.swift`). Rozpoznawanie znaków jest w `App/LetterRecognizer.swift`.
 - Ruchy telefonu: obroty, odchylenia i pchnięcia bez palców.
 - Przyciski i ruchy opaski oraz jej wibracje.
 

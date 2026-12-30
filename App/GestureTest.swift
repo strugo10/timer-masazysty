@@ -274,7 +274,7 @@ struct GestureTestView: View {
             } header: {
                 Text("Zapisane próby: \(test.attempts)")
             } footer: {
-                Text("Ruchy z palcami na ekranie są w teście panelu dotykowego.")
+                Text("Ruchy z palcami na ekranie sprawdza panel testowy.")
             }
         }
         .navigationTitle("Ruchy telefonu")
