@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Miejsce w aplikacji, do którego można przejść. Ekrany opaski mają jej numer, bo opasek może być kilka.
 enum Route: Hashable {
-    case timer(Int), stopwatch(Int), favorites, clock, gestures, appSettings, signing
+    case timer(Int), stopwatch(Int), favorites, clock, gestures, writing, appSettings, signing
     case bands, band(String)
     /// Wszystkie testy w jednym miejscu, ze wspólnym wysyłaniem wyników.
     case tests, results, padTest, gestureTest, diagnostics
@@ -60,6 +60,7 @@ struct MorePage: View {
                 row("Gadający zegar", .clock)
                 row("Opaski", .bands)
                 row("Gesty", .gestures)
+                row("Znaki pisane na panelu", .writing)
                 MoreRow(title: "Otwórz panel palców", isLink: false) { GestureControl.shared.openPanel() }
                 row("Ulubione na ekranie głównym", .favorites)
             }

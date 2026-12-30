@@ -1,7 +1,7 @@
 import CoreMotion
 import SwiftUI
 
-/// Test panelu dotykowego: ruchy telefonu z palcami na ekranie, zsuwanie, gesty TalkBacka i pisanie liter.
+/// Test panelu: razem ruchy telefonu z palcami, zsuwanie i pisanie, a osobno gesty TalkBacka i nauka pisma.
 @MainActor
 final class PadTest: ObservableObject {
     /// Jeden na całą aplikację, bo panel otwiera się też gestem.
@@ -9,35 +9,58 @@ final class PadTest: ObservableObject {
 
     /// Co jest ćwiczone na panelu.
     enum Item: Hashable, Identifiable {
-        case anyGesture, motion(Gesture), touch(TouchGesture)
-        case anyLetter, allLetters
+        /// Wszystko, co zna panel palców. Gesty TalkBacka są osobno, bo przesunięcia i stuknięcia mylą się z pisaniem i zsuwaniem.
+        case anyGesture, motion(Gesture)
+        case anyTouch, touch(TouchGesture)
+        case anyWriting(LetterRecognizer.Kind), allWriting(LetterRecognizer.Kind)
+
+        /// Kody rodzajów znaków w logu.
+        static func code(_ kind: LetterRecognizer.Kind) -> String { kind == .letters ? "LIT" : kind == .digits ? "CYF" : "ZNA" }
 
         var id: String {
             switch self {
             case .anyGesture: "WSZ"
             case .motion(let gesture): gesture.id
             case .touch(let gesture): gesture.id
-            case .anyLetter: "LIT"
-            case .allLetters: "ABC"
+            case .anyTouch: "TBK"
+            case .anyWriting(let kind): Self.code(kind)
+            case .allWriting(let kind): Self.code(kind) + "-"
             }
         }
 
         var name: String {
             switch self {
-            case .anyGesture: "Dowolny gest"
+            case .anyGesture: "Gesty z palcami i pisanie razem"
+            case .anyTouch: "Dowolny gest TalkBacka"
             case .motion(let gesture): PadTest.name(gesture)
             case .touch(let gesture): gesture.name
-            case .anyLetter: "Dowolna litera"
-            case .allLetters: "Litery po kolei, od A do Z"
+            case .anyWriting(.letters): "Dowolna litera"
+            case .anyWriting(.digits): "Dowolna cyfra"
+            case .anyWriting(.symbols): "Dowolny znak"
+            case .allWriting(.letters): "Litery po kolei, od A do Z"
+            case .allWriting(.digits): "Cyfry po kolei, od 0 do 9"
+            case .allWriting(.symbols): "Znaki po kolei"
             }
         }
 
         var detail: String? {
+            if self == .anyGesture { return "Obroty, odchylenia, pchnięcia, zsuwanie i znaki" }
             guard case .touch(let gesture) = self else { return nil }
             return gesture.talkBack.map { "W TalkBacku: \($0)" }
         }
 
-        var isLetters: Bool { self == .anyLetter || self == .allLetters }
+        /// Samo pisanie, bez gestów.
+        var writes: LetterRecognizer.Kind? {
+            switch self {
+            case .anyWriting(let kind), .allWriting(let kind): kind
+            default: nil
+            }
+        }
+
+        /// Znaki do napisania po kolei.
+        var sequence: [Character] { if case .allWriting(let kind) = self { kind.characters } else { [] } }
+
+        var isTouch: Bool { if case .touch = self { true } else { self == .anyTouch } }
 
         /// Ile palców trzeba położyć.
         var fingers: Int? {
@@ -68,9 +91,9 @@ final class PadTest: ObservableObject {
     private static let order: [Item] = groups.flatMap(\.items)
 
     static let linesKey = "padTestLog"
-    static let legend = "nr;zadanie;wynik;szczegóły. Zadanie: WSZ=dowolny gest, LIT=dowolna litera, LIT-A=litera A. "
+    static let legend = "nr;zadanie;wynik;szczegóły. Zadanie: WSZ=gesty i pisanie razem, TBK=dowolny gest TalkBacka, LIT, CYF, ZNA=dowolna litera, cyfra, znak, LIT-A=litera A. "
         + "Kody: 2S3=2 palce, potrójne stuknięcie, T=z przytrzymaniem; 1M-GP=przesunięcie w górę i w prawo; 2ZS, 2RO=zsunięcie, rozsunięcie. "
-        + "Litery: podobieństwo trzech najlepszych, mniej=lepiej, potem punkty kresek 0-99."
+        + "Znaki: podobieństwo trzech najlepszych, mniej=lepiej, potem punkty kresek 0-99."
 
     /// Otwarty panel; brak oznacza listę.
     @Published private(set) var task: Item?
@@ -78,8 +101,9 @@ final class PadTest: ObservableObject {
     @Published private(set) var lines: [String] = UserDefaults.standard.stringArray(forKey: linesKey) ?? []
     @Published private(set) var counts: [String: Int] = [:]
     @Published private(set) var fingers = 0
-    /// Bieżące kreski litery, do rysowania.
+    /// Bieżące kreski znaku, do rysowania.
     @Published private(set) var strokes: [[CGPoint]] = []
+    private var writer = PadWriter()
 
     private let window = PanelWindow()
     private let motion = CMMotionManager()
@@ -90,17 +114,13 @@ final class PadTest: ObservableObject {
     private var touches = TouchGestureTracker()
     private var lastTimestamp: TimeInterval?
     private var lastTurn = -Double.infinity
-    /// Która litera jest teraz w kolejce.
+    /// Który znak jest teraz w kolejce.
     private var letterIndex = 0
     private var clock: Task<Void, Never>?
-    private var lastLift = 0.0
     private var most = 0
     private var background: NSObjectProtocol?
     /// Podaje liczbę palców, gdy leżą spokojnie.
     private var counting: Task<Void, Never>?
-
-    /// Tyle sekund po oderwaniu palca kończy literę, żeby zdążyć z następną kreską.
-    private static let letterPause = 1.0
 
     private init() { for line in lines { count(line) } }
 
@@ -143,13 +163,15 @@ final class PadTest: ObservableObject {
     private func begin(_ new: Item, after delay: Double = 0.2) {
         task = new
         strokes = []
+        writer = PadWriter(ignoresOthers: new.writes != nil)
         touches.reset()
         if case .motion(let gesture) = new, new.isPhoneMove { recognizer = GestureRecognizer(expected: gesture) } else { recognizer = GestureRecognizer() }
         startMotion()
         switch new {
-        case .anyGesture: say("Panel otwarty. Wykonaj dowolny gest, a powiem, co odczytałam", after: delay)
-        case .anyLetter: say("Panel otwarty. Napisz literę jednym palcem i oderwij go. Po sekundzie powiem, co odczytałam", after: delay)
-        case .allLetters: say("Panel otwarty. Pisz jednym palcem. Pierwsza litera: \(LetterRecognizer.spoken(LetterRecognizer.letters[letterIndex]))", after: delay)
+        case .anyGesture: say("Panel otwarty. Wykonaj gest z palcami albo napisz znak, a powiem, co odczytałam", after: delay)
+        case .anyTouch: say("Panel otwarty. Wykonaj dowolny gest TalkBacka, a powiem, co odczytałam", after: delay)
+        case .anyWriting: say("Panel otwarty. Napisz znak jednym palcem i oderwij go. Po sekundzie powiem, co odczytałam", after: delay)
+        case .allWriting: say("Panel otwarty. Pisz jednym palcem. Na początek \(LetterRecognizer.spoken(new.sequence[letterIndex]))", after: delay)
         case .motion, .touch: say("Wykonaj: \(new.name)", after: delay)
         }
     }
@@ -178,18 +200,24 @@ final class PadTest: ObservableObject {
         guard let task else { return }
         defer { window.focusPad() }
         switch task {
-        case .allLetters:
-            letterIndex = (letterIndex + 1) % LetterRecognizer.letters.count
+        case .allWriting:
+            letterIndex = (letterIndex + 1) % task.sequence.count
+            writer.cancel()
             strokes = []
-            say("Litera: \(LetterRecognizer.spoken(LetterRecognizer.letters[letterIndex]))")
+            say(LetterRecognizer.spoken(task.sequence[letterIndex]))
         case .motion, .touch:
             let index = Self.order.firstIndex(of: task) ?? -1
             begin(Self.order[(index + 1) % Self.order.count])
-        case .anyGesture, .anyLetter: break
+        case .anyGesture, .anyTouch, .anyWriting: break
         }
     }
 
-    var hasNext: Bool { task != .anyGesture && task != .anyLetter }
+    var hasNext: Bool {
+        switch task {
+        case .motion, .touch, .allWriting: true
+        default: false
+        }
+    }
 
     // MARK: Dotyk
 
@@ -199,7 +227,9 @@ final class PadTest: ObservableObject {
         most = fingers == 0 ? count : max(most, count)
         counting?.cancel()
         // Przy pisaniu dźwięki palców by przeszkadzały.
-        guard !task.isLetters, count > fingers else { return }
+        guard task.writes == nil, count > fingers else { return }
+        // Na wspólnym panelu jeden palec może właśnie zaczynać pisać.
+        guard count > 1 || task != .anyGesture else { return }
         sounds.play("palce\(min(count, 5))")
         haptics.playFingers(count)
         // Szybki gest poda liczbę palców razem z wynikiem.
@@ -212,7 +242,17 @@ final class PadTest: ObservableObject {
 
     func moved(_ finger: Int, _ point: CGPoint, _ phase: UITouch.Phase, _ time: Double) {
         guard let task else { return }
-        if task.isLetters { return write(finger, point, phase, time) }
+        if task.writes != nil || task == .anyGesture {
+            switch phase {
+            case .began: writer.began(finger, at: point, time: time)
+            case .moved: writer.moved(finger, to: point)
+            default:
+                writer.ended(finger, time: time)
+                if phase == .cancelled { writer.cancel() }
+            }
+            strokes = task.writes != nil || writer.hasInk ? writer.strokes : []
+            return
+        }
         switch phase {
         case .began: touches.began(finger, at: point, time: time)
         case .moved: touches.moved(finger, to: point)
@@ -229,7 +269,9 @@ final class PadTest: ObservableObject {
     }
 
     func pinched(_ pinch: PinchTracker.Pinch) {
-        guard let task, !task.isLetters, now - lastTurn > 0.3 else { return }
+        // Gesty TalkBacka mają własne przesunięcia, więc zsunięcia się wtedy nie liczą.
+        guard let task, task.writes == nil, !task.isTouch, now - lastTurn > 0.3 else { return }
+        writer.cancel()
         touches.cancel()
         // Ruch telefonu jest teraz ćwiczony, więc drobne przesunięcie palców się nie liczy.
         guard !task.isPhoneMove else { return }
@@ -239,15 +281,21 @@ final class PadTest: ObservableObject {
 
     func interrupted() {
         touches.reset()
-        guard let task, !task.isLetters, most > 0 else { return }
+        writer = PadWriter(ignoresOthers: task?.writes != nil)
+        strokes = []
+        guard let task, task.writes == nil, most > 0 else { return }
         append(expected: task.id, result: "PRZERWANE", detail: "palce \(most)")
         say("System iPhone'a przerwał dotyk. Palców: \(most)", after: 0.4)
     }
 
     private func tick() {
         guard let task else { return }
-        if task.isLetters {
-            if !strokes.isEmpty, fingers == 0, now - lastLift >= Self.letterPause { finishLetter() }
+        if task.writes != nil || task == .anyGesture {
+            let began = writer.began
+            guard let done = writer.take(time: now) else { return }
+            strokes = []
+            // Palec trzymany podczas ruchu telefonu niczego nie pisze.
+            if task.writes != nil || lastTurn < began { finishWriting(done) }
         } else if let gesture = touches.tick(time: now), !task.isPhoneMove {
             finish(gesture.id, gesture.name)
         }
@@ -258,7 +306,7 @@ final class PadTest: ObservableObject {
     private func startMotion() {
         motion.stopDeviceMotionUpdates()
         lastTimestamp = nil
-        guard task?.isLetters == false, motion.isDeviceMotionAvailable else { return }
+        guard let task, task == .anyGesture || task.isPhoneMove, motion.isDeviceMotionAvailable else { return }
         motion.deviceMotionUpdateInterval = 0.01
         motion.startDeviceMotionUpdates(to: .main) { [weak self] data, _ in
             guard let data else { return }
@@ -287,6 +335,7 @@ final class PadTest: ObservableObject {
                 guard attempt.maxFingers > 0 || task.isPhoneMove else { continue }
                 // Oderwanie palców po ruchu telefonu nie jest już osobnym gestem.
                 touches.cancel()
+                if case .recognized = attempt.outcome { writer.cancel(); strokes = [] }
                 let detail = (attempt.metrics + ["p\(attempt.minFingers)-\(attempt.maxFingers)", "t\(attempt.outMs)-\(attempt.backMs)"]).joined(separator: ",")
                 switch attempt.outcome {
                 case .recognized(let gesture): finish(gesture.id, Self.name(gesture), detail: detail)
@@ -319,57 +368,48 @@ final class PadTest: ObservableObject {
         guard let name else { return say("Nie rozpoznaję tego gestu, \(Gesture.fingersName(most))", after: 0.3) }
         sounds.play("etap2")
         haptics.playReturn()
-        say(task == .anyGesture ? name : isGood ? "Dobrze, \(Gesture.fingersName(task.fingers ?? most))" : "Wyszło: \(name)", after: 0.4)
+        say(task == .anyGesture || task == .anyTouch ? name : isGood ? "Dobrze, \(Gesture.fingersName(task.fingers ?? most))" : "Wyszło: \(name)", after: 0.4)
     }
 
-    // MARK: Litery
+    // MARK: Pisanie
 
-    private var pen: Int?
+    /// Znaki takie jak średnik rozdzielałyby pola logu, więc mają w nim nazwy.
+    private static func code(_ character: Character) -> String {
+        LetterRecognizer.kind(character) == .symbols ? LetterRecognizer.spoken(character).replacingOccurrences(of: " ", with: "_") : String(character)
+    }
 
-    private func write(_ finger: Int, _ point: CGPoint, _ phase: UITouch.Phase, _ time: Double) {
-        switch phase {
-        case .began:
-            guard pen == nil else { return }
-            pen = finger
-            strokes.append([point])
-        case .moved:
-            guard pen == finger, !strokes.isEmpty else { return }
-            strokes[strokes.count - 1].append(point)
-        default:
-            guard pen == finger else { return }
-            pen = nil
-            lastLift = time
+    private func finishWriting(_ written: [[CGPoint]]) {
+        guard let task else { return }
+        let size = LetterRecognizer.size(written), kinds = task.writes.map { [$0] } ?? LetterRecognizer.Kind.allCases
+        if max(size.width, size.height) < LetterRecognizer.smallest, task.writes != .symbols {
+            // Na wspólnym panelu to zwykłe dotknięcie.
+            if task.writes != nil { say("Za małe. Napisz większy znak") }
+            return
         }
-    }
-
-    private func finishLetter() {
-        let written = strokes
-        strokes = []
-        let points = written.flatMap { $0 }
-        let xs = points.map(\.x), ys = points.map(\.y)
-        guard let left = xs.min(), let right = xs.max(), let top = ys.min(), let bottom = ys.max(),
-              max(right - left, bottom - top) >= LetterRecognizer.smallest else { return say("Za małe. Napisz literę większą") }
-        let expected = task == .allLetters ? LetterRecognizer.letters[letterIndex] : nil
-        let result = LetterRecognizer.recognize(written)
-        let best = result.matches.prefix(3).map { "\($0.letter)\(Int($0.distance * 1000))" }.joined(separator: ",")
-        append(expected: expected.map { "LIT-\($0)" } ?? "LIT", result: result.letter.map { $0 == expected ? "OK" : String($0) } ?? "NIEJASNE",
-               detail: "\(best);\(LetterRecognizer.log(written))")
+        let expected = task.sequence.isEmpty ? nil : task.sequence[letterIndex]
+        let result = LetterRecognizer.recognize(written, kinds: kinds, own: Handwriting.shared.examples)
+        let best = result.matches.prefix(3).map { "\(Self.code($0.letter))\(Int($0.distance * 1000))" }.joined(separator: ",")
+        append(expected: expected.map { "\(Item.code(kinds[0]))-\(Self.code($0))" } ?? task.id,
+               result: result.letter.map { $0 == expected ? "OK" : Self.code($0) } ?? "NIEJASNE", detail: "\(best);\(LetterRecognizer.log(written))")
+        // Wiadomo, co miało wyjść, więc aplikacja uczy się tego kształtu.
+        let isLearned = expected.map { Handwriting.shared.learn($0, written, result) } ?? false
         var message: String
         if let letter = result.letter {
             sounds.play("etap2")
             haptics.playReturn()
             message = "Rozpoznałam: \(LetterRecognizer.spoken(letter))"
-            if let expected, letter == expected { message = "Dobrze" } else if let second = result.second { message += ". Podobna też do \(second)" }
+            if let expected, letter == expected { message = "Dobrze" } else if isLearned { message += ", zapamiętuję poprawkę" }
+            else if let second = result.second { message += ". Podobne też: \(LetterRecognizer.spoken(second))" }
         } else {
-            message = "Nie rozpoznaję tej litery"
+            message = "Nie rozpoznaję tego znaku" + (isLearned ? ", zapamiętuję go" : "")
         }
         if expected != nil {
             letterIndex += 1
-            guard letterIndex < LetterRecognizer.letters.count else {
+            guard letterIndex < task.sequence.count else {
                 letterIndex = 0
-                return say("\(message). To była ostatnia litera. Możesz zacząć od nowa albo zamknąć panel", after: 0.3)
+                return say("\(message). To był ostatni znak. Możesz zacząć od nowa albo zamknąć panel", after: 0.3)
             }
-            message += ". Teraz \(LetterRecognizer.spoken(LetterRecognizer.letters[letterIndex]))"
+            message += ". Teraz \(LetterRecognizer.spoken(task.sequence[letterIndex]))"
         }
         say(message, after: 0.3)
     }
@@ -387,7 +427,8 @@ final class PadTest: ObservableObject {
     private func count(_ line: String) {
         let fields = line.split(separator: ";", omittingEmptySubsequences: false)
         guard fields.count > 2 else { return }
-        let id = fields[1].hasPrefix("LIT-") ? "ABC" : String(fields[1])
+        // Próby po kolei liczą się razem, np. LIT-A i LIT-B.
+        let id = ["LIT-", "CYF-", "ZNA-"].first { fields[1].hasPrefix($0) } ?? String(fields[1])
         counts[id, default: 0] += 1
     }
 
@@ -401,18 +442,32 @@ final class PadTest: ObservableObject {
 struct PadTestView: View {
     @EnvironmentObject private var phone: GestureTest
     @ObservedObject private var test = PadTest.shared
+    @ObservedObject private var handwriting = Handwriting.shared
 
     var body: some View {
         List {
             Section {
                 row(.anyGesture)
-                row(.anyLetter)
-                row(.allLetters)
             } footer: {
-                Text("Wybrana pozycja otwiera panel na cały ekran. Pozostałe pozycje sprawdzają jeden gest, a przycisk Następny na panelu przechodzi do kolejnego.")
+                Text("To samo, co rozumie panel palców. Każda pozycja otwiera panel na cały ekran. Pozycje niżej sprawdzają jeden gest, a przycisk Następny na panelu przechodzi do kolejnego.")
+            }
+            Section {
+                ForEach(LetterRecognizer.Kind.allCases, id: \.self) { row(.anyWriting($0)) }
+                ForEach(LetterRecognizer.Kind.allCases, id: \.self) { row(.allWriting($0)) }
+                if handwriting.count > 0 {
+                    LabeledContent("Zapamiętane próby pisma", value: "\(handwriting.count)")
+                    Button("Zapomnij moje pismo", role: .destructive) { handwriting.forget() }
+                }
+            } header: {
+                Text("Pisanie")
+            } footer: {
+                Text("Przy próbach po kolei aplikacja uczy się Twojego pisma, bo wie, jaki znak miał powstać.")
             }
             ForEach(PadTest.groups) { group in
-                Section(group.id) { ForEach(group.items) { row($0) } }
+                Section(group.id) {
+                    if group.id == TouchGesture.groups.first?.id { row(.anyTouch) }
+                    ForEach(group.items) { row($0) }
+                }
             }
             Section {
                 Button("Wyniki i wysyłanie") { Navigator.shared.open(.results) }
@@ -420,7 +475,7 @@ struct PadTestView: View {
                 Text("Zapisane próby: \(test.attempts)")
             }
         }
-        .navigationTitle("Panel dotykowy")
+        .navigationTitle("Panel testowy")
         .navigationBarTitleDisplayMode(.inline)
         .contextHelp(.padTest)
         .onAppear {
@@ -432,7 +487,7 @@ struct PadTestView: View {
             // Zrzut ekranu w symulatorze.
             guard ProcessInfo.processInfo.arguments.contains("-panelTestu") else { return }
             try? await Task.sleep(for: .seconds(2))
-            test.open(.anyLetter)
+            test.open(.anyWriting(.letters))
         }
     }
 
@@ -461,19 +516,15 @@ private struct PadTestPanel: View {
             .multilineTextAlignment(.center)
             .padding(.horizontal)
             .padding(.bottom, 8)
-            TouchPad(onChange: { count, _ in test.touched(count) }, onScrub: { if test.task?.isLetters == false { test.close() } },
+            TouchPad(onChange: { count, _ in test.touched(count) }, onScrub: { if test.task?.writes == nil { test.close() } },
                      onPinch: { test.pinched($0) }, onInterrupt: { test.interrupted() }, onTouch: { test.moved($0, $1, $2, $3) })
                 .background(Color(.secondarySystemBackground))
                 .overlay {
                     ZStack {
-                        if test.task?.isLetters == true {
-                            Path { path in
-                                for stroke in test.strokes { path.addLines(stroke) }
-                            }
-                            .stroke(Color.primary, style: StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round))
-                        } else {
+                        if test.task?.writes == nil, test.strokes.isEmpty {
                             Text("\(test.fingers)").font(.system(size: 120, weight: .bold, design: .rounded)).foregroundStyle(Color.primary)
                         }
+                        PadInk(strokes: test.strokes)
                     }
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)

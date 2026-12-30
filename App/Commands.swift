@@ -218,7 +218,7 @@ final class Commands: ObservableObject {
         case (.bandCare, _): tellBatteries()
         case (.bandQuestion, _): BandHub.shared.ask()
         case (.focused, _): tellAll()
-        case (.testPanel, .letters): PadTest.shared.open(.anyLetter)
+        case (.testPanel, .letters): PadTest.shared.open(.anyWriting(.letters))
         case (.testPanel, _): PadTest.shared.open(.anyGesture)
         case (.music, .ask): BandHub.shared.ask(aboutMusic: true)
         case (.music, let action): if let problem = MusicControl.shared.perform(action) { say(problem) }
@@ -291,7 +291,7 @@ final class Commands: ObservableObject {
         case .anyStopwatch: "Każdy stoper"
         case .focused: "Timery i stopery"
         case .panel: "Panel palców"
-        case .testPanel: "Panel dotykowy"
+        case .testPanel: "Panel testowy"
         case .music: "Muzyka"
         case .phone: "iPhone"
         case .bandQuestion, .bandCare: "Opaska"

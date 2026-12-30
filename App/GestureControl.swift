@@ -47,8 +47,8 @@ struct GestureTarget: Codable, Hashable {
         case (.clock, .toggle): "Włącz lub wyłącz zapowiedzi"
         case (.clock, _): "Podaj godzinę"
         case (.panel, _): "Otwórz lub zamknij panel palców"
-        case (.testPanel, .letters): "Otwórz panel dotykowy do pisania liter"
-        case (.testPanel, _): "Otwórz panel dotykowy, dowolny gest"
+        case (.testPanel, .letters): "Otwórz panel testowy do pisania liter"
+        case (.testPanel, _): "Otwórz panel testowy, gesty i pisanie"
         case (.music, .toggle): "Odtwarzaj lub wstrzymaj muzykę"
         case (.music, .next): "Następny utwór"
         case (.music, .previous): "Poprzedni utwór"
@@ -98,7 +98,7 @@ final class GestureControl: ObservableObject {
         }
     }
 
-    private static let key = "gestureTargets", scopeKey = "gestureScope", panelKey = "panelGestureSaved", splitKey = "gesturesSplit", manyKey = "manyFingers"
+    private static let key = "gestureTargets", scopeKey = "gestureScope", panelKey = "panelGestureSaved", splitKey = "gesturesSplit", manyKey = "manyFingers", writtenKey = "writtenTargets"
     private static let pause = 1.0
     /// Po tylu sekundach bez dotyku panel sam się zamyka.
     private static let panelTime = 60.0
@@ -109,6 +109,14 @@ final class GestureControl: ObservableObject {
             restart()
         }
     }
+    /// Czynności znaków pisanych na panelu.
+    @Published private(set) var written: [String: GestureTarget] {
+        didSet { if let data = try? JSONEncoder().encode(written) { UserDefaults.standard.set(data, forKey: Self.writtenKey) } }
+    }
+    /// Kreski bieżącego znaku, do rysowania.
+    @Published private(set) var ink: [[CGPoint]] = []
+    private var writer = PadWriter()
+    private var writing: Task<Void, Never>?
     @Published var scope: Scope {
         didSet {
             UserDefaults.standard.set(scope.rawValue, forKey: Self.scopeKey)
@@ -168,6 +176,7 @@ final class GestureControl: ObservableObject {
             }
         }
         targets = saved
+        written = defaults.data(forKey: Self.writtenKey).flatMap { try? JSONDecoder().decode([String: GestureTarget].self, from: $0) } ?? [:]
         manyFingers = Set(defaults.array(forKey: Self.manyKey) as? [Int] ?? [])
         // W wersji 4.0 był tylko przełącznik działania na zablokowanym ekranie.
         scope = defaults.string(forKey: Self.scopeKey).flatMap { Scope(rawValue: $0) }
@@ -211,16 +220,45 @@ final class GestureControl: ObservableObject {
     func remove(_ gesture: String) { targets[gesture] = nil }
 
     /// Gesty usuwanego timera lub stopera, do przywrócenia razem z nim.
-    func gestures(of item: GestureTarget.Item) -> [String: GestureTarget.Action] { targets.filter { $0.value.item == item }.mapValues(\.action) }
+    func gestures(of item: GestureTarget.Item) -> [String: GestureTarget.Action] {
+        let characters = written.filter { $0.value.item == item }.map { (Self.characterMark + $0.key, $0.value.action) }
+        return targets.filter { $0.value.item == item }.mapValues(\.action).merging(characters) { old, _ in old }
+    }
+
+    /// Odróżnia zapisany znak od kodu gestu.
+    private static let characterMark = "znak:"
 
     /// Gest zajęty w międzyczasie przez coś innego zostaje tam, gdzie jest.
     func restore(_ saved: [String: GestureTarget.Action], to item: GestureTarget.Item) {
         guard !saved.isEmpty else { return }
-        targets.merge(saved.mapValues { GestureTarget(item: item, action: $0) }) { old, _ in old }
+        for (key, action) in saved {
+            let target = GestureTarget(item: item, action: action)
+            if key.hasPrefix(Self.characterMark) {
+                let character = String(key.dropFirst(Self.characterMark.count))
+                if written[character] == nil { written[character] = target }
+            } else if targets[key] == nil {
+                targets[key] = target
+            }
+        }
     }
 
     /// Usunięty timer albo stoper nie blokuje już gestów.
-    func forget(_ item: GestureTarget.Item) { if targets.values.contains(where: { $0.item == item }) { targets = targets.filter { $0.value.item != item } } }
+    func forget(_ item: GestureTarget.Item) {
+        if written.values.contains(where: { $0.item == item }) { written = written.filter { $0.value.item != item } }
+        if targets.values.contains(where: { $0.item == item }) { targets = targets.filter { $0.value.item != item } }
+    }
+
+    func binding(_ character: Character) -> Binding<GestureTarget?> {
+        Binding(get: { self.written[String(character)] }, set: { self.written[String(character)] = $0 })
+    }
+
+    /// Np. Gotowanie jajek: Rozpocznij, wstrzymaj lub wznów.
+    func describe(_ target: GestureTarget) -> String {
+        switch target.item {
+        case .timer, .stopwatch: "\(title?(target.item) ?? ""): \(target.name.prefix(1).lowercased() + target.name.dropFirst())"
+        default: target.fullName
+        }
+    }
     func clear() { targets = [:] }
 
     static func name(_ id: String?) -> String {
@@ -253,8 +291,16 @@ final class GestureControl: ObservableObject {
         fingers = 0
         most = 0
         isAfterPinch = false
+        writer = PadWriter()
+        ink = []
         sounds.play("panelWlaczony")
-        speaker.say("Panel palców. Połóż palce i wykonaj gest. Zamyka go potarcie dwoma palcami", after: 0.8, always: true)
+        speaker.say("Panel palców. Wykonaj gest albo napisz znak jednym palcem. Zamyka go potarcie dwoma palcami", after: 0.8, always: true)
+        writing = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(100))
+                self?.checkWriting()
+            }
+        }
         restart()
         waitForTouch()
     }
@@ -266,6 +312,8 @@ final class GestureControl: ObservableObject {
         fingers = 0
         panel.hide()
         counting?.cancel()
+        writing?.cancel()
+        ink = []
         panelTimeout?.cancel()
         speaker.stop()
         sounds.play("panelWylaczony")
@@ -288,6 +336,11 @@ final class GestureControl: ObservableObject {
         // Odrywanie palców po geście nie może zagłuszyć jego wyniku.
         guard !isAfterPinch else { return }
         speaker.stop()
+        // Palec, który pisze, nie jest liczony.
+        if count <= 1, most <= 1, !tellsFingers {
+            if count == 0, writer.hasInk || isAfterGesture { return }
+            if count == 1 { return awaitStill() }
+        }
         sounds.play(count == 0 ? "palceBrak" : "palce\(min(count, 5))")
         haptics.playFingers(count)
         if count == 0 {
@@ -295,6 +348,56 @@ final class GestureControl: ObservableObject {
         } else {
             tellCount(count, after: 0.6)
         }
+    }
+
+    /// Jeden palec odzywa się dopiero wtedy, gdy leży spokojnie, bo inaczej dźwięk przeszkadzałby w pisaniu.
+    private func awaitStill() {
+        counting = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(0.25))
+            guard !Task.isCancelled, let self, !self.writer.hasInk else { return }
+            self.sounds.play("palce1")
+            self.haptics.playFingers(1)
+            try? await Task.sleep(for: .seconds(0.4))
+            if !Task.isCancelled, !self.writer.hasInk { self.speaker.say(Gesture.fingersName(1), after: 0, always: true) }
+        }
+    }
+
+    // MARK: Pisanie na panelu
+
+    /// Położenie palca. Jeden pisze, a dwa i więcej to gest.
+    func moved(_ finger: Int, _ point: CGPoint, _ phase: UITouch.Phase, _ time: Double) {
+        guard isPanelOpen, !tellsFingers else { return }
+        switch phase {
+        case .began: writer.began(finger, at: point, time: time)
+        case .moved: writer.moved(finger, to: point)
+        case .ended: writer.ended(finger, time: time)
+        case .cancelled:
+            writer.ended(finger, time: time)
+            writer.cancel()
+        default: return
+        }
+        if writer.hasInk { ink = writer.strokes } else if !ink.isEmpty { ink = [] }
+    }
+
+    private func checkWriting() {
+        let began = writer.began
+        guard isPanelOpen, let strokes = writer.take(time: ProcessInfo.processInfo.systemUptime) else { return }
+        ink = []
+        // Palec trzymany podczas ruchu telefonu też się trochę przesuwa.
+        guard ProcessInfo.processInfo.systemUptime - began < Date().timeIntervalSince(lastTurn) else { return }
+        let preferred = Set(written.keys.compactMap(\.first)), size = LetterRecognizer.size(strokes)
+        // Samo dotknięcie jest kropką tylko wtedy, gdy ma ona czynność.
+        guard max(size.width, size.height) >= LetterRecognizer.smallest || preferred.contains(".") else { return }
+        let result = LetterRecognizer.recognize(strokes, kinds: LetterRecognizer.Kind.allCases, preferred: preferred, own: Handwriting.shared.examples)
+        waitForTouch()
+        guard let character = result.letter else { return speaker.say("Nie rozpoznaję tego znaku", always: true) }
+        let name = LetterRecognizer.spoken(character)
+        guard let target = written[String(character)] else { return speaker.say("\(name.prefix(1).uppercased() + name.dropFirst()), bez czynności", always: true) }
+        guard !KeepAlive.recording, Date().timeIntervalSince(lastDone) > Self.pause else { return }
+        lastDone = Date()
+        sounds.play("etap2")
+        haptics.playReturn()
+        perform?(target)
     }
 
     /// Mówi, ile palców widzi ekran: gdy leżą spokojnie i gdy oderwały się bez gestu.
@@ -317,6 +420,8 @@ final class GestureControl: ObservableObject {
 
     /// System przerwał dotyk, na przykład własnym gestem.
     func interrupted() {
+        writer = PadWriter()
+        ink = []
         guard isPanelOpen, tellsFingers, most > 0 else { return }
         tellFingers(interrupted: true)
         // Zaraz przyjdzie jeszcze zwykłe oderwanie palców.
@@ -363,6 +468,8 @@ final class GestureControl: ObservableObject {
         guard !KeepAlive.recording, Date().timeIntervalSince(lastDone) > Self.pause else { return }
         counting?.cancel()
         isAfterGesture = fingers > 0
+        writer.cancel()
+        ink = []
         if let target = targets[gesture.id] {
             lastDone = Date()
             sounds.play("etap2")
@@ -569,11 +676,11 @@ struct GestureRows: View {
             case .anyTimer: Text("Dotyczą trwającego timera, a gdy żaden nie trwa, tego, na którym ostatnio był fokus. Nigdy nie ruszają stoperów.")
             case .anyStopwatch: Text("Dotyczą stopera, na którym jest fokus, a na zablokowanym ekranie i bez fokusu tego, który biegnie. Wyzeruj za każdym razem zeruje następny stoper. Gest z ustawień jednego stopera działa tylko na niego. Podaj czas mówi tylko o biegnących.")
             case .focused: Text("Najpierw timer, potem każdy biegnący stoper.")
-            case .testPanel: Text("Panel dotykowy na razie tylko mówi, co rozpoznał: stuknięcia, przesunięcia i litery. Zamyka go przycisk Zamknij.")
+            case .testPanel: Text("Panel testowy tylko mówi, co rozpoznał, i zapisuje próby. Czynności wykonuje panel palców. Zamyka go przycisk Zamknij.")
             case .bandCare: Text("Dotyczą wszystkich opasek połączonych przez Bluetooth. Przywołana opaska wibruje 15 sekund, a ta sama czynność drugi raz ją ucisza.")
             case .phone: Text("Dzwoni przez 20 sekund. Ta sama czynność drugi raz kończy dzwonienie.")
             case .music: Text("Steruje aplikacją Muzyka firmy Apple. Innymi odtwarzaczami iOS nie pozwala sterować z naszej aplikacji.")
-            case .panel: Text("Na panelu wykonuje się gesty z jednym palcem lub kilkoma. Bez VoiceOvera zsuwanie i rozsuwanie dwóch palców działa też na zwykłych ekranach.")
+            case .panel: Text("Na panelu wykonuje się gesty z jednym palcem lub kilkoma i pisze znaki. Bez VoiceOvera zsuwanie i rozsuwanie dwóch palców działa też na zwykłych ekranach.")
             default:
                 Text((hasUniversal ? "Uniwersalny to gest z ekranu Gesty, osobny dla timerów i osobny dla stoperów. Działa też tutaj, a własny gest możesz do niego dodać. " : "")
                      + "Na liście są tylko wolne gesty. Gesty z palcami wykonuje się na panelu palców. Otwiera go \(control.panelGesture == "Brak" ? "przycisk Otwórz panel palców na karcie Więcej" : "gest: \(control.panelGesture)").")

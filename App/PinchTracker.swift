@@ -7,6 +7,8 @@ struct PinchTracker {
         let open, close: Double
         /// Najmniejsza zmiana tej odległości, w punktach ekranu.
         let change: Double
+        /// Ile razy środek palców może przesunąć się dalej, niż zmieniła się ich odległość.
+        var drift = 1.6
     }
 
     struct Pinch: Equatable {
@@ -16,13 +18,13 @@ struct PinchTracker {
 
     /// Osobno dla każdej liczby palców, bo przy czterech i pięciu jest mniej miejsca na ruch.
     static let limits: [Int: Limits] = [
-        2: Limits(open: 1.25, close: 0.8, change: 20), 3: Limits(open: 1.25, close: 0.8, change: 20),
-        4: Limits(open: 1.25, close: 0.8, change: 20), 5: Limits(open: 1.25, close: 0.8, change: 20)
+        2: Limits(open: 1.25, close: 0.8, change: 20, drift: 2),
+        // Zsuwane palce wędrują razem w górę lub w dół. Potarcie, które zamyka panel, robi się dwoma, więc tu można pozwolić na więcej.
+        3: Limits(open: 1.2, close: 0.85, change: 18, drift: 3),
+        4: Limits(open: 1.2, close: 0.85, change: 18, drift: 3), 5: Limits(open: 1.2, close: 0.85, change: 18, drift: 3)
     ]
     /// Tyle sekund po dołożeniu palca zaczyna się pomiar, bo palce nie dotykają ekranu równocześnie.
     static let settling = 0.1
-    /// Potarcie i przesunięcie poruszają środkiem palców bardziej, niż zmieniają ich odległość.
-    static let maxDrift = 1.6
 
     private var count = 0
     private var readyAt = 0.0
@@ -32,7 +34,7 @@ struct PinchTracker {
     private var isBlocked = false
 
     /// Palce wyraźnie się zsuwają lub rozsuwają, więc nie jest to potarcie.
-    var isPinching: Bool { !isBlocked && abs(change) >= 12 && abs(change) * Self.maxDrift > drift }
+    var isPinching: Bool { !isBlocked && abs(change) >= 12 && abs(change) * (Self.limits[count]?.drift ?? 1.6) > drift }
 
     /// Położenia wszystkich palców na ekranie po każdej zmianie. Zwraca gest tylko raz, w chwili rozpoznania.
     mutating func update(_ points: [CGPoint], time: Double) -> Pinch? {
@@ -61,7 +63,7 @@ struct PinchTracker {
         }
         drift = max(drift, Self.distance(center, start.center))
         change = spread - start.spread
-        guard abs(change) >= limits.change, abs(change) * Self.maxDrift > drift, start.spread > 0 else { return nil }
+        guard abs(change) >= limits.change, abs(change) * limits.drift > drift, start.spread > 0 else { return nil }
         let ratio = spread / start.spread
         guard ratio >= limits.open || ratio <= limits.close else { return nil }
         isBlocked = true

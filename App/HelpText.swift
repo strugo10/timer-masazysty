@@ -2,7 +2,7 @@ import Foundation
 
 /// Pomoc do ekranów, pisana jak w Markdownie: „# ” to nagłówek, „- ” punkt, „> ” link, a reszta to akapity.
 enum HelpPage: String, CaseIterable, Identifiable {
-    case main, timers, more, timer, stopwatch, clock, band, bandDevice, bandInput, measure, gestures, tests, padTest, gestureTest, diagnostics, appSettings, signing
+    case main, timers, more, timer, stopwatch, clock, band, bandDevice, bandInput, measure, gestures, writing, tests, padTest, gestureTest, diagnostics, appSettings, signing
 
     enum Block: Equatable {
         case heading(String), item(String), paragraph(String), link(String, URL)
@@ -27,7 +27,8 @@ enum HelpPage: String, CaseIterable, Identifiable {
         case .gestures: "Pomoc: gesty"
         case .gestureTest: "Pomoc: ruchy telefonu"
         case .tests: "Pomoc: testy"
-        case .padTest: "Pomoc: panel dotykowy"
+        case .padTest: "Pomoc: panel testowy"
+        case .writing: "Pomoc: znaki na panelu"
         case .diagnostics: "Pomoc: mimowolne gesty"
         }
     }
@@ -109,7 +110,8 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Gadający zegar: zapowiedzi godzin i kwadransów.
             - Opaski: wibracje, przyciski i połączenie każdej opaski.
             - Gesty: ruchy telefonu i gesty palcami przypisane do czynności.
-            - Otwórz panel palców: miejsce na gesty z palcami.
+            - Znaki pisane na panelu: czynności liter, cyfr i znaków.
+            - Otwórz panel palców: miejsce na gesty z palcami i pisanie.
             - Ulubione na ekranie głównym: skład i kolejność.
             # Sprawdzanie
             Wszystkie testy i wysyłanie ich wyników są w jednej pozycji.
@@ -454,8 +456,8 @@ enum HelpPage: String, CaseIterable, Identifiable {
             Działają na stoper, na którym jest fokus, a bez niego na ostatnio używany. Timerów nie ruszają.
             # Timery i stopery razem
             Jedna czynność: podaje czas trwającego timera i każdego biegnącego stopera.
-            # Panel dotykowy
-            To panel testów. Można go otworzyć własnym gestem, do sprawdzania gestów albo do pisania liter. Na razie tylko mówi, co rozpoznał, a czynności wykonuje panel palców. Zamyka go przycisk Zamknij w lewym górnym rogu.
+            # Panel testowy
+            Można go otworzyć własnym gestem, do sprawdzania gestów i pisania. Tylko mówi, co rozpoznał, a czynności wykonuje panel palców. Zamyka go przycisk Zamknij w lewym górnym rogu.
             # Szukanie iPhone'a
             iPhone dzwoni przez 20 sekund z własnego głośnika, także w trybie cichym i z podłączonymi słuchawkami. Muzyka na ten czas cichnie i też może zagrać z głośnika. Dzwonek jest tak głośny, jak ostatnio ustawiono głośnik iPhone'a.
             Dzwonienie kończy każda z tych rzeczy:
@@ -465,9 +467,11 @@ enum HelpPage: String, CaseIterable, Identifiable {
             # Muzyka
             Steruje aplikacją Muzyka firmy Apple. Za pierwszym razem stuknij Pozwól na sterowanie muzyką. Innymi odtwarzaczami, na przykład Spotify, iOS nie pozwala sterować z naszej aplikacji.
             # Panel palców
-            Gesty z jednym palcem lub kilkoma wykonuje się na panelu, bo resztę ekranu obsługuje VoiceOver.
+            Na jednym panelu wykonuje się wszystkie gesty z palcami, zsuwa i rozsuwa palce oraz pisze znaki. Resztę ekranu obsługuje VoiceOver.
             - Otwórz go wybranym gestem albo przyciskiem Otwórz panel palców na karcie Więcej. Panel otworzy się nad każdym ekranem aplikacji. Wyjątkiem są ekrany testów.
-            - Połóż palce i wykonaj gest. Dźwięk mówi, ile palców widzi aplikacja.
+            - Gest: połóż palce i wykonaj ruch. Dźwięk mówi, ile palców widzi aplikacja.
+            - Znak: napisz go jednym palcem i oderwij palec. Po sekundzie aplikacja wykona jego czynność.
+            - Czynności znaków wybierasz w pozycji Znaki pisane na panelu.
             - Panel zostaje otwarty do następnych gestów. Zamyka go potarcie dwoma palcami, przycisk Zamknij, ten sam gest albo minuta bez dotyku.
             # Zsuwanie i rozsuwanie palców
             - Przyłóż palce, chwilę odczekaj i zsuń je razem albo rozsuń. Jeden gest na jedno przyłożenie.
@@ -499,9 +503,25 @@ enum HelpPage: String, CaseIterable, Identifiable {
             # Co jest w raporcie
             Zgłoszenie jest publiczne. Zawiera próby, model iPhone'a i opaski oraz wersję iOS. Nie ma w nim tętna ani klucza opaski.
             """
+        case .writing: """
+            # Do czego służy ten ekran
+            Każda litera, cyfra i znak może mieć swoją czynność, na przykład J może uruchamiać timer Gotowanie jajek. Machnięciem w górę lub w dół wybierasz czynność. Najpierw są Twoje timery i stopery, a potem czynności wspólne.
+            # Jak pisać
+            - Otwórz panel palców gestem, z karty Więcej albo z tego ekranu.
+            - Napisz znak jednym palcem, na dużej części ekranu. Może mieć kilka kresek.
+            - Oderwij palec. Sekunda bez dotyku kończy znak.
+            - Znak z czynnością od razu ją wykonuje. Przy pozostałych aplikacja mówi tylko, co rozpoznała.
+            # Podobne znaki
+            Litera O i zero albo I i jedynka wyglądają tak samo. Wygrywa ten znak, który ma czynność. Dlatego z takiej pary przypisz tylko jeden.
+            # Kropka i przecinek
+            - Kropka to krótkie dotknięcie, a dwukropek to dwa dotknięcia, jedno nad drugim. Na panelu kropka działa dopiero wtedy, gdy ma czynność.
+            - Przecinek to krótka kreska w dół i w lewo. Dłuższa to ukośnik.
+            # Gdy aplikacja myli znaki
+            Zrób próby po kolei: karta Więcej, Testy, Panel testowy. Aplikacja uczy się wtedy Twojego pisma.
+            """
         case .padTest: """
             # Do czego służy ten ekran
-            Sprawdza gesty palcami: obroty telefonu z trzymanymi palcami, zsuwanie i rozsuwanie, gesty TalkBacka z Androida i pisanie liter.
+            Sprawdza to samo, co rozumie panel palców: ruchy telefonu z trzymanymi palcami, zsuwanie i rozsuwanie oraz pisanie. Osobno są gesty TalkBacka z Androida, bo ich przesunięcia mylą się z pisaniem.
             # Jak zacząć
             - Wybierz pozycję z listy i stuknij dwukrotnie. Otworzy się panel na cały ekran, a aplikacja powie, co zrobić.
             - Na samej górze panelu są przyciski Zamknij i Następny. Cała reszta ekranu to panel, na którym dotyk trafia prosto do aplikacji.
@@ -509,7 +529,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Gdy przytrzymasz palce przez pół sekundy, aplikacja powie, ile ich widzi.
             - Możesz powtarzać ten sam gest albo wybrać Następny, żeby przejść całą listę po kolei.
             # Zamykanie panelu
-            Przycisk Zamknij jest w lewym górnym rogu. Poza pisaniem liter panel zamyka też potarcie dwoma palcami.
+            Przycisk Zamknij jest w lewym górnym rogu. Poza samym pisaniem panel zamyka też potarcie dwoma palcami.
             # Obroty, odchylenia i pchnięcia z palcami
             - Połóż tyle palców, ile podaje nazwa. Usłyszysz tyle stuknięć, ile palców widzi aplikacja.
             - Nie odrywając ich, obróć telefon i wróć do pozycji początkowej.
@@ -520,12 +540,13 @@ enum HelpPage: String, CaseIterable, Identifiable {
             - Przesunięcie pod kątem, na przykład w górę, potem w prawo, wykonuje się jednym ruchem, bez odrywania palca.
             - Stuknięcia aplikacja ogłasza po krótkiej chwili, bo czeka, czy nie będzie następnego.
             - Cztery palce mogą uruchomić gest systemu iPhone'a. Usłyszysz wtedy, że system przerwał dotyk.
-            # Pisanie liter
+            # Pisanie
             - Pisz jednym palcem, dużą literę lub małą pisaną. Najlepiej na dużą część ekranu.
-            - Literę można pisać kilkoma kreskami. Sekunda bez dotyku kończy literę.
-            - Dowolna litera: aplikacja mówi, co rozpoznała, na przykład A jak Adam.
-            - Litery po kolei: aplikacja podaje literę do napisania i od razu przechodzi do następnej. Ta próba najbardziej pomaga poprawić rozpoznawanie.
-            - Polskich znaków, na przykład Ą i Ł, jeszcze nie ma.
+            - Znak można pisać kilkoma kreskami. Sekunda bez dotyku kończy znak.
+            - Dowolna litera, cyfra lub znak: aplikacja mówi, co rozpoznała, na przykład A jak Adam.
+            - Po kolei: aplikacja podaje, co napisać, i od razu przechodzi dalej. Wie, co miało powstać, więc zapamiętuje sześć ostatnich prób każdego znaku i uczy się Twojego pisma.
+            - Zapomnij moje pismo: usuwa zapamiętane próby. Są tylko na tym iPhonie, a do raportu trafiają kreski z ostatnich prób.
+            - Polskich liter, na przykład Ą i Ł, jeszcze nie ma.
             """
         case .diagnostics: """
             # Do czego służy ten ekran
@@ -541,7 +562,7 @@ enum HelpPage: String, CaseIterable, Identifiable {
             """
         case .gestureTest: """
             # Do czego służy ten ekran
-            Sprawdza, czy aplikacja dobrze rozpoznaje ruchy telefonu bez palców na ekranie. Ruchy z palcami są w teście Panel dotykowy.
+            Sprawdza, czy aplikacja dobrze rozpoznaje ruchy telefonu bez palców na ekranie. Ruchy z palcami są w pozycji Panel testowy.
             # Jak używać
             - Włącz test i wybierz jeden gest albo Wszystkie gesty.
             - Kalibruj pozycję pionową, trzymając telefon tak, jak zwykle.

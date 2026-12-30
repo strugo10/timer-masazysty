@@ -208,12 +208,13 @@ struct GestureMonitorView: View {
             GestureRows(item: .anyStopwatch, title: "Gesty wspólne dla stoperów")
             GestureRows(item: .focused, title: "Timery i stopery razem")
             GestureRows(item: .panel, title: "Panel palców")
-            GestureRows(item: .testPanel, title: "Panel dotykowy")
+            GestureRows(item: .testPanel, title: "Panel testowy")
             GestureRows(item: .bandCare, title: "Opaski")
             GestureRows(item: .phone, title: "Szukanie iPhone'a")
             GestureRows(item: .music, title: "Muzyka")
             MusicAccessRow()
             Section {
+                NavigationLink("Znaki pisane na panelu", value: Route.writing)
                 Button("Otwórz panel palców") { control.openPanel() }
             }
         }

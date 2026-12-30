@@ -14,7 +14,7 @@ struct ContentView: View {
         // Argumenty uruchomienia pozwalają zrobić zrzuty ekranów w symulatorze.
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.count > 1 else { return }
-        let routes: [String: Route] = ["-gesty": .gestures, "-gestyDol": .gestures, "-diagnostyka": .diagnostics, "-testy": .tests, "-wyniki": .results,
+        let routes: [String: Route] = ["-gesty": .gestures, "-znaki": .writing, "-gestyDol": .gestures, "-diagnostyka": .diagnostics, "-testy": .tests, "-wyniki": .results,
                                        "-testGestow": .gestureTest, "-testPanelu": .padTest, "-opaski": .bands, "-zegar": .clock, "-ustawienia": .timer(1),
                                        "-stoperUstawienia": .stopwatch(0), "-aplikacja": .appSettings, "-ulubione": .favorites]
         let tabs: [String: Navigator.Tab] = ["-timery": .timers, "-stopery": .stopwatches, "-wiecej": .more]
@@ -74,6 +74,7 @@ struct ContentView: View {
         case .favorites: FavoritesView()
         case .clock: ClockView()
         case .gestures: GestureMonitorView()
+        case .writing: WritingView()
         case .appSettings: AppSettingsView()
         case .signing: HelpContent(page: .signing)
         case .bands: BandsView()
