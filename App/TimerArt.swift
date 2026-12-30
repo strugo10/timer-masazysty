@@ -20,8 +20,8 @@ struct TimerFace<Content: View>: View {
             TimerArt(style: style, color: color, progress: progress, tick: tick)
                 .overlay {
                     GeometryReader { area in
-                        // Kwadrat wpisany w planetę.
-                        let side = min(area.size.width, area.size.height) * 0.5
+                        // Kwadrat wpisany w planetę, a na wąskim przycisku trochę większy, żeby napis był czytelny.
+                        let room = min(area.size.width, area.size.height), side = room * (room < 150 ? 0.62 : 0.5)
                         content()
                             .foregroundStyle(Color.text(on: color.onBlack))
                             .frame(width: side, height: side)

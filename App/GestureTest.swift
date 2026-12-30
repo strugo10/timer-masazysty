@@ -226,7 +226,6 @@ final class GestureTest: ObservableObject {
             sounds.play("etap2")
         case .small: message = "Za mały ruch"
         case .noReturn: message = "Brak powrotu"
-        case .backwards: message = "Najpierw do przodu"
         case .turned: message = "Telefon się obrócił"
         }
         append(line)

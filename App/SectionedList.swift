@@ -35,8 +35,13 @@ struct StopwatchPage: View {
             isBusy: { stopwatches[$0].isRunning },
             add: { stopwatches.add(to: $0, used: store.colors + stopwatches.colors) },
             remove: { number in
+                let place = store.favorites.firstIndex(of: .stopwatch(number)), undo = stopwatches.remove(number)
                 store.favorites.removeAll { $0 == .stopwatch(number) }
-                stopwatches.remove(number)
+                return {
+                    let new = undo()
+                    if let place { store.favorites.insert(.stopwatch(new), at: min(place, store.favorites.count)) }
+                    return new
+                }
             })
             .navigationTitle("Stopery")
             .contextHelp(.stopwatch)
@@ -56,6 +61,7 @@ private struct SectionedList: View {
     private enum Naming: Equatable { case new(after: Int?), rename(Int) }
 
     @EnvironmentObject private var commands: Commands
+    @ObservedObject private var trash = Trash.shared
     @Binding var catalog: Catalog
     let nouns: Nouns
     let open: (Route) -> Void
@@ -65,7 +71,8 @@ private struct SectionedList: View {
     /// Trwającego nie da się usunąć.
     let isBusy: (Int) -> Bool
     let add: (Int) -> Int
-    let remove: (Int) -> Void
+    /// Zwraca czynność, która przywraca usuniętą pozycję i podaje jej numer.
+    let remove: (Int) -> () -> Int
 
     @State private var naming: Naming?
     /// Zostaje po zamknięciu okna, gdy zapisuje się nazwę.
@@ -79,7 +86,7 @@ private struct SectionedList: View {
     var body: some View {
         named
             .confirmationDialog("Pod który nagłówek przenieść?", isPresented: shown($moving), titleVisibility: .visible, presenting: moving) { moveChoices($0) }
-            .confirmationDialog("Usunąć na stałe?", isPresented: shown($removing), titleVisibility: .visible, presenting: removing) { removeChoices($0) }
+            .confirmationDialog("Usunąć?", isPresented: shown($removing), titleVisibility: .visible, presenting: removing) { removeChoices($0) }
             .confirmationDialog("Usunąć nagłówek z zawartością?", isPresented: shown($removingSection), titleVisibility: .visible, presenting: removingSection) { sectionChoices($0) }
     }
 
@@ -101,6 +108,7 @@ private struct SectionedList: View {
                 Button("Nowy \(nouns.one): \(section.name)") { addItem(section.id) }
             }
             Button("Nowy nagłówek") { begin(.new(after: nil)) }
+            if let last = trash.last { Button("Przywróć: \(last.title)") { trash.restoreLast() } }
         }
     }
 
@@ -149,9 +157,11 @@ private struct SectionedList: View {
 
     @ViewBuilder private func removeChoices(_ number: Int) -> some View {
         Button("Usuń: \(title(number))", role: .destructive) {
-            let name = title(number)
-            remove(number)
-            commands.say("Usunięto: \(name)", after: 0.6)
+            let name = title(number), place = catalog.place(of: number), undo = remove(number), list = $catalog
+            trash.add(name) {
+                let new = undo()
+                if let place { list.wrappedValue.insert(new, at: place) }
+            }
         }
         Button("Anuluj", role: .cancel) {}
     }
@@ -164,8 +174,13 @@ private struct SectionedList: View {
             }
         }
         Button("Usuń nagłówek i wszystko pod nim", role: .destructive) {
-            for number in catalog.removeWhole(section.id) { remove(number) }
-            commands.say("Usunięto \(section.name) z zawartością", after: 0.6)
+            let index = catalog.sections.firstIndex { $0.id == section.id } ?? 0, list = $catalog
+            let undos = catalog.removeWhole(section.id).map(remove)
+            trash.add("\(section.name) z zawartością") {
+                // Od końca, żeby ulubione wróciły na swoje miejsca.
+                let items = undos.reversed().map { $0() }
+                list.wrappedValue.insert(section, items: items.reversed(), at: index)
+            }
         }
         Button("Anuluj", role: .cancel) {}
     }
@@ -177,38 +192,36 @@ private struct SectionedList: View {
     // MARK: Nagłówek
 
     private func header(_ section: CatalogSection) -> some View {
-        Button { catalog.toggle(section.id) } label: {
-            HStack {
-                Image(systemName: section.isOpen ? "chevron.down" : "chevron.right").font(.title3.bold())
-                Text(section.name).font(.title2.bold()).multilineTextAlignment(.leading)
-                Spacer()
-                Text("\(section.items.count)").font(.title3.bold())
-            }
-            .foregroundStyle(Color.primary)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .contentShape(Rectangle())
+        HStack {
+            Image(systemName: section.isOpen ? "chevron.down" : "chevron.right").font(.title3.bold())
+            Text(section.name).font(.title2.bold()).multilineTextAlignment(.leading)
+            Spacer()
+            Text("\(section.items.count)").font(.title3.bold())
         }
-        .buttonStyle(.plain)
-        .contextMenu { headerActions(section) }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(section.name)
-        .accessibilityValue("\(section.isOpen ? "rozwinięty" : "zwinięty"), \(nouns.many.lowercased()): \(section.items.count)")
-        .accessibilityHint(section.isOpen ? "Stuknij dwukrotnie, aby zwinąć" : "Stuknij dwukrotnie, aby rozwinąć")
-        .accessibilityAddTraits([.isHeader, .isButton])
-        .accessibilityAction { catalog.toggle(section.id) }
-        .accessibilityActions { headerActions(section) }
+        .foregroundStyle(Color.primary)
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .accessibilityHidden(true)
+        .overlay {
+            LiveElement(label: { section.name },
+                        value: { "\(section.isOpen ? "rozwinięty" : "zwinięty"), \(nouns.many.lowercased()): \(section.items.count)" },
+                        hint: section.isOpen ? "Stuknij dwukrotnie, aby zwinąć" : "Stuknij dwukrotnie, aby rozwinąć", isHeader: true,
+                        actions: headerActions(section), activate: { catalog.toggle(section.id) })
+        }
     }
 
-    @ViewBuilder private func headerActions(_ section: CatalogSection) -> some View {
-        Button(nouns.add) { addItem(section.id) }
-        Button("Zmień nazwę nagłówka") {
-            name = section.name
-            begin(.rename(section.id))
-        }
-        Button("Dodaj nagłówek poniżej") { begin(.new(after: section.id)) }
-        if catalog.canMove(section: section.id, by: -1) { Button("Przesuń nagłówek wyżej") { catalog.move(section: section.id, by: -1) } }
-        if catalog.canMove(section: section.id, by: 1) { Button("Przesuń nagłówek niżej") { catalog.move(section: section.id, by: 1) } }
-        Button("Usuń nagłówek", role: .destructive) { removeSection(section) }
+    private func headerActions(_ section: CatalogSection) -> [TileAction] {
+        var list = [
+            TileAction(nouns.add) { addItem(section.id) },
+            TileAction("Zmień nazwę nagłówka") {
+                name = section.name
+                begin(.rename(section.id))
+            },
+            TileAction("Dodaj nagłówek poniżej") { begin(.new(after: section.id)) }
+        ]
+        if catalog.canMove(section: section.id, by: -1) { list.append(TileAction("Przesuń nagłówek wyżej") { catalog.move(section: section.id, by: -1) }) }
+        if catalog.canMove(section: section.id, by: 1) { list.append(TileAction("Przesuń nagłówek niżej") { catalog.move(section: section.id, by: 1) }) }
+        list.append(TileAction("Usuń nagłówek") { removeSection(section) })
+        return list
     }
 
     private func removeSection(_ section: CatalogSection) {

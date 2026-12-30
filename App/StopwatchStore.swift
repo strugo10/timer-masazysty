@@ -51,7 +51,19 @@ final class StopwatchStore: ObservableObject {
         return index
     }
 
-    func remove(_ index: Int) {
+    /// Zwraca czynność, która przywraca stoper razem z gestami i podaje jego numer.
+    func remove(_ index: Int) -> () -> Int {
+        let old = self[index], gestures = GestureControl.shared.gestures(of: .stopwatch(index))
+        defer { erase(index) }
+        return { [self] in
+            let number = watches[index] == nil ? index : Catalog.free(Array(watches.keys))
+            change(number) { $0 = old }
+            GestureControl.shared.restore(gestures, to: .stopwatch(number))
+            return number
+        }
+    }
+
+    private func erase(_ index: Int) {
         catalog.remove(index)
         change(index) { $0 = Stopwatch() }
         watches[index] = nil
@@ -93,11 +105,12 @@ final class StopwatchStore: ObservableObject {
         say("Międzyczas \(self[index].laps.count), \(Stopwatch.spoken(length)), \(title(index))")
     }
 
-    func reset(_ index: Int) {
+    /// `next`: stoper, który wyzeruje następne użycie wspólnego gestu.
+    func reset(_ index: Int, next: Int? = nil) {
         guard !self[index].isEmpty else { return say("Już wyzerowany, \(title(index))") }
         let now = Date()
         change(index) { $0.reset(at: now) }
-        say("Wyzerowano, \(title(index))")
+        say("Wyzerowano, \(title(index))" + (next.map { ". Następny: \(title($0))" } ?? ""))
     }
 
     func undoReset(_ index: Int) {
@@ -114,6 +127,8 @@ final class StopwatchStore: ObservableObject {
     }
 
     var running: [Int] { items.filter { self[$0].isRunning } }
+    /// Zatrzymane, ale jeszcze niewyzerowane.
+    var stopped: [Int] { items.filter { !self[$0].isRunning && !self[$0].isEmpty } }
     /// Stoper, którego dotyczy czynność bez wskazania: ostatnio używany, jeśli biegnie, albo pierwszy z biegnących.
     var active: Int? { running.contains(selected) ? selected : running.first }
 

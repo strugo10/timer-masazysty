@@ -11,7 +11,6 @@ enum GestureLog {
         case .recognized(let gesture): result = gesture == expected ? "OK" : gesture.id
         case .small: result = "MALY"
         case .noReturn: result = "BRAK_POWROTU"
-        case .backwards: result = "NAJPIERW_W_TYL"
         case .turned: result = "OBROT"
         }
         return ([
@@ -31,7 +30,7 @@ enum GestureLog {
     static let legend = "nr, t=w tle;gest, WSZ=wszystkie;wynik;pomiary;p=palce min-max;t=ms tam-powrot;przebieg. "
         + "Obrot: y=kat glowny, x, z, przebieg co 50 ms w dziesiatkach stopni. "
         + "Odchylenie: k=kat, kierunek, s=skret, przebieg jak wyzej. "
-        + "Dzgniecie: v, w=predkosc tam i z powrotem w cm/s, d=droga w mm, przebieg co 20 ms po 5 cm/s."
+        + "Pchniecie (D=do tylu, F=do przodu): v, w=predkosc tam i z powrotem w cm/s, d=droga w mm, przebieg co 20 ms po 5 cm/s."
 
     /// Zwykle jedno zgłoszenie z całym logiem. Dopiero gdy spakowany log nie mieści się w adresie,
     /// dzieli go na możliwie mało równych części.

@@ -318,7 +318,7 @@ final class BandInputTest: ObservableObject {
             isCalling = false
             add(event.name)
         // To skutki naszych poleceń albo innych zdarzeń, a nie osobne dotknięcia.
-        case .findPhoneEnded: break
+        case .findPhoneEnded, .battery: break
         default: add(event.name)
         }
         if step == .free, let done = link.control.handle(event) { log("Wykonano: \(done)") }

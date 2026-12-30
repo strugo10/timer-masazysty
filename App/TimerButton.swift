@@ -5,7 +5,7 @@ enum TileSize {
     /// Wiersz na liście, pasek ulubionych i powiększenie tego, co trwa.
     case row, favorite, large
 
-    var digits: CGFloat { self == .large ? 84 : self == .favorite ? 48 : 34 }
+    var digits: CGFloat { self == .large ? 84 : 34 }
 }
 
 /// Obsługa przycisków timera i stopera: co mówi VoiceOver i jakie są czynności. Osobno od rysunku,
@@ -73,9 +73,10 @@ struct TileLogic {
 
     private func favorite(_ item: Favorite) -> TileAction {
         let store = store, commands = commands, isIn = store.favorites.contains(item)
+        let title = if case .stopwatch(let index) = item { stopwatches.title(index) } else if case .timer(let index) = item { store.title(index) } else { "" }
         return TileAction(isIn ? "Usuń z ulubionych" : "Dodaj do ulubionych") {
-            store.toggleFavorite(item)
-            commands.say(isIn ? "Usunięto z ulubionych" : "Dodano do ulubionych", after: 0.5)
+            store.toggleFavorite(item, title: title)
+            if !isIn { commands.say("Dodano do ulubionych", after: 0.5) }
         }
     }
 
@@ -139,7 +140,7 @@ struct TimerPicture: View {
     private func face(_ left: Int?) -> some View {
         VStack(spacing: size == .large ? 8 : 2) {
             if let name = preset.name {
-                Text(name).font(size == .large ? .title2.bold() : .headline).lineLimit(size == .large ? 2 : 1).minimumScaleFactor(0.6)
+                Text(name).font(size == .large ? .title2.bold() : .headline).lineLimit(size == .row ? 1 : 2).multilineTextAlignment(.center).minimumScaleFactor(0.6)
             }
             HStack {
                 Text(left.map(countdown) ?? preset.text)
@@ -151,7 +152,7 @@ struct TimerPicture: View {
                 if size == .row, let running { Image(systemName: running.isPaused ? "pause.fill" : "hourglass").font(.title2.bold()) }
             }
             if size != .row, let running {
-                Image(systemName: running.isPaused ? "pause.fill" : "hourglass").font(size == .large ? .largeTitle.bold() : .title2.bold())
+                Image(systemName: running.isPaused ? "pause.fill" : "hourglass").font(size == .large ? .largeTitle.bold() : .headline)
             }
         }
     }
@@ -170,10 +171,17 @@ struct StopwatchPicture: View {
             let time = watch.time(at: max(context.date, .now))
             TimerTile(color: store.color(index), progress: nil, isActive: watch.isRunning) {
                 VStack(spacing: size == .row ? 0 : 4) {
-                    Label(store.title(index), systemImage: "stopwatch").font(size == .row ? .headline : .title3.bold()).lineLimit(1).minimumScaleFactor(0.6)
+                    if size == .favorite {
+                        Image(systemName: "stopwatch").font(.headline)
+                        Text(store.title(index)).font(.headline).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.6)
+                    } else {
+                        Label(store.title(index), systemImage: "stopwatch").font(size == .row ? .headline : .title3.bold()).lineLimit(1).minimumScaleFactor(0.6)
+                    }
                     Text(Stopwatch.text(time)).font(.system(size: size.digits, weight: .bold, design: .rounded)).monospacedDigit()
                         .minimumScaleFactor(0.4).lineLimit(1)
-                    if size != .row {
+                    if size == .favorite {
+                        if !watch.isEmpty { Text(watch.isRunning ? "Biegnie" : "Zatrzymany").font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.6) }
+                    } else if size == .large {
                         HStack {
                             Text(watch.isRunning ? "Biegnie" : watch.isEmpty ? "Start" : "Zatrzymany")
                             if !watch.laps.isEmpty { Text("Międzyczasy: \(watch.laps.count)") }

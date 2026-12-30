@@ -290,12 +290,11 @@ final class PadTest: ObservableObject {
                 let detail = (attempt.metrics + ["p\(attempt.minFingers)-\(attempt.maxFingers)", "t\(attempt.outMs)-\(attempt.backMs)"]).joined(separator: ",")
                 switch attempt.outcome {
                 case .recognized(let gesture): finish(gesture.id, Self.name(gesture), detail: detail)
-                case .small, .noReturn, .backwards, .turned:
+                case .small, .noReturn, .turned:
                     guard task.isPhoneMove else { continue }
                     let failure: (code: String, message: String) = switch attempt.outcome {
                     case .small: ("MALY", "Za mały ruch")
                     case .noReturn: ("BRAK_POWROTU", "Brak powrotu")
-                    case .backwards: ("NAJPIERW_W_TYL", "Najpierw do przodu")
                     default: ("OBROT", "Telefon się obrócił")
                     }
                     append(expected: task.id, result: failure.code, detail: detail)

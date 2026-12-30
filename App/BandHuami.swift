@@ -9,6 +9,11 @@ enum BandHuami {
     static let events = "00000010-0000-3512-2118-0009AF100700"
     static let steps = "00000007-0000-3512-2118-0009AF100700"
     static let settings = "00000003-0000-3512-2118-0009AF100700"
+    /// Poziom baterii, a w opaskach innych firm jego standardowa cecha.
+    static let battery = "00000006-0000-3512-2118-0009AF100700", commonBattery = "2A19"
+    /// Służy też do wgrywania oprogramowania, dlatego aplikacja wysyła tu wyłącznie polecenie restartu.
+    static let firmware = "00001531-0000-3512-2118-0009AF100700"
+    static let restart: [UInt8] = [5]
     static let login = "00000009-0000-3512-2118-0009AF100700"
 
     /// Jak wywołać wibrację. Opaski tej rodziny różnią się tym, co przyjmują.
@@ -98,6 +103,12 @@ enum BandHuami {
 
     /// Licznik kroków z dwóch bajtów po znaczniku.
     static func live(_ data: [UInt8]) -> BandLive? { data.count >= 3 ? BandLive(steps: Int(data[1]) | Int(data[2]) << 8) : nil }
+
+    /// Znacznik, procenty i stan: zero to zwykłe działanie, inna wartość ładowanie.
+    static func battery(_ data: [UInt8]) -> BandBattery? {
+        guard data.count >= 2 else { return nil }
+        return BandBattery(level: Int(data[1]), isCharging: data.count > 2 ? data[2] != 0 : nil)
+    }
 
     // MARK: Logowanie, tylko gdy opaska ma zapisany klucz
 

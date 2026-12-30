@@ -18,7 +18,7 @@ final class BandControl: ObservableObject {
         }
     }
 
-    private static let key = "bandButtons", scopeKey = "waveScope", stepsKey = "waveSteps"
+    private static let key = "bandButtons", scopeKey = "waveScope", stepsKey = "waveSteps", walkKey = "waveWalk", restKey = "waveRest"
     private static let pause = 1.0
     /// Tyle sekund opaska bzyczy, czekając na odpowiedź.
     private static let askTime = 12.0
@@ -31,7 +31,7 @@ final class BandControl: ObservableObject {
         GestureTarget(item: .anyStopwatch, action: .toggle), GestureTarget(item: .anyStopwatch, action: .lap),
         GestureTarget(item: .anyStopwatch, action: .tell), GestureTarget(item: .anyStopwatch, action: .reset),
         GestureTarget(item: .focused, action: .tell),
-        GestureTarget(item: .clock, action: .tell), GestureTarget(item: .dictation, action: .dictate),
+        GestureTarget(item: .clock, action: .tell), GestureTarget(item: .bandCare, action: .tell), GestureTarget(item: .dictation, action: .dictate),
         GestureTarget(item: .phone, action: .ring), GestureTarget(item: .music, action: .toggle),
         GestureTarget(item: .music, action: .next), GestureTarget(item: .music, action: .previous)
     ]
@@ -56,7 +56,21 @@ final class BandControl: ObservableObject {
     @Published var waveSteps: Int {
         didSet {
             UserDefaults.standard.set(waveSteps, forKey: "\(Self.stepsKey)-\(id)")
-            waves = WaveTracker(needed: waveSteps)
+            renewWaves()
+        }
+    }
+    /// Co robić, gdy ręka macha podczas marszu.
+    @Published var waveWalk: WaveTracker.Walk {
+        didSet {
+            UserDefaults.standard.set(waveWalk.rawValue, forKey: "\(Self.walkKey)-\(id)")
+            renewWaves()
+        }
+    }
+    /// Ile sekund przerwy w marszu, zanim machanie zadziała ponownie.
+    @Published var waveRest: Int {
+        didSet {
+            UserDefaults.standard.set(waveRest, forKey: "\(Self.restKey)-\(id)")
+            renewWaves()
         }
     }
     /// Czy trwa timer lub stoper; ustawia Commands.
@@ -90,10 +104,33 @@ final class BandControl: ObservableObject {
         waveScope = (saved(Self.scopeKey) as? String).flatMap { WaveScope(rawValue: $0) } ?? .timing
         let steps = saved(Self.stepsKey) as? Int ?? 10
         waveSteps = steps
-        waves = WaveTracker(needed: steps)
+        let walk = (saved(Self.walkKey) as? String).flatMap { WaveTracker.Walk(rawValue: $0) } ?? .once, rest = saved(Self.restKey) as? Int ?? 30
+        waveWalk = walk
+        waveRest = rest
+        waves = WaveTracker(needed: steps, walk: walk, rest: Double(rest))
     }
 
-    static func remove(_ id: String) { for key in [key, scopeKey, stepsKey] { UserDefaults.standard.removeObject(forKey: "\(key)-\(id)") } }
+    private func renewWaves() {
+        waiting?.cancel()
+        waves = WaveTracker(needed: waveSteps, walk: waveWalk, rest: Double(waveRest))
+    }
+
+    /// Po krótkim machaniu opaska już nic nie przysyła, więc koniec ruchu sprawdza zegar.
+    private var waiting: Task<Void, Never>?
+
+    private func awaitStop() {
+        guard waves.isPending else { return }
+        waiting?.cancel()
+        waiting = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled, let self, self.waves.isPending else { return }
+                if self.waves.tick(time: ProcessInfo.processInfo.systemUptime) { _ = self.perform(.wave) }
+            }
+        }
+    }
+
+    static func remove(_ id: String) { for key in [key, scopeKey, stepsKey, walkKey, restKey] { UserDefaults.standard.removeObject(forKey: "\(key)-\(id)") } }
 
     private func save() {
         if let data = try? JSONEncoder().encode(targets) { UserDefaults.standard.set(data, forKey: "\(Self.key)-\(id)") }
@@ -112,7 +149,10 @@ final class BandControl: ObservableObject {
     @discardableResult
     func handle(_ event: BandEvent) -> String? {
         if case .live(let live) = event {
-            guard let steps = live.steps, waves.add(steps: steps, time: ProcessInfo.processInfo.systemUptime) else { return nil }
+            guard let steps = live.steps, waves.add(steps: steps, time: ProcessInfo.processInfo.systemUptime) else {
+                awaitStop()
+                return nil
+            }
             return perform(.wave)
         }
         guard var button = BandButton(event) else { return nil }
@@ -139,7 +179,8 @@ final class BandControl: ObservableObject {
     private func perform(_ target: GestureTarget) -> String? {
         guard !KeepAlive.recording, Date().timeIntervalSince(lastDone) > Self.pause else { return nil }
         lastDone = Date()
-        sounds.play("etap2")
+        // Inny niż dźwięk gestu telefonu, żeby było wiadomo, skąd przyszło polecenie.
+        sounds.play("opaska")
         // Pytanie wraca na tę samą opaskę.
         if target == Self.ask { askOnBand() } else if target == GestureTarget(item: .music, action: .ask) { askOnBand(aboutMusic: true) } else {
             GestureControl.shared.perform?(target)
@@ -180,7 +221,7 @@ final class BandControl: ObservableObject {
     /// Po połączeniu opaska nie pamięta poprzedniej prośby.
     func linkReady() {
         isCounting = false
-        waves = WaveTracker(needed: waveSteps)
+        renewWaves()
         refresh()
     }
 
@@ -208,11 +249,15 @@ struct BandButtonRows: View {
             if control.targets[BandButton.wave.rawValue] != nil {
                 ChoiceRow(title: "Kiedy działa machanie", options: BandControl.WaveScope.allCases, selection: $control.waveScope) { $0.name }
                 ChoiceRow(title: "Ile machnięć", options: WaveTracker.stepOptions, selection: $control.waveSteps) { "około \($0)" }
+                ChoiceRow(title: "Machanie podczas marszu", options: WaveTracker.Walk.allCases, selection: $control.waveWalk) { $0.name }
+                if control.waveWalk != .every {
+                    ChoiceRow(title: "Przerwa, po której zadziała znowu", options: WaveTracker.restOptions, selection: $control.waveRest) { spokenTime($0) }
+                }
             }
         } header: {
             Text("Ruch i noszenie")
         } footer: {
-            Text("Opaska liczy machnięcia jak kroki, więc początek marszu też działa jak machanie. Pierwszy odczyt przychodzi po 2-3 sekundach i zwykle od razu pokazuje około 6, więc wartości od 2 do 5 działają podobnie do siebie.")
+            Text("Opaska liczy machnięcia jak kroki. Gdy idziesz, aplikacja uznaje to za jeden ciągły ruch i nie powtarza czynności, dopóki nie zrobisz przerwy. Pierwszy odczyt przychodzi po 2-3 sekundach i zwykle od razu pokazuje około 6, więc wartości od 2 do 5 działają podobnie do siebie.")
         }
         Section {
             rows(BandButton.answers)

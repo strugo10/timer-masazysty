@@ -6,6 +6,8 @@ enum VoiceCommand: Equatable {
     case alarm(hour: Int, minute: Int)
     case extend(seconds: Int)
     case stop, pause, resume, left, clock
+    /// Stan baterii i przywołanie opaski.
+    case battery, findBand
     /// Zapisany timer lub stoper, miejsce na liście nazw podanej do rozpoznania.
     case saved(Int)
     /// Polecenie uruchomienia czegoś, czego nie ma na liście.
@@ -20,6 +22,8 @@ enum VoiceCommand: Equatable {
         // Nazwa idzie pierwsza, bo może zawierać liczbę albo słowo innego polecenia, np. „jajka 5 minut”.
         if let found = saved(isStart ? Array(words.dropFirst()) : words, names, isExact: !isStart) { return .saved(found) }
         func has(_ starts: String...) -> Bool { words.contains { word in starts.contains { word.hasPrefix($0) } } }
+        if has("bateri") { return .battery }
+        if has("znajdź", "szukaj", "poszukaj", "przywołaj"), has("opas") { return .findBand }
         if has("dodaj", "przedłuż", "wydłuż") { return duration(words).map { .extend(seconds: $0) } }
         if has("wstrzym", "pauz") { return .pause }
         if has("wznów", "kontynu") { return .resume }

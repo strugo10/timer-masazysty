@@ -41,7 +41,21 @@ final class TimerStore: ObservableObject {
         return index
     }
 
-    func remove(_ index: Int) {
+    /// Zwraca czynność, która przywraca timer razem z ulubionym i gestami i podaje jego numer. Miejsce na liście przywraca już sama lista.
+    func remove(_ index: Int) -> () -> Int {
+        let old = self[index], gestures = GestureControl.shared.gestures(of: .timer(index)), place = favorites.firstIndex(of: .timer(index))
+        defer { erase(index) }
+        return { [self] in
+            // Numer mógł już dostać nowy timer.
+            let number = timers[index] == nil ? index : Catalog.free(Array(timers.keys) + [TimerPreset.dictated])
+            timers[number] = old
+            if let place { favorites.insert(.timer(number), at: min(place, favorites.count)) }
+            GestureControl.shared.restore(gestures, to: .timer(number))
+            return number
+        }
+    }
+
+    private func erase(_ index: Int) {
         catalog.remove(index)
         timers[index] = nil
         favorites.removeAll { $0 == .timer(index) }
@@ -51,7 +65,14 @@ final class TimerStore: ObservableObject {
 
     // MARK: Ulubione
 
-    func toggleFavorite(_ favorite: Favorite) { if favorites.contains(favorite) { favorites.removeAll { $0 == favorite } } else { favorites.append(favorite) } }
+    /// `title` mówi, co przywróci potrząśnięcie.
+    func toggleFavorite(_ favorite: Favorite, title: String) {
+        guard let place = favorites.firstIndex(of: favorite) else { return favorites.append(favorite) }
+        favorites.remove(at: place)
+        Trash.shared.add("\(title), z ulubionych") { [self] in
+            if !favorites.contains(favorite) { favorites.insert(favorite, at: min(place, favorites.count)) }
+        }
+    }
 
     func canMove(_ favorite: Favorite, by step: Int) -> Bool { favorites.firstIndex(of: favorite).map { favorites.indices.contains($0 + step) } ?? false }
 
