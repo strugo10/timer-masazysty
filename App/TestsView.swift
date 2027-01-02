@@ -87,7 +87,7 @@ struct TestsView: View {
                 link("Wyniki i wysyłanie", "Zebrane próby ze wszystkich testów", .results)
             }
             Section("Gesty bez dotykania ekranu") {
-                link("Mimowolne gesty", monitor.isOn ? "Trwa. \(monitor.stats.summary)" : "Które ruchy zdarzają się same w ciągu dnia. Teraz wyłączone", .diagnostics)
+                link("Mimowolne gesty", monitor.isOn ? "Włączone. \(monitor.stats.summary)" : "Które ruchy zdarzają się same w kieszeni. Teraz wyłączone", .diagnostics)
                 link("Ruchy telefonu", "Obroty, odchylenia i pchnięcia", .gestureTest)
             }
             Section {

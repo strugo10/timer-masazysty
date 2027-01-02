@@ -155,6 +155,11 @@ final class BandControl: ObservableObject {
             }
             return perform(.wave)
         }
+        // Drugie naciśnięcie na opasce przychodzi raz jako szukanie, a raz jako jego koniec.
+        if event == .findPhone || event == .findPhoneEnded, PhoneFinder.shared.pressedAgain() {
+            lastDone = Date()
+            return "Koniec dzwonienia"
+        }
         guard var button = BandButton(event) else { return nil }
         if button == .putOn || button == .takenOff {
             // Opaska potrafi powtórzyć ten sam stan.
@@ -177,6 +182,11 @@ final class BandControl: ObservableObject {
     }
 
     private func perform(_ target: GestureTarget) -> String? {
+        // Dzwonek blokuje inne czynności, ale wyłączyć musi się dać zawsze.
+        if target.item == .phone, PhoneFinder.shared.pressedAgain() {
+            lastDone = Date()
+            return target.fullName
+        }
         guard !KeepAlive.recording, Date().timeIntervalSince(lastDone) > Self.pause else { return nil }
         lastDone = Date()
         // Inny niż dźwięk gestu telefonu, żeby było wiadomo, skąd przyszło polecenie.

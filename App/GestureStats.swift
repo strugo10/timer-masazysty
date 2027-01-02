@@ -1,6 +1,55 @@
 import Foundation
 
-/// Wyniki diagnostyki: które gesty wywołały się same podczas zwykłego używania telefonu.
+/// Rozpoznaje, że telefon jest w kieszeni. Zaczyna się od kilku sekund portem ładowania do góry,
+/// a kończy, gdy telefon znów jest trzymany portem w dół.
+struct PocketWatch {
+    enum Change { case entered, left }
+
+    static let enterTime = 3.0, leaveTime = 1.5
+    /// Najwięcej stopni od pozycji odwróconej na początku i od zwykłej na końcu.
+    static let enterWithin = 30.0, leaveWithin = 45.0
+    /// Ruchy przy wkładaniu i wyjmowaniu są celowe, więc tyle sekund z obu stron się nie liczy.
+    static let margin = 5.0
+    /// Po takim czasie w zupełnym bezruchu telefon leży na stole, a nie w kieszeni.
+    static let restTime = 60.0
+
+    private(set) var isInside = false
+    /// Sekundy od włożenia.
+    private(set) var time = 0.0
+    /// Ostatni pobyt skończył się odłożeniem, a nie wyjęciem.
+    private(set) var endedByRest = false
+    private var held = 0.0, rest = 0.0
+
+    var counts: Bool { isInside && time >= Self.margin }
+
+    mutating func add(_ sample: MotionSample) -> Change? {
+        let angle = sample.gravity.angle(to: TiltTracker.vertical)
+        let isTarget = isInside ? angle < Self.leaveWithin : angle > 180 - Self.enterWithin
+        held = isTarget ? held + sample.dt : 0
+        guard isInside else {
+            guard held >= Self.enterTime else { return nil }
+            isInside = true
+            time = 0
+            held = 0
+            rest = 0
+            return .entered
+        }
+        time += sample.dt
+        rest = sample.rate.length < 1.5 && sample.acceleration.length < 0.02 ? rest + sample.dt : 0
+        guard held >= Self.leaveTime || rest >= Self.restTime else { return nil }
+        leave(byRest: rest >= Self.restTime)
+        return .left
+    }
+
+    /// Także z zewnątrz, na przykład po odblokowaniu telefonu.
+    mutating func leave(byRest: Bool = false) {
+        isInside = false
+        endedByRest = byRest
+        held = 0
+    }
+}
+
+/// Wyniki diagnostyki: które gesty wywołały się same, gdy telefon był w kieszeni.
 struct GestureStats: Codable {
     struct Count: Codable {
         var total = 0
@@ -21,6 +70,8 @@ struct GestureStats: Codable {
     /// Czas, w którym czujniki naprawdę działały.
     var seconds = 0.0
     var lockedSeconds = 0.0
+    /// Ile razy telefon trafił do kieszeni.
+    var stays = 0
     private(set) var counts: [String: Count] = [:]
     /// Pomiary bez godzin, przydatne do poprawiania progów.
     private(set) var lines: [String] = []
@@ -65,11 +116,11 @@ struct GestureStats: Codable {
     }
 
     var summary: String {
-        "Zbadany czas: \(Self.time(seconds)), w tym z zablokowanym ekranem \(Self.time(lockedSeconds)). Mimowolne gesty: \(total)."
+        "Zbadany czas w kieszeni: \(Self.time(seconds)), w tym z zablokowanym ekranem \(Self.time(lockedSeconds)). Włożenia do kieszeni: \(stays). Mimowolne gesty: \(total)."
     }
 
     func report(disabled: Set<String>) -> String {
-        var rows = ["Raport mimowolnych gestów", summary, ""]
+        var rows = ["Raport mimowolnych gestów w kieszeni", summary, ""]
         for (index, entry) in ranking.enumerated() {
             let state = disabled.contains(entry.id) ? " (wyłączony)" : ""
             rows.append("\(index + 1). \(entry.gesture.reportName): \(Self.describe(entry))\(state)")

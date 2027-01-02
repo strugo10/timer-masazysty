@@ -47,6 +47,14 @@ struct ContentView: View {
         .accessibilityAction(.magicTap) { magicTap() }
         .asksToRestore()
         .task { if ProcessInfo.processInfo.arguments.contains("-panel") { GestureControl.shared.openPanel() } }
+        #if DEBUG
+        .task {
+            guard ProcessInfo.processInfo.arguments.contains("-dzwonek") else { return }
+            // Otwarcie aplikacji wyłącza dzwonek, więc musi się najpierw skończyć.
+            try? await Task.sleep(for: .seconds(6))
+            PhoneFinder.shared.toggle()
+        }
+        #endif
         .confirmationDialog("Zakończyć timer przed czasem?", isPresented: $commands.confirmsStop, titleVisibility: .visible) {
             Button("Zakończ", role: .destructive) { session.stop() }
             Button("Wróć", role: .cancel) {}

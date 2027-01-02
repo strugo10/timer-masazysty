@@ -95,7 +95,10 @@ jobs:
           sprawdz -testPanelu -panelTestu
           grep -aq "DOBRZE panel" vo.txt || BLAD=1
           xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
-          for EKRAN in start timery stopery wiecej ulubione gesty znaki testy wyniki testPanelu diagnostyka testGestow pomiar przyciski ustawienia zegar opaski opaska; do
+          sprawdz -sprawdzDzwonek
+          test "$(grep -ac "DOBRZE dzwonek" vo.txt)" = 3 || BLAD=1
+          xcrun simctl terminate "$ID" pl.strugo10.timermasazysty
+          for EKRAN in dzwonek start timery stopery wiecej ulubione gesty znaki testy wyniki testPanelu diagnostyka testGestow pomiar przyciski ustawienia zegar opaski opaska; do
             xcrun simctl launch "$ID" pl.strugo10.timermasazysty "-$EKRAN"
             sleep 15
             xcrun simctl io "$ID" screenshot "ekran-$EKRAN.png"

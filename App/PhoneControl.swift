@@ -15,6 +15,8 @@ final class PhoneFinder {
     nonisolated static let stopAction = "finder-stop"
     /// Przełączenie na głośnik samo zmienia głośność, więc przyciski liczą się dopiero po tylu sekundach.
     private static let volumeDelay = 1.0
+    /// Opaska potrafi powtórzyć naciśnięcie, więc następne kończy dzwonienie dopiero po tylu sekundach.
+    private static let repeatDelay = 1.5
 
     private var player: AVAudioPlayer?
     private var ending: Task<Void, Never>?
@@ -22,6 +24,11 @@ final class PhoneFinder {
     private var usesSpeaker = false
     /// Przyciski głośności kończą dzwonienie.
     private var volume: NSKeyValueObservation?
+    private var started = Date.distantPast
+    /// Przycisk na cały ekran, gdy aplikacja jest otwarta.
+    private let window = PanelWindow()
+
+    var isRinging: Bool { ending != nil }
 
     private init() {
         // Kto otworzył aplikację, ten już znalazł telefon.
@@ -30,14 +37,23 @@ final class PhoneFinder {
         }
     }
 
-    func toggle() { if ending == nil { ring() } else { stop() } }
+    func toggle() { if isRinging { stop() } else { ring() } }
+
+    /// Następne naciśnięcie na opasce albo ten sam gest. Prawda, gdy iPhone dzwonił, więc nie ma już czego robić.
+    func pressedAgain() -> Bool {
+        guard isRinging else { return false }
+        if Date().timeIntervalSince(started) > Self.repeatDelay { stop() }
+        return true
+    }
 
     private func ring() {
         guard !KeepAlive.recording, let url = Bundle.main.url(forResource: "dzwonek", withExtension: "wav") else { return }
+        started = Date()
         KeepAlive.add(.finder)
         useSpeaker()
         player = try? AVAudioPlayer(contentsOf: url)
-        player?.numberOfLoops = -1
+        // Liczba powtórzeń jest skończona, więc dzwonek zamilknie sam nawet wtedy, gdy aplikacja się zawiesi.
+        if let player { player.numberOfLoops = max(0, Int((Self.length / max(player.duration, 0.1)).rounded(.up)) - 1) }
         let isPlaying = player?.play() ?? false
         AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
         // W tle iOS czasem nie pozwala zacząć dźwięku, więc wtedy dzwoni samo powiadomienie.
@@ -45,10 +61,16 @@ final class PhoneFinder {
         ending = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Self.volumeDelay))
             guard !Task.isCancelled else { return }
-            self?.watchVolume()
-            try? await Task.sleep(for: .seconds(Self.length - Self.volumeDelay))
+            let before = AVAudioSession.sharedInstance().outputVolume
+            self?.watchVolume(from: before)
+            // Powiadomienie o zmianie głośności czasem nie przychodzi, więc głośność jest też sprawdzana.
+            while let self, !Task.isCancelled, Date().timeIntervalSince(self.started) < Self.length,
+                  AVAudioSession.sharedInstance().outputVolume == before {
+                try? await Task.sleep(for: .milliseconds(200))
+            }
             if !Task.isCancelled { self?.stop() }
         }
+        _ = window.show(FinderView { PhoneFinder.shared.stop() })
     }
 
     /// Głośnik mimo słuchawek iOS daje tylko aplikacji, która może też nagrywać. Mikrofon zostaje wyłączony.
@@ -67,9 +89,9 @@ final class PhoneFinder {
         }
     }
 
-    private func watchVolume() {
-        volume = AVAudioSession.sharedInstance().observe(\.outputVolume, options: [.old, .new]) { @Sendable _, change in
-            guard change.oldValue != change.newValue else { return }
+    private func watchVolume(from before: Float) {
+        volume = AVAudioSession.sharedInstance().observe(\.outputVolume, options: [.new]) { @Sendable _, change in
+            guard let now = change.newValue, now != before else { return }
             Task { @MainActor in PhoneFinder.shared.stop() }
         }
     }
@@ -82,6 +104,7 @@ final class PhoneFinder {
         ending = nil
         player?.stop()
         player = nil
+        window.hide()
         KeepAlive.remove(.finder)
         if usesSpeaker {
             usesSpeaker = false
@@ -105,6 +128,33 @@ final class PhoneFinder {
         content.categoryIdentifier = Self.notification
         if withSound { content.sound = UNNotificationSound(named: UNNotificationSoundName("dzwonek.wav")) }
         center.add(UNNotificationRequest(identifier: Self.notification, content: content, trigger: nil))
+    }
+}
+
+/// Cały ekran jest przyciskiem, żeby dzwonek dało się wyłączyć bez szukania.
+struct FinderView: View {
+    let stop: () -> Void
+    @AccessibilityFocusState private var isFocused: Bool
+
+    var body: some View {
+        Button(action: stop) {
+            VStack(spacing: 24) {
+                Image(systemName: "bell.slash.fill").font(.system(size: 90)).accessibilityHidden(true)
+                Text("Wyłącz dźwięk").font(.largeTitle.bold())
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(Color(.systemBackground))
+        .accessibilityLabel("Wyłącz dźwięk")
+        .accessibilityFocused($isFocused)
+        .accessibilityAction(.magicTap) { stop() }
+        .accessibilityAction(.escape) { stop() }
+        .task {
+            try? await Task.sleep(for: .seconds(0.3))
+            isFocused = true
+        }
     }
 }
 

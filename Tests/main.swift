@@ -652,6 +652,26 @@ check(stats.ranking.prefix(2).map(\.id) == ["0L90", "0DG"] && stats.ranking.coun
 check(GestureStats.describe(stats.ranking[0]) == "3 razy, 1,5 na godzinę, na zablokowanym ekranie 1", "opis w raporcie")
 print(stats.report(disabled: ["0L90"]))
 
+// Telefon w kieszeni.
+let inverted = Vector(x: 0, y: 1, z: 0), walking = Vector(x: 0.1, y: 0, z: 0)
+func carried(_ seconds: Double, _ gravity: Vector, acceleration: Vector = walking) -> [MotionSample] {
+    Array(repeating: MotionSample(gravity: gravity, acceleration: acceleration, dt: 0.02), count: Int((seconds / 0.02).rounded()))
+}
+func pocket(_ samples: [MotionSample]) -> (log: String, watch: PocketWatch) {
+    var watch = PocketWatch(), log = ""
+    for sample in samples { if let change = watch.add(sample) { log += change == .entered ? "1" : "0" } }
+    return (log, watch)
+}
+let lying = gravities[.screenUp]!, sitting = Vector(x: 0, y: 0.1, z: -1), reading = Vector(x: 0, y: -0.8, z: -0.6)
+check(pocket(carried(2.5, inverted) + carried(5, lying)).log == "", "za krótko portem do góry")
+check(pocket(carried(20, reading) + carried(20, lying)).log == "", "zwykłe trzymanie to nie kieszeń")
+check(pocket(carried(3.5, inverted)).log == "1" && !pocket(carried(3.5, inverted)).watch.counts, "włożenie do kieszeni")
+check(pocket(carried(9, inverted)).watch.counts, "liczenie po włożeniu")
+check(pocket(carried(4, inverted) + carried(90, sitting) + carried(4, inverted)).log == "1", "siedzenie z telefonem w kieszeni")
+check(pocket(carried(10, inverted) + carried(2, reading)).log == "10", "wyjęcie z kieszeni")
+let putDown = pocket(carried(10, inverted) + carried(61, lying, acceleration: Vector()))
+check(putDown.log == "10" && putDown.watch.endedByRest, "telefon odłożony na stół")
+
 // Gesty palcami z listy TalkBacka.
 func path(_ points: [(Double, Double)], steps: Int = 12) -> [CGPoint] {
     zip(points, points.dropFirst()).flatMap { a, b in

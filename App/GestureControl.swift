@@ -465,6 +465,11 @@ final class GestureControl: ObservableObject {
 
     /// Wspólne dla ruchów telefonu i gestów na ekranie: dźwięk, wibracja, czynność i przerwa przed następnym gestem.
     private func recognized(_ gesture: Gesture) {
+        // Dzwonek blokuje inne czynności, ale wyłączyć musi się dać zawsze.
+        if targets[gesture.id]?.item == .phone, PhoneFinder.shared.pressedAgain() {
+            lastDone = Date()
+            return
+        }
         guard !KeepAlive.recording, Date().timeIntervalSince(lastDone) > Self.pause else { return }
         counting?.cancel()
         isAfterGesture = fingers > 0

@@ -13,6 +13,7 @@ enum VoiceOverCheck {
             let pads = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).compactMap { PanelWindow.pad(in: $0) }
             report("\(pads.count == 1 ? "DOBRZE" : "ŹLE") panel dotyku do ustawienia fokusu: \(pads.count)")
         }
+        if ProcessInfo.processInfo.arguments.contains("-sprawdzDzwonek") { await ring() }
         // Trwający timer zatrzymuje się podwójnym stuknięciem. Ostatni wiersz porównuje się ze zrzutem ekranu.
         if let running = elements().first(where: { $0.accessibilityValue?.contains(", trwa") == true }) {
             report("biegnie: \(describe(running))")
@@ -32,6 +33,28 @@ enum VoiceOverCheck {
             try? await Task.sleep(for: .seconds(1))
         }
         report("koniec")
+    }
+
+    /// Dzwonek da się wyłączyć drugim naciśnięciem na opasce, a bez niego kończy się sam.
+    private static func ring() async {
+        let finder = PhoneFinder.shared, band = BandControl(id: "proba")
+        func windows() -> Int { UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).filter { $0.windowLevel > .alert && !$0.isHidden }.count }
+        let before = windows()
+        for event in [BandEvent.findPhone, .findPhoneEnded] {
+            finder.toggle()
+            try? await Task.sleep(for: .seconds(0.5))
+            _ = band.handle(event)
+            let isKept = finder.isRinging && windows() == before + 1
+            try? await Task.sleep(for: .seconds(2))
+            _ = band.handle(event)
+            report("\(isKept && !finder.isRinging && windows() == before ? "DOBRZE" : "ŹLE") dzwonek wyłączony z opaski: \(event.name)")
+            try? await Task.sleep(for: .seconds(1))
+        }
+        finder.toggle()
+        try? await Task.sleep(for: .seconds(18))
+        let isLong = finder.isRinging
+        try? await Task.sleep(for: .seconds(4))
+        report("\(isLong && !finder.isRinging && windows() == before ? "DOBRZE" : "ŹLE") dzwonek kończy się sam")
     }
 
     /// Fokus stoi na elemencie, a czas biegnie: każde pytanie ma dostać nową wartość, także bez dotknięcia.

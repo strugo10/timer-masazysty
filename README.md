@@ -43,7 +43,7 @@ Pozycja „Gesty” na karcie Więcej. Działa niezależnie od timera.
 
 - Gesty wspólne są osobne dla timerów i dla stoperów, więc można używać obu naraz.
 - Opaska i gesty mogą zadzwonić na iPhonie, żeby go znaleźć, i sterować aplikacją Muzyka (`App/PhoneControl.swift`).
-- Mimowolne gesty: diagnostyka przez wiele godzin liczy gesty, które wywołują się same, i układa z nich raport. Każdy gest można wyłączyć.
+- Mimowolne gesty: diagnostyka liczy gesty, które wywołują się same w kieszeni, i układa z nich raport. Zaczyna po 3 sekundach trzymania iPhone'a portem ładowania do góry, a kończy po wyjęciu. Każdy gest można wyłączyć.
 - Zsuwanie i rozsuwanie 2-5 palców na panelu, a bez VoiceOvera dwoma palcami w całej aplikacji. Rozpoznawanie jest w `App/PinchTracker.swift`.
 
 ## Testy

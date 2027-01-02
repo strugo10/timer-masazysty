@@ -461,9 +461,10 @@ enum HelpPage: String, CaseIterable, Identifiable {
             # Szukanie iPhone'a
             iPhone dzwoni przez 20 sekund z własnego głośnika, także w trybie cichym i z podłączonymi słuchawkami. Muzyka na ten czas cichnie i też może zagrać z głośnika. Dzwonek jest tak głośny, jak ostatnio ustawiono głośnik iPhone'a.
             Dzwonienie kończy każda z tych rzeczy:
+            - Przycisk Wyłącz dźwięk na całym ekranie, gdy tricky timer jest otwarty. Działa też stuknięcie dwa razy dwoma palcami i potarcie.
             - Przycisk głośności, w górę lub w dół. Gdy głośność jest już największa, naciśnij w dół.
             - Powiadomienie Tu jest iPhone: stuknij je dwukrotnie albo wybierz czynność Wyłącz dźwięk, także na zablokowanym ekranie.
-            - Ta sama czynność drugi raz albo otwarcie aplikacji.
+            - Ponowne szukanie telefonu na opasce, ta sama czynność drugi raz albo otwarcie aplikacji.
             # Muzyka
             Steruje aplikacją Muzyka firmy Apple. Za pierwszym razem stuknij Pozwól na sterowanie muzyką. Innymi odtwarzaczami, na przykład Spotify, iOS nie pozwala sterować z naszej aplikacji.
             # Panel palców
@@ -550,11 +551,19 @@ enum HelpPage: String, CaseIterable, Identifiable {
             """
         case .diagnostics: """
             # Do czego służy ten ekran
-            Sprawdza, które ruchy telefonu, używane jako gesty, zdarzają się same podczas zwykłego dnia.
+            Sprawdza, które ruchy telefonu, używane jako gesty, zdarzają się same, gdy iPhone jest w kieszeni. Gesty wykonywane z iPhone'em w ręce się nie liczą.
             # Jak używać
-            - Włącz diagnostykę na kilka godzin i używaj telefonu jak zwykle.
-            - Nie zamykaj aplikacji w przełączniku aplikacji. Diagnostyka zużywa baterię.
-            - Wróć tutaj i przeczytaj raport.
+            - Włącz przełącznik na górze. Może zostać włączony na stałe.
+            - Przed włożeniem do kieszeni zablokuj iPhone'a i trzymaj go przez 3 sekundy portem ładowania do góry. Dźwięk oznacza, że liczenie trwa.
+            - Włóż iPhone'a do kieszeni tak samo, portem do góry.
+            - Po wyjęciu trzymaj go chwilę jak zwykle, portem w dół, albo go odblokuj. Drugi dźwięk oznacza koniec liczenia.
+            - Nie zamykaj aplikacji w przełączniku aplikacji. Czekanie na włożenie też zużywa trochę baterii.
+            # Co się nie liczy
+            - Pierwsze i ostatnie 5 sekund, bo to ruchy przy wkładaniu i wyjmowaniu.
+            - iPhone odłożony na stół: po minucie zupełnego bezruchu liczenie kończy się bez dźwięku.
+            - Wyniki sprzed wersji 6.3, bo były w nich także gesty celowe.
+            # Gesty w kieszeni
+            Liczenie nie wyłącza gestów. Ruch w kieszeni może więc nadal wykonać przypisaną czynność.
             # Raport
             Gesty są ułożone od najczęstszych. Przełącznik przy geście decyduje, czy aplikacja ma na niego reagować.
             # Wysyłanie

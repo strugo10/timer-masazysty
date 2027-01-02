@@ -23,17 +23,20 @@ final class DisabledGestures: ObservableObject {
     }
 }
 
-/// Diagnostyka: przez wiele godzin po cichu liczy gesty, które wywołują się same.
+/// Diagnostyka: liczy gesty, które wywołują się same, gdy telefon jest w kieszeni. Poza nią tylko czeka na włożenie.
 @MainActor
 final class GestureMonitor: ObservableObject {
     static let shared = GestureMonitor()
     nonisolated static let watchdogID = "monitor-watchdog"
 
     private static let onKey = "monitorOn"
-    private static let statsKey = "monitorStats"
+    /// Wyniki do wersji 6.2 mieszały gesty celowe z mimowolnymi, więc zostały pod starym kluczem monitorStats.
+    private static let statsKey = "pocketStats"
     /// Co tyle sekund zapisuje wynik i przesuwa powiadomienie o przerwaniu.
     private static let saveEvery = 60.0
     private static let watchdogDelay = 600.0
+    /// Do wykrycia pozycji wystarczą rzadsze odczyty, a zużywają mniej baterii.
+    private static let waitingInterval = 0.1, countingInterval = 0.02
 
     @Published private(set) var isOn: Bool
     @Published private(set) var stats: GestureStats
@@ -44,13 +47,43 @@ final class GestureMonitor: ObservableObject {
     private let motion = CMMotionManager()
     private var recognizer = GestureRecognizer()
     private var lastTimestamp: TimeInterval?
-    private var unsaved = 0.0
+    private var unsaved = 0.0, unsavedLocked = 0.0, sinceSave = 0.0
+    @Published private(set) var isInPocket = false
+    private var pocket = PocketWatch()
+    /// Gesty czekają kilka sekund, bo ostatnie przed wyjęciem telefonu nie są mimowolne.
+    private var pending: [(attempt: Attempt, locked: Bool, time: Double)] = []
+    private let sounds = SoundPlayer()
 
     private init() {
         let defaults = UserDefaults.standard
         isOn = defaults.bool(forKey: Self.onKey)
         stats = defaults.data(forKey: Self.statsKey)
             .flatMap { try? JSONDecoder().decode(GestureStats.self, from: $0) } ?? GestureStats()
+        // Odblokowany albo otwarty telefon nie jest już w kieszeni.
+        for name in [UIApplication.protectedDataDidBecomeAvailableNotification, UIApplication.didBecomeActiveNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { GestureMonitor.shared.leavePocket() }
+            }
+        }
+    }
+
+    private func leavePocket(silently: Bool = false) {
+        guard pocket.isInside else { return }
+        pocket.leave()
+        pocketChanged(.left, silently: silently)
+    }
+
+    private func pocketChanged(_ change: PocketWatch.Change, silently: Bool) {
+        isInPocket = change == .entered
+        pending = []
+        if isInPocket {
+            recognizer = GestureRecognizer()
+            stats.stays += 1
+        }
+        save()
+        motion.deviceMotionUpdateInterval = isInPocket ? Self.countingInterval : Self.waitingInterval
+        // W trybie nagrywania dźwięk zmieniłby ustawienia mikrofonu.
+        if !silently, !KeepAlive.recording { sounds.play(isInPocket ? "panelWlaczony" : "panelWylaczony") }
     }
 
     func start() {
@@ -64,6 +97,7 @@ final class GestureMonitor: ObservableObject {
     }
 
     func stop() {
+        leavePocket(silently: true)
         save()
         isOn = false
         UserDefaults.standard.set(false, forKey: Self.onKey)
@@ -82,6 +116,7 @@ final class GestureMonitor: ObservableObject {
         suspensions.insert(reason)
         GestureControl.shared.isSuspended = true
         guard isOn else { return }
+        leavePocket(silently: true)
         save()
         motion.stopDeviceMotionUpdates()
         lastTimestamp = nil
@@ -101,7 +136,7 @@ final class GestureMonitor: ObservableObject {
         motion.stopDeviceMotionUpdates()
         lastTimestamp = nil
         recognizer = GestureRecognizer()
-        motion.deviceMotionUpdateInterval = 0.02
+        motion.deviceMotionUpdateInterval = pocket.isInside ? Self.countingInterval : Self.waitingInterval
         motion.startDeviceMotionUpdates(to: .main) { [weak self] data, _ in
             guard let data else { return }
             let sample = MotionSample(data)
@@ -127,15 +162,26 @@ final class GestureMonitor: ObservableObject {
         var sample = reading
         sample.dt = timestamp - lastTimestamp
         // Przerwa w odczytach nie liczy się do zbadanego czasu.
-        if sample.dt > 0, sample.dt < 0.5 { unsaved += sample.dt }
-        for case .finished(let attempt) in recognizer.add(sample) {
-            guard case .recognized = attempt.outcome else { continue }
-            stats.add(attempt, locked: isLocked)
-            save()
-        }
-        if unsaved >= Self.saveEvery {
+        guard sample.dt > 0, sample.dt < 0.5 else { return }
+        sinceSave += sample.dt
+        if sinceSave >= Self.saveEvery {
             save()
             renewWatchdog()
+        }
+        if let change = pocket.add(sample) {
+            // Telefon odłożony na stół kończy po cichu, bo nikt na to nie czeka.
+            return pocketChanged(change, silently: change == .left && pocket.endedByRest)
+        }
+        guard pocket.counts else { return }
+        unsaved += sample.dt
+        if isLocked { unsavedLocked += sample.dt }
+        for case .finished(let attempt) in recognizer.add(sample) {
+            if case .recognized = attempt.outcome { pending.append((attempt, isLocked, pocket.time)) }
+        }
+        while let first = pending.first, pocket.time - first.time >= PocketWatch.margin {
+            stats.add(first.attempt, locked: first.locked)
+            pending.removeFirst()
+            save()
         }
     }
 
@@ -144,8 +190,10 @@ final class GestureMonitor: ObservableObject {
 
     private func save() {
         stats.seconds += unsaved
-        if isLocked { stats.lockedSeconds += unsaved }
+        stats.lockedSeconds += unsavedLocked
         unsaved = 0
+        unsavedLocked = 0
+        sinceSave = 0
         if let data = try? JSONEncoder().encode(stats) { UserDefaults.standard.set(data, forKey: Self.statsKey) }
     }
 }
@@ -242,10 +290,11 @@ struct DiagnosticsView: View {
     var body: some View {
         List {
             Section {
-                Toggle("Diagnostyka mimowolnych gestów", isOn: Binding(
+                Toggle("Licz mimowolne gesty w kieszeni", isOn: Binding(
                     get: { monitor.isOn }, set: { $0 ? monitor.start() : monitor.stop() }))
+                if monitor.isOn { Text(monitor.isInPocket ? "Trwa liczenie" : "Czeka na włożenie do kieszeni") }
             } footer: {
-                Text("Włącz na kilka godzin i używaj telefonu jak zwykle. Aplikacja policzy gesty, które wywołują się same.")
+                Text("Przed włożeniem do kieszeni zablokuj iPhone'a i trzymaj go przez 3 sekundy portem ładowania do góry. Usłyszysz dźwięk i zacznie się liczenie. Kończy je przytrzymanie wyjętego iPhone'a portem w dół albo odblokowanie. Gesty wykonane poza kieszenią się nie liczą.")
             }
             if monitor.stats.seconds > 0 {
                 Section {
